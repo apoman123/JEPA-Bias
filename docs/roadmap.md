@@ -1,0 +1,63 @@
+# Roadmap：從 current repo 到論文實驗（M1+）
+
+本 repo 完成的是提案 §12.0 的 Gate 0 範圍：**全部機件在合成語料上端到端轉起來、
+三級測試全綠、一鍵重現**。以下是往真实實驗的路线（對應提案 §9 時間表）。
+
+## M1（2027-01）：真实資料基建
+
+- [ ] 語料下載與 prep：LibriSpeech（train-clean-100/360）、AISHELL-1、ST-CMDS；
+      重取樣 16 kHz、VAD 分段 5–30 s、等長 collate（或实作 padding mask 支援變長）
+- [ ] 真实 TTS backend：接 edge-tts（快速）或 FastSpeech2/GPT-SoVITS（可控發聲人）；
+      實作 `synthesize(word)` 介面 + 3–5 個 voice_id；**發聲人 train/test 保留切分**
+- [ ] 真实 G2P：espeak/ngs（英）、pypinyin（中）；近義詞生成改用真 phoneme 編輯距離；
+      中文同音詞压力集构造（提案附錄 B 五步）
+- [ ] 詞表构造：Rare Words 500/5k（英，對齊 cbias）、Earnings-22 詞表、
+      AISHELL-1 熱詞集（中）；`split_vocab` 带真实 freq rank
+- [ ] false-accept 挖礦量產：凍結 base ASR 跑 ~500 h，目標 ≥50k occurrences（Gate 1）
+- [ ] cbias toolkit fork：vendored 後替換 `eval/cbias_harness.py::run_protocol` 內部
+- [ ] 变長 batch：encoder/predictor 支援 key_padding_mask 传播（目前等長約束）
+
+## M2（2027-02）：編碼器 + 驗證器 v0（Gate 2 go/no-go）
+
+- [ ] 編碼器：優先微調公開 S-JEPA checkpoint（英）；中文從頭預訓（S-JEPA 配方，
+      1–10k h）或直接用錨定损失在插入資料上凍結/微調
+- [ ] 验证器训练：真实插入資料 ≥1k h（英）/ ≥300 h（中）；`train_verifier` 已就緒，
+      需要加：資料索引 dataset、val 回呼（early stopping on val FPR@95TPR）、
+      checkpoint 排程、多 GPU（DDP）若需要
+- [ ] **Gate 2 判據**：val 三類判別 AUC ≥ AFG-Bias CAR + 0.03，或 Mode B 間隔 ≥2σ；
+      未達 → 提案 §8 R1 備案（殘差降級為輔助門控信號）
+- [ ] GMM 錨定：在真实語料 log-mel 上 fit（K=64–128），確認 entropy 雙峰诊断
+
+## M3–M4（2027-03~04）：主實驗（Gate 3）
+
+- [ ] 整合：凍結 Whisper-large-v3 / Parakeet-CTC-0.6B；接真实 tokenizer 做
+      subword 映射（`words_to_token_ids` 的真實版）；SpeechLLM logits hook
+- [ ] RQ2 主表：base model × 資料集 × N 掃描；基線重現（shallow fusion、CTC-WS、
+      AFG-Bias、BR-ASR、VISH、CLAS/NAM+、裸 prompt 负控）
+- [ ] RQ3 受控消融 A1：JEPA 軟接地 vs 對比 vs hard-cluster（同架構同資料）
+- [ ] 延遲量測：RTF overhead ≤1.5×（§12.5）
+- [ ] **Gate 3**：B-WER ≥ strongest baseline；U-WER 退化 ≤0.2；Earnings-22 迁移一致
+
+## M5（2027-05）：分析（Gate 4）
+
+- [ ] 消融 A2–A6 全矩陣 × ≥3 seeds
+- [ ] RQ4：残差 × occurrence 成敗 Spearman；幻覺率-vs-詞表規模曲線（加/不加驗證器）
+- [ ] 中文同音詞压力集实验（對 CBCB 级联基準）
+- [ ] 校準曲線 + ECE + α 敏感度（{0.5%, 1%, 2%} 三段运行點）
+
+## M6（2027-06）：投稿（Gate 5）
+
+- [ ] 論文写作（語音版敘事）；附錄 C reporting checklist 逐項自檢
+- [ ] ASRU 2027 投稿（截稿日查 CFP）；或压縮时程冲 ICASSP 2028（预计 2027-09）
+- [ ] 代码/詞表/管線開源（除非保密约束）
+- [ ] Stretch：表徵學習敘事版投 NeurIPS 2027 / ICLR 2028
+
+## 工程 debt（已知、刻意留白）
+
+| 項目 | 現狀 | 影響 |
+|---|---|---|
+| 变長 batch | 等長約束（collate 会 raise） | M1 前真实語料需先等長分段 |
+| `MaskedLatentPredictor` | 已実作但未接訓練路徑 | M2 編碼器預訓才用到 |
+| DDP/多 GPU | 未実作 | M2 若需 10k h 預訓再加 |
+| 串流 scoring | 未実作（提案列為 future work） | 論文 scope 外 |
+| `run_protocol` 的 runner 介面 | in-memory words | M1 接真实 ASR 時換成 audio->hypothesis |

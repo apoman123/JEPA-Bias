@@ -1,0 +1,103 @@
+# PreVer-Bias
+
+JEPA-based predictive verification for precision-gated contextual biasing ASR.
+
+Implementation of the research proposal **PreVer-Bias**: instead of hand-crafted
+acoustic-evidence gates (AFG-Bias-style cosine alignment, threshold heuristics),
+a *learned verifier* scores candidate hotwords with a **conditional latent
+prediction residual** — "if this hotword were really in this audio, could the
+model predict its latent representation from context?" Small residual → the
+acoustic evidence explains the bias prior → inject; large residual → suppress.
+Residuals are calibrated to probabilities so the gate runs at a target
+false-accept rate (the probabilistic guarantee the biasing literature lacks).
+
+## Status
+
+**Gate 0 scope complete**: every mechanism runs end-to-end on synthetic audio,
+CPU-only, deterministic; unit/integration/system tests green; one-command
+reproduction.
+
+- [x] Repo skeleton, configs, models, training, eval, integration modules
+- [x] Unit / integration / system tests (synthetic data, no downloads)
+- [x] `run_smoke.py` one-command Gate-0 run + JSON report contract
+- [ ] Real-data pipeline (LibriSpeech/AISHELL, real TTS/G2P, GPU training) — M1+
+- [ ] cbias toolkit fork for the unified evaluation protocol — M1+
+
+See [docs/roadmap.md](docs/roadmap.md) for the M1–M6 plan and known debts.
+
+## Setup (uv)
+
+```bash
+uv sync                      # creates .venv, installs torch (CPU) + deps
+uv run pytest -m unit        # fast unit tests (~1 s)
+uv run pytest -m integration # cross-module tests
+uv run pytest -m system      # end-to-end + smoke subprocess
+uv run pytest                # everything
+```
+
+Python 3.11–3.12 (`.python-version` pins 3.12; uv fetches a managed interpreter
+if the system Python is outside the range).
+
+## One-command smoke run (Gate 0)
+
+```bash
+uv run python scripts/run_smoke.py
+```
+
+Pipeline: synthetic corpus → TTS-style insertion → tiny verifier training →
+Mode A/B scoring → Platt calibration + target-FPR gate → sparse-mask logits
+fusion into a mock frozen ASR → metric report. Writes
+`outputs/smoke_report.json`; exit code 0 = PASS.
+
+Full reproduction (all test tiers + smoke):
+
+```bash
+bash scripts/reproduce.sh
+```
+
+## Layout
+
+```
+configs/            # smoke.yaml (CI), verifier_base.yaml (proposal §12 initial values),
+                    # eval_protocol.yaml (unified eval protocol)
+scripts/            # run_smoke.py, run_tests.sh, reproduce.sh
+docs/               # architecture / proposal mapping / config / testing / roadmap
+src/prever_bias/
+├── audio/          # log-mel frontend, resampling, energy VAD
+├── data/           # GMM anchor, synthetic corpus, insertion pipeline, hotword
+│                   # lists + near-miss generation, false-accept mining
+├── models/         # JEPA encoder, conditional predictor, text tower,
+│                   # isotonic/Platt calibrators + FPR gate
+├── training/       # losses, window masking/normalization, verifier trainer
+├── eval/           # e2e metrics (WER/B-WER/U-WER/anti-context/KER), verifier
+│                   # metrics (AUC/FPR@TPR/ECE), attribution, cbias harness
+└── integration/    # sparse-mask logits fusion, CTC dynamic-vocab boosting
+tests/
+├── unit/           # fast isolated tests
+├── integration/    # pipeline/training/fusion/harness cross-module tests
+└── system/         # end-to-end + smoke-script contract
+```
+
+## Documentation
+
+| Doc | Contents |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Module map, data flow, design decisions, stub-vs-real table |
+| [docs/proposal_mapping.md](docs/proposal_mapping.md) | Proposal §12 steps / Gates / pitfalls → code locations + status |
+| [docs/config.md](docs/config.md) | Config keys, section-mapping rules, starting values |
+| [docs/testing.md](docs/testing.md) | Test tiers, how to run, coverage per tier, conventions |
+| [docs/roadmap.md](docs/roadmap.md) | M1–M6 plan to real experiments, known debts |
+
+## Honest-status notes
+
+- **Synthetic audio only for now.** `SyntheticTTSBackend` renders deterministic
+  tone bursts; `stub_g2p` maps char codes to pseudo-phonemes. Both are clearly
+  marked pluggable interfaces (docs/architecture.md §4); real TTS/G2P land in M1.
+- **Numbers in configs are starting values**, not results. No performance claims
+  are made by this repo yet — Gate 2+ criteria need real training (M2+).
+- **cbias harness is a scaffold**, not the cbias toolkit itself (fork point
+  documented in `eval/cbias_harness.py` and docs/roadmap.md).
+
+## License
+
+MIT — see [LICENSE](LICENSE).

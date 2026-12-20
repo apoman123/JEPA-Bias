@@ -1,0 +1,83 @@
+# Base config: proposal §12 / Appendix D initial values.
+# STARTING VALUES ONLY -- calibrate on the val split (proposal §12 header).
+# Full-scale runs need a GPU; configs/smoke.yaml is the CI-runnable subset.
+seed: 20261220
+device: cuda
+
+frontend:
+  sample_rate: 16000
+  n_fft: 400          # 25 ms
+  hop: 160            # 10 ms
+  n_mels: 128         # Appendix D
+
+encoder:
+  d_model: 768        # Appendix D: 12/768 base ~57M (GLaS-JEPA scale)
+  n_layers: 12
+  n_heads: 12
+  ffn_mult: 4
+  patch_frames: 3
+  n_mels: 128
+  mask_ratio: [0.05, 0.15]     # S-JEPA/Audio-JEPA recipe range (pretraining)
+  span_frames: [10, 40]
+
+predictor:
+  n_layers: 8         # Appendix D: 6-12 cross-attention layers
+  max_win: 512
+
+text_tower:
+  phoneme_dim: 48     # Appendix D: 32-64
+  char_dim: 16
+  d_out: 256          # Appendix D: d' = 256, L2 normalized
+
+gmm:
+  n_clusters: 128     # Appendix D: 64-128
+  seed: 0
+
+training:
+  steps: 50000
+  batch_size: 32
+  lr_predictor: 1.0e-4    # Appendix D: predictor/tower 1e-4
+  lr_encoder: 1.0e-5      # Appendix D: encoder fine-tune 1e-5
+  lr_tower: 1.0e-4
+  lam_m: 0.5              # Appendix D
+  margin: 0.5             # Appendix D (normalized-residual units)
+  anchor_weight_start: 1.0
+  anchor_weight_end: 0.1
+  anchor_decay_frac: 0.3  # decay over first 30% of training (§12.3)
+  grad_clip: 1.0
+  warmup_frac: 0.05
+  bf16: true
+  control_windows: 8      # §12.3 residual normalization
+  early_stop_metric: val_fpr_at_95tpr
+
+window:
+  ms_per_phoneme: [60, 80]         # §12.3
+  ms_per_syllable_zh: [150, 250]   # §12.3 (Mandarin: syllables as phonemes)
+  jitter: 0.30
+  stride_frac: 0.5
+
+data:
+  insertion_hours_en: 1000
+  insertion_hours_zh: 300
+  snr_db: [5, 25]
+  speed_perturb: [0.9, 1.1]
+  rir_prob: 0.3
+  insertion_rate: [0.15, 0.30]
+  vocab_split: [0.7, 0.1, 0.2]     # stratified by frequency band
+  tts_voices_min: 3
+  holdout_voices: true             # train/test voices disjoint (§12.1 step 5)
+  cross_tts_test_min: 0.20
+  mined_negative_mix: 0.5          # synthetic:mined = 50:50 (§12.9)
+
+fusion:
+  alpha_gate_grid: [0.1, 0.3, 0.5, 1.0]   # §12.5, selected on val
+  sparse_mask: true
+
+calibration:
+  method: isotonic         # Platt fallback when data scarce (§12.4)
+  min_val_occurrences: 5000
+  alpha_grid: [0.005, 0.01, 0.02]
+
+eval:
+  protocol: configs/eval_protocol.yaml
+  max_rtf_overhead: 1.5    # §12.5 latency target (offline)

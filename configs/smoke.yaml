@@ -1,0 +1,64 @@
+# Smoke config: tiny models + synthetic data for CI / system tests.
+# Mirrors Gate 0 mechanics (proposal §12.0): encode -> score -> calibrate ->
+# inject -> decode, on synthetic audio, CPU-only, deterministic.
+seed: 20261220
+device: cpu
+
+frontend:
+  sample_rate: 16000
+  n_fft: 400
+  hop: 160
+  n_mels: 128
+
+encoder:
+  d_model: 64
+  n_layers: 2
+  n_heads: 4
+  ffn_mult: 2
+  patch_frames: 3
+  n_mels: 128
+
+predictor:
+  max_win: 256
+
+text_tower:
+  phoneme_dim: 16
+  char_dim: 8
+  d_out: 32
+
+gmm:
+  n_clusters: 16
+  seed: 0
+
+training:
+  steps: 6
+  lr_predictor: 1.0e-3
+  lr_encoder: 1.0e-4
+  lr_tower: 1.0e-3
+  lam_m: 0.5
+  margin: 0.5
+  anchor_weight_start: 1.0
+  anchor_weight_end: 0.1
+  anchor_decay_frac: 0.3
+  grad_clip: 1.0
+  warmup_frac: 0.05
+  bf16: false
+  control_windows: 4
+  seed: 20261220
+
+synthetic_corpus:
+  n_segments: 8
+  segment_seconds: 4.0        # uniform length: batching requires equal length
+  sample_rate: 16000
+  n_hotwords: 10
+  n_near_miss_per_word: 1
+  insertion_rate: 0.75        # fraction of utterances carrying a positive word
+  background: noise+tone      # deterministic synthetic background recipe
+
+fusion:
+  alpha_gate: 0.5
+  max_len: 4
+
+gate:
+  target_fpr: 0.05            # smoke uses a loose FPR (tiny val set)
+  min_val_occurrences: 0

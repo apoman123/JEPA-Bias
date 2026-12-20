@@ -1,0 +1,38 @@
+# Evaluation protocol (§6.4; mirrors cbias unified-eval conventions).
+# Reporting standard per survey v3 §7 P1: fixed base model + fixed vocab
+# construction + fixed metric set, so method rankings are comparable.
+metrics:
+  - wer
+  - b_wer
+  - u_wer
+  - anti_context
+  - occurrence_ker
+  - hotword_recall
+  - hotword_f1
+  - fpr_at_95tpr
+  - roc_auc
+  - ece
+  - rtf
+
+distractor_sweep_n: [0, 500, 1000, 2000, 5000]
+
+anti_context:
+  style: zhao2019            # bias words in vocab, absent from reference audio
+  near_miss: phoneme_ed2     # phoneme edit distance <= 2 variants
+
+datasets:
+  en: [librispeech_seamless, contextual_earnings22]
+  zh: [aishell1, st_cmds, mandarin_homophone_stress]
+
+base_models:
+  - whisper-large-v3
+  - parakeet-ctc-0.6b
+  - frozen_speechllm
+
+seeds_per_config: 3          # Gate 4: >= 3 seeds per config
+
+reporting:
+  require_u_wer: true
+  require_anti_context: true
+  require_distractor_curve: true
+  require_occurrence_level: true
