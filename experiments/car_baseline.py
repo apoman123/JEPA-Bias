@@ -63,7 +63,7 @@ def build_templates(
     Returns:
         Word -> (n_mels,) L2-normalized template vector.
     """
-    from tts_backend import EdgeTTSBackend
+    from tts_backend import make_backend
 
     if cache_path is not None and Path(cache_path).exists():
         blob = np.load(cache_path, allow_pickle=True)
@@ -73,8 +73,10 @@ def build_templates(
     for w in words:
         vecs = []
         for voice in voices:
-            backend = EdgeTTSBackend(voice, DATA_DIR / "tts_cache")
-            if backend.has(w):
+            backend = make_backend(
+                voice, DATA_DIR / "piper_cache", DATA_DIR / "piper_models"
+            )
+            if backend.has(w) or voice.startswith("piper:"):
                 vecs.append(_mel_meanpool(frontend, backend.synthesize(w)))
         if not vecs:
             continue

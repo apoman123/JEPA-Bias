@@ -364,7 +364,7 @@ def main() -> int:
     gate_words = sorted({it["word"] for it in gate_items})
     templates = car_baseline.build_templates(
         gate_words + sorted(set(vocab["nm_map"].get(w, "") for w in gate_words)),
-        voices=["en-US-AriaNeural", "en-US-GuyNeural", "en-US-JennyNeural", "en-US-ChristopherNeural"],
+        voices=["piper:en_US-lessac-high", "piper:en_US-ryan-medium", "piper:en_US-amy-medium", "piper:en_US-danny-low"],
         frontend=frontend,
         cache_path=common.DATA_DIR / "car_templates_gate.npz",
     )

@@ -391,7 +391,7 @@ def main() -> int:
     frontend = scoring.make_frontend()
     templates = car_baseline.build_templates(
         sorted(set(vocab["core"]) | set(vocab["distractors"])),
-        voices=["en-US-AriaNeural", "en-US-GuyNeural", "en-US-JennyNeural", "en-US-ChristopherNeural"],
+        voices=["piper:en_US-lessac-high", "piper:en_US-ryan-medium", "piper:en_US-amy-medium", "piper:en_US-danny-low"],
         frontend=frontend,
         cache_path=common.DATA_DIR / "car_templates_e2e.npz",
     )

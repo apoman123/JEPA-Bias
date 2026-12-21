@@ -221,3 +221,173 @@ def make_backend_for_voice(voice: str, cache_dir: Path) -> EdgeTTSBackend:
         Configured :class:`EdgeTTSBackend`.
     """
     return EdgeTTSBackend(voice, cache_dir)
+
+
+class PiperTTSBackend:
+    """Local Piper (ONNX) TTS backend — no network, no rate limits.
+
+    Same ``synthesize(word) -> np.ndarray`` + ``voice_id`` interface as
+    :class:`EdgeTTSBackend`, but synthesis is fully local so cache misses
+    are rendered on demand instead of raising. Used when the edge-tts
+    service rate-limits/blocks the experiment host.
+    """
+
+    def __init__(
+        self,
+        voice_spec: str,
+        models_dir: Path,
+        cache_dir: Path,
+        sample_rate: int = TARGET_SR,
+    ) -> None:
+        """Initialize the backend (model loaded lazily on first synth).
+
+        Args:
+            voice_spec: Piper voice name, e.g. ``en_US-lessac-high``.
+            models_dir: Directory with ``<voice_spec>.onnx(.json)``.
+            cache_dir: Directory for cached ``.npy`` waveforms.
+            sample_rate: Output sample rate in Hz.
+        """
+        self.voice_spec = voice_spec
+        self.voice_id = f"piper:{voice_spec}"
+        self.sample_rate = sample_rate
+        self.models_dir = Path(models_dir)
+        self.cache_dir = Path(cache_dir)
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._voice = None
+
+    def _load(self):
+        """Load the Piper voice (lazy, once).
+
+        Returns:
+            The loaded :class:`piper.PiperVoice`.
+        """
+        if self._voice is None:
+            from piper import PiperVoice
+
+            self._voice = PiperVoice.load(
+                str(self.models_dir / f"{self.voice_spec}.onnx"),
+                config_path=str(self.models_dir / f"{self.voice_spec}.onnx.json"),
+            )
+        return self._voice
+
+    def cache_path(self, word: str) -> Path:
+        """Return the cache file path for (voice, word).
+
+        Args:
+            word: Word to look up.
+
+        Returns:
+            Path to the cached ``.npy`` waveform.
+        """
+        digest = hashlib.md5(word.encode("utf-8")).hexdigest()[:16]
+        return self.cache_dir / f"{_safe_name(self.voice_spec)}__{word.lower()}__{digest}.npy"
+
+    def has(self, word: str) -> bool:
+        """Check whether (voice, word) is already synthesized.
+
+        Args:
+            word: Word to check.
+
+        Returns:
+            True when the cache file exists.
+        """
+        return self.cache_path(word).exists()
+
+    def _synthesize_raw(self, word: str) -> np.ndarray:
+        """Render a word locally with Piper.
+
+        Args:
+            word: Word to speak.
+
+        Returns:
+            1-D float32 waveform at 16 kHz, trimmed and peak-normalized.
+        """
+        voice = self._load()
+        import io
+        import wave
+
+        chunks = list(voice.synthesize(word))
+        sr = voice.config.sample_rate
+        pcm = b"".join(c.audio_bytes for c in chunks)
+        if not pcm:
+            return np.zeros(1, dtype=np.float32)
+        x = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        del io, wave  # imported for symmetry with the edge path
+        if sr != TARGET_SR:
+            x = resample(x, sr, TARGET_SR)
+        x = _trim_silence(np.asarray(x, dtype=np.float32), TARGET_SR)
+        peak = float(np.max(np.abs(x))) if x.size else 0.0
+        if peak > 0:
+            x = x / peak * 0.9
+        return x.astype(np.float32)
+
+    def synthesize(self, word: str) -> np.ndarray:
+        """Load (or render on demand) the cached waveform for a word.
+
+        Args:
+            word: Word to synthesize.
+
+        Returns:
+            1-D float32 waveform at ``sample_rate``.
+        """
+        path = self.cache_path(word)
+        if path.exists():
+            return np.load(path).astype(np.float32)
+        x = self._synthesize_raw(word)
+        if x.size:
+            np.save(path, x)
+        return x
+
+    def synthesize_many(self, words: list[str], concurrency: int = 8, pad: bool = False) -> dict:
+        """Pre-render a word pool (local; ``concurrency``/``pad`` ignored).
+
+        Args:
+            words: Words to synthesize.
+            concurrency: Unused (kept for interface parity).
+            pad: Unused.
+
+        Returns:
+            Dict with n_total, n_cached, n_new, n_failed, failed.
+        """
+        del concurrency, pad
+        failed: list[str] = []
+        n_new = 0
+        for w in words:
+            if self.has(w):
+                continue
+            try:
+                self._synthesize_raw(w)
+                n_new += 1
+            except Exception:  # noqa: BLE001 - record and continue
+                failed.append(w)
+        return {
+            "n_total": len(words),
+            "n_cached": len(words) - len(failed) - n_new,
+            "n_new": n_new,
+            "n_failed": len(failed),
+            "failed": failed,
+        }
+
+
+def make_backend(voice_spec: str, cache_root: Path, models_dir: Path | None = None):
+    """Build the right backend for a voice spec.
+
+    Specs prefixed ``piper:`` use the local Piper backend; anything else
+    is treated as an edge-tts voice name.
+
+    Args:
+        voice_spec: ``piper:<name>`` or an edge-tts voice name.
+        cache_root: Cache directory root.
+        models_dir: Piper model directory (required for piper specs).
+
+    Returns:
+        Backend instance with ``synthesize``/``voice_id``.
+
+    Raises:
+        ValueError: On a piper spec without ``models_dir``.
+    """
+    if voice_spec.startswith("piper:"):
+        if models_dir is None:
+            raise ValueError("piper voice spec requires models_dir")
+        return PiperTTSBackend(voice_spec[len("piper:"):], models_dir, cache_root)
+    return EdgeTTSBackend(voice_spec, cache_root)

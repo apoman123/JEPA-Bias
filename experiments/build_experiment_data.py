@@ -39,18 +39,24 @@ from tts_backend import EdgeTTSBackend
 
 from prever_bias.data.download import rare_words_from_transcripts
 from prever_bias.data.insertion import InsertionPipeline
+from tts_backend import make_backend
 
 RAW_DIR = common.REPO_ROOT / "data" / "raw" / "librispeech_rare5k"
 VOCAB_PATH = DATA_DIR / "vocab" / "vocab.json"
 
+# Piper (local ONNX TTS) voices: 4 train + 1 cross-TTS hold-out.
+# (edge-tts was the first choice but the service rate-limited/blocked the
+# host after ~850 requests — recorded in the report's deviations table.)
 VOICES_TRAIN = [
-    "en-US-AriaNeural",
-    "en-US-GuyNeural",
-    "en-US-JennyNeural",
-    "en-US-ChristopherNeural",
+    "piper:en_US-lessac-high",
+    "piper:en_US-ryan-medium",
+    "piper:en_US-amy-medium",
+    "piper:en_US-danny-low",
 ]
-VOICE_HOLDOUT = "en-US-AmberNeural"
+VOICE_HOLDOUT = "piper:en_US-joe-medium"
 ALL_VOICES = VOICES_TRAIN + [VOICE_HOLDOUT]
+PIPER_MODELS = DATA_DIR / "piper_models"
+PIPER_CACHE = DATA_DIR / "piper_cache"
 
 N_CORE = 500
 N_DISTRACT = 1000
@@ -320,16 +326,11 @@ def stage_tts(vocab: dict, quick: bool) -> None:
         quick: Reduce concurrency only (same word set).
     """
     words = sorted(set(vocab["core"]) | {w for ws in vocab["nm_variants"].values() for w in ws})
-    log(f"tts: {len(words)} words x {len(ALL_VOICES)} voices")
+    log(f"tts: {len(words)} words x {len(ALL_VOICES)} voices (piper, local)")
     for voice in ALL_VOICES:
-        backend = EdgeTTSBackend(voice, DATA_DIR / "tts_cache")
-        report = backend.synthesize_many(words, concurrency=4 if quick else 8)
+        backend = make_backend(voice, PIPER_CACHE, PIPER_MODELS)
+        report = backend.synthesize_many(words)
         log(f"tts[{voice}]: {report}")
-        if report["failed"]:
-            # retry failures with prosody padding
-            retry = EdgeTTSBackend(voice, DATA_DIR / "tts_cache")
-            report2 = retry.synthesize_many(report["failed"], concurrency=4, pad=True)
-            log(f"tts[{voice}] retry(pad): {report2}")
 
 
 def _crop(background: np.ndarray, seconds: float, rng: np.random.Generator) -> np.ndarray:
@@ -396,7 +397,7 @@ def stage_insert(vocab: dict, quick: bool) -> None:
     nm_map = vocab["nm_map"]
     rng = np.random.default_rng(777)
 
-    backends = {v: EdgeTTSBackend(v, DATA_DIR / "tts_cache") for v in ALL_VOICES}
+    backends = {v: make_backend(v, PIPER_CACHE, PIPER_MODELS) for v in ALL_VOICES}
 
     # ensure every word any set will insert is rendered (idempotent; covers
     # interrupted/partial tts stages)
@@ -405,10 +406,9 @@ def stage_insert(vocab: dict, quick: bool) -> None:
         | {nm_map[w] for w in train_words + gate_words if w in nm_map}
     )
     for voice in ALL_VOICES:
-        report = backends[voice].synthesize_many(needed, concurrency=8)
+        report = backends[voice].synthesize_many(needed)
         if report["n_failed"]:
-            retry = backends[voice].synthesize_many(report["failed"], concurrency=4, pad=True)
-            log(f"tts[{voice}] insert-stage fill: new={report['n_new']} retry={retry['n_new']} failed={retry['n_failed']}")
+            log(f"tts[{voice}] insert-stage fill failed: {report['failed'][:10]}")
 
     def make_pipeline(seed_offset: int) -> InsertionPipeline:
         return InsertionPipeline(
