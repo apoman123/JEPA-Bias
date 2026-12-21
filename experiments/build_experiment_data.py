@@ -38,7 +38,6 @@ from g2p_cmudict import ensure_cmudict, g2p_coverage, load_cmudict, make_en_g2p
 from tts_backend import EdgeTTSBackend
 
 from prever_bias.data.download import rare_words_from_transcripts
-from prever_bias.data.hotwords import build_near_miss_pairs
 from prever_bias.data.insertion import InsertionPipeline
 
 RAW_DIR = common.REPO_ROOT / "data" / "raw" / "librispeech_rare5k"
@@ -193,6 +192,7 @@ def stage_vocab(quick: bool) -> dict:
     vocab = {
         "core": core,
         "distractors": distractors,
+        "rare_pool": rare_filtered,
         "blocks": {k: list(range(v[0], v[1])) for k, v in BLOCK.items()},
         "stats": {
             "n_tokens": out["n_tokens"],
@@ -209,7 +209,7 @@ def stage_vocab(quick: bool) -> dict:
 
 
 def stage_nearmiss(vocab: dict, quick: bool) -> dict:
-    """Add phoneme-ED≤2 near-miss pairs (CMU dict G2P) to the vocab file.
+    """Add phoneme-ED≤2 near-miss pairs (CMU retrieval) to the vocab file.
 
     Args:
         vocab: Existing vocab dict.
@@ -218,11 +218,18 @@ def stage_nearmiss(vocab: dict, quick: bool) -> dict:
     Returns:
         Updated vocab dict.
     """
+    from nearmiss import build_cmu_near_miss
+
     cmu = load_cmudict(ensure_cmudict(DATA_DIR / "cmu"))
     g2p = make_en_g2p(cmu)
     cov = g2p_coverage(vocab["core"] + vocab["distractors"], cmu)
     n_variants = 1 if quick else 2
-    pairs = build_near_miss_pairs(vocab["core"], n_variants=n_variants, seed=42, g2p_fn=g2p)
+    pool = vocab.get("rare_pool") or (vocab["core"] + vocab["distractors"])
+    res = build_cmu_near_miss(
+        vocab["core"], cmu, pool, min_ed=1, max_ed=2,
+        n_variants=n_variants, seed=42,
+    )
+    pairs = res["pairs"]
     nm_map: dict[str, str] = {}
     nm_all: dict[str, list[str]] = {}
     for w, wp in pairs:
@@ -230,9 +237,24 @@ def stage_nearmiss(vocab: dict, quick: bool) -> dict:
         nm_map.setdefault(w, wp)
     vocab["nm_map"] = nm_map
     vocab["nm_variants"] = nm_all
-    vocab["g2p"] = {"engine": "cmudict-0.7b", "coverage": cov}
+    vocab["g2p"] = {
+        "engine": "cmudict-0.7b",
+        "coverage": cov,
+        "nearmiss": {
+            "method": "cmu-retrieval (phoneme ED in [1,2])",
+            "ed_hist": res["ed_hist"],
+            "n_oov": res["n_oov"],
+            "n_unresolved": res["n_unresolved"],
+            "pool_size": res["pool_size"],
+        },
+    }
     common.write_json(VOCAB_PATH, vocab)
-    log(f"nearmiss: pairs={len(pairs)} cmu_coverage={cov} -> {VOCAB_PATH}")
+    log(
+        f"nearmiss: pairs={len(pairs)} ed_hist={res['ed_hist']} "
+        f"oov={res['n_oov']} unresolved={res['n_unresolved']} "
+        f"cmu_coverage={cov['coverage']} -> {VOCAB_PATH}"
+    )
+    del g2p  # kept for future phoneme-vocab reuse
     return vocab
 
 
