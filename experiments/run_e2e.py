@@ -236,7 +236,7 @@ def gate_b3(
             frontend, control_windows=8, batch_size=128, seed=seed + i,
         )
         s_max = res["s_max"]
-        probs = calibrator.predict_proba(s_max.reshape(1, -1))[0]
+        probs = calibrator.predict(s_max)
         keep = [w for w, p in zip(words, probs) if p >= threshold]
         verified.append(keep)
         all_scores.extend(float(v) for v in s_max)
