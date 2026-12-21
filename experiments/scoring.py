@@ -280,9 +280,23 @@ def build_window_batch(
         sample_control_windows(t, cand, k=control_windows, win_len=max(1, e - s), rng=r)
         for cand, (_w, _n, s, e) in zip(candidate_spans, word_specs)
     ]
-    k = max(len(c) for c in control_spans)
-    for item in control_spans:
-        while len(item) < k and item:
+    # Keep the batch stackable: VerifierModel.score requires every item to
+    # carry the same number of control windows. sample_control_windows can
+    # return [] (utterance too short to place non-overlapping controls, e.g.
+    # a window clamped to the whole utterance) or fewer than k; pad short
+    # lists by replication and give empty lists a deterministic fallback so
+    # the stack stays rectangular.
+    k = max([len(c) for c in control_spans] + [1])
+    for item, (_w, _n, s, e) in zip(control_spans, word_specs):
+        if not item:
+            wl = max(1, e - s)
+            if e + wl <= t:          # place the control after the candidate
+                item.append((e, e + wl))
+            elif s - wl >= 0:        # ... or before it
+                item.append((s - wl, s))
+            else:                    # degenerate: candidate spans the whole
+                item.append((0, min(wl, t)))  # utterance; z-norm unreliable
+        while len(item) < k:
             item.append(item[len(item) % len(item)])
     words = [w for w, _n, _s, _e in word_specs]
     nms = [n for _w, n, _s, _e in word_specs]
