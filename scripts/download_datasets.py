@@ -195,6 +195,12 @@ def split_hint_from_relpath(rel: str) -> str:
 def _convert_hf_parquet(raw: Path, ds_id: str, sr: int, max_rows: int | None) -> list[dict]:
     """Convert downloaded HF parquet files to unified records.
 
+    Reads parquet with pyarrow directly: ``load_dataset("parquet")`` decodes
+    the ``audio`` column through the datasets Audio feature, which requires
+    torchcodec + FFmpeg (docs/datasets.md deliberately avoids that
+    dependency). The raw ``struct<bytes, path>`` is decoded with soundfile
+    inside :func:`row_to_record` instead.
+
     Args:
         raw: Snapshot root containing parquet files.
         ds_id: Dataset id (audio_id prefix).
@@ -204,19 +210,20 @@ def _convert_hf_parquet(raw: Path, ds_id: str, sr: int, max_rows: int | None) ->
     Returns:
         List of unified record dicts.
     """
-    from datasets import load_dataset
+    import pyarrow.parquet as pq
 
     records: list[dict] = []
-    for pf in sorted(raw.rglob("*.parquet")):
-        rel = pf.relative_to(raw).as_posix()
+    for pf_path in sorted(raw.rglob("*.parquet")):
+        rel = pf_path.relative_to(raw).as_posix()
         split = split_hint_from_relpath(rel)
-        ds = load_dataset("parquet", data_files=str(pf), split="train")
-        for row in ds:
-            rec = row_to_record(dict(row), split, ds_id, sr_target=sr)
-            if rec is not None:
-                records.append(rec)
-            if max_rows is not None and len(records) >= max_rows:
-                return records
+        pf = pq.ParquetFile(str(pf_path))
+        for batch in pf.iter_batches(batch_size=256):
+            for row in batch.to_pylist():
+                rec = row_to_record(dict(row), split, ds_id, sr_target=sr)
+                if rec is not None:
+                    records.append(rec)
+                if max_rows is not None and len(records) >= max_rows:
+                    return records
     return records
 
 
