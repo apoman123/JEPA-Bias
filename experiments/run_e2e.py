@@ -166,7 +166,7 @@ def calibrate_gates_sliding(
     device = next(model.parameters()).device
     for i, (wav, it) in enumerate(zip(gate_waves, gate_items)):
         word = it["word"]
-        mel = frontend(torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)).to(device)
+        mel = frontend(torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)).to(device).squeeze(0)
         res = scoring.score_utterance_sliding(
             model, mel, [word], nm_map, g2p_fn, phoneme_vocab, char_vocab,
             frontend, control_windows=8, batch_size=128, seed=101 + i,
@@ -230,7 +230,7 @@ def gate_b3(
     all_scores: list[float] = []
     device = next(model.parameters()).device
     for i, (wav, words) in enumerate(zip(waves, bias_lists)):
-        mel = frontend(torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)).to(device)
+        mel = frontend(torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)).to(device).squeeze(0)
         res = scoring.score_utterance_sliding(
             model, mel, words, nm_map, g2p_fn, phoneme_vocab, char_vocab,
             frontend, control_windows=8, batch_size=128, seed=seed + i,
