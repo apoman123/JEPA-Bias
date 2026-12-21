@@ -226,6 +226,10 @@ class VerifierModel(nn.Module):
             Mode B score, r_controls (B, K), anchor_logits (B, T, K).
         """
         b, t = mel.shape[0], mel.shape[2]
+        # GPU path: masks/offsets built below are CPU tensors; the predictor
+        # embedding and attention need them on the model's device (Gate-0
+        # runs CPU-only, so this was never exercised before M1).
+        param_device = next(self.parameters()).device
         all_spans = [c + k for c, k in zip(candidate_spans, control_spans)]
         masked_mel = apply_window_mask(mel, all_spans)
         states, anchor_logits = self.encoder(masked_mel)
@@ -252,10 +256,10 @@ class VerifierModel(nn.Module):
         # context; scoring each group reuses the same masked states.
         key_mask_1d = torch.stack(
             [window_key_mask(t, item_spans) for item_spans in all_spans], dim=0
-        )  # (B, T)
+        ).to(param_device)  # (B, T)
         if bool(key_mask_1d.all(dim=1).any()):
             raise ValueError("masked spans cover the entire utterance for some item")
-        offsets = window_offsets(win_len).unsqueeze(0).expand(b, -1)  # (B, W)
+        offsets = window_offsets(win_len).unsqueeze(0).expand(b, -1).to(param_device)  # (B, W)
 
         e_h_pos = self.tower(phoneme_ids, char_ids)
         e_h_nm = self.tower(nm_phoneme_ids, nm_char_ids)
