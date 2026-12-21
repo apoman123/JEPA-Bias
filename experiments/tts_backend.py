@@ -354,7 +354,7 @@ class PiperTTSBackend:
             if self.has(w):
                 continue
             try:
-                self._synthesize_raw(w)
+                self.synthesize(w)  # render + write cache (NOT _synthesize_raw)
                 n_new += 1
             except Exception:  # noqa: BLE001 - record and continue
                 failed.append(w)
