@@ -334,7 +334,11 @@ def make_pipeline_fn(ctx: dict):
         if mode == "A":
             # Mode A presence score must match the training loss: -z(r_a)
             # (z-normalized against the control windows), NOT the raw residual.
-            z_a = residual_normalize(v["r_a_raw"], v["r_controls"])
+            # score_gate_set returns numpy arrays; residual_normalize operates
+            # on tensors, so convert (and back) around the call.
+            r_a_t = torch.from_numpy(np.asarray(v["r_a_raw"], dtype=np.float32))
+            r_c_t = torch.from_numpy(np.asarray(v["r_controls"], dtype=np.float32))
+            z_a = residual_normalize(r_a_t, r_c_t).numpy()
             v_scores = -z_a
         else:
             v_scores = v["s"]
