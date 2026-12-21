@@ -418,8 +418,8 @@ def main() -> int:
         )
     else:
         g = int(args.group)
-        matrix = build_matrix(3, g)
-        groups = [(g, 3)]
+        matrix = build_matrix(4, g)
+        groups = [(g, 4)]
         if matrix is None:
             log(f"group {g}: no specs, exit")
             return 0
