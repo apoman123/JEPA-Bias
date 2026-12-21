@@ -28,10 +28,10 @@ assert validate_registry() == []          # CI 常態檢查（unit test 也有�
 tier_summary()                            # {1: n, 2: n, 3: n}
 plan = comparison_plan(tiers=(1, 2))      # 統一 harness 重跑/重實作清單
 print(to_markdown_table(plan, title="Unified harness"))   # 報表骨架
-DATASETS["aishell1"].vocab_protocol       # 詞表構造協议
+DATASETS["aishell1"].vocab_protocol       # 詞表構造協議
 ```
 
-## 資料集（9 個，統一協议）
+## 資料集（9 個，統一協議）
 
 | id | 名稱 | 語言 | 角色 |
 |---|---|---|---|
@@ -45,7 +45,7 @@ DATASETS["aishell1"].vocab_protocol       # 詞表構造協议
 | `anti_context` | 自建 anti-context 集 | en+zh | false accept（所有方法同報） |
 | `noise_rir_aug` | 自建噪聲/RIR 增廣 | en+zh | 魯棒性 S2（P9 缺口） |
 
-協议約束：固定 base model、固定詞表構造、固定 distractor 取樣種子、固定指標集。
+協議約束：固定 base model、固定詞表構造、固定 distractor 取樣種子、固定指標集。
 
 ## 基線 registry 摘要
 
@@ -82,4 +82,4 @@ prediction 欄位將来由真實管線一併記錄（M3+）。
 - [ ] FireRedASR base：repo＋授權＋中文 tokenizer 可用性
 - [ ] Dyn Vocab P&A / PRISM / Trie deep biasing：精確出處 link 複驗
 - [ ] 各 ISCA link（wu26i、yang24j、le21）：DOI 解析複驗
-- [ ] 驗证結果回寫 `registry.py`（code 是 source of truth，文件隨動）
+- [ ] 驗證結果回寫 `registry.py`（code 是 source of truth，文件隨動）

@@ -1,7 +1,15 @@
 # Evaluation protocol (§6.4; mirrors cbias unified-eval conventions).
 # Reporting standard per survey v3 §7 P1: fixed base model + fixed vocab
 # construction + fixed metric set, so method rankings are comparable.
+#
+# STRICTNESS: per-benchmark condition profiles live in
+# configs/experiment_conditions.yaml and are machine-checked by
+# prever_bias.eval.conditions (see docs/experiment_conditions.md).
+# Dataset ids must match prever_bias.benchmarks.DATASETS and
+# configs/datasets.yaml (cross-checked in tests).
+
 metrics:
+  # e2e (competitor-comparable)
   - wer
   - b_wer
   - u_wer
@@ -9,25 +17,44 @@ metrics:
   - occurrence_ker
   - hotword_recall
   - hotword_f1
+  - cer
+  - b_cer
+  - phrase_wer
+  - mer
+  - b_mer
+  # verifier-internal (diagnostic, never mixed into competitor tables)
   - fpr_at_95tpr
   - roc_auc
   - ece
   - rtf
 
-distractor_sweep_n: [0, 500, 1000, 2000, 5000]
+decoding:
+  report_modes: [greedy, beam]     # NGPU-LM: greedy/beam gap >50% — report both
+  beam_width: pending_verification # exact cbias/competitor widths resolved in M1
+
+freeze_base_model: true            # verifier never fine-tunes the base (proposal §3)
+
+distractor_sweep_n: [0, 500, 1000, 2000, 5000]   # cbias coverage; A12 extends to 10000 (declared extension)
 
 anti_context:
   style: zhao2019            # bias words in vocab, absent from reference audio
   near_miss: phoneme_ed2     # phoneme edit distance <= 2 variants
 
 datasets:
-  en: [librispeech_seamless, contextual_earnings22]
-  zh: [aishell1, st_cmds, mandarin_homophone_stress]
+  en: [librispeech_rare5k, contextual_earnings22]
+  zh: [aishell1, st_cmds, wenespeech_subset]
+  secondary: [slidespeech]
+  robustness_support: [musan_noise, noise_rir_aug]
+  selfbuilt: [zh_homophone_stress, anti_context]
+  pending: [keyasrbench]          # data not public 2026-12-21; interim protocol on Earnings-22 + self-built
 
-base_models:
-  - whisper-large-v3
-  - parakeet-ctc-0.6b
-  - frozen_speechllm
+vocab_protocols:
+  librispeech_rare5k: "Rare5k: low-frequency words after removing top-5000 training words (Pundak 2018 / Han 2022 lineage; cbias-aligned)"
+  contextual_earnings22: "earnings entity list (proper-noun candidates from transcripts)"
+  aishell1: "AISHELL hotword list 500-2000 words (AFG-Bias-aligned)"
+  st_cmds: "Mandarin hotword list (CopyNE-aligned)"
+  wenespeech_subset: "phrase-level bias lists (Dyn Vocab-aligned)"
+  slidespeech: "slide keyword lists (SAP²-aligned)"
 
 seeds_per_config: 3          # Gate 4: >= 3 seeds per config
 
@@ -36,3 +63,5 @@ reporting:
   require_anti_context: true
   require_distractor_curve: true
   require_occurrence_level: true
+  require_both_decoding_modes: true
+  deviations_must_be_declared: true   # extensions OK, substitutions never; ledger-recorded

@@ -1,6 +1,6 @@
 # PreVer-Bias 架構文件（Architecture）
 
-本文件描述程式碼結構、資料流、以及「哪些是真实實作、哪些是 offline 樁腳（stub）」。
+本文件描述程式碼結構、資料流、以及「哪些是真實實作、哪些是 offline 樁腳（stub）」。
 對應論文提案 §4（方法設計）與 §12（實作規劃）。
 
 ## 1. 模組地圖
@@ -48,7 +48,7 @@ src/prever_bias/
 ## 2. 資料流（訓練 → 評分 → 門控 → 注入）
 
 ```
-背景語音 ──▶ InsertionPipeline（TTS 插入热詞 + 近義誘餌，occurrence 標註）
+背景語音 ──▶ InsertionPipeline（TTS 插入熱詞 + 近義誘餌，occurrence 標註）
    │
    ▼
 LogMelFrontend ──▶ mel (B, n_mels, T)
@@ -65,7 +65,7 @@ candidate_spans（秒 → 帧，phoneme 數時長估計）+ K 個控制窗口 + 
    │
    ▼ 訓練：L = L_pred + λm·L_margin(s) + λk(t)·L_anchor(KL to GMM posteriors)
    ▼ 評分：s -> CalibratedGate（Platt/isotonic 校準 -> 目標 FPR 閾值）
-   ▼ 注入（两条路，§4.3）：
+   ▼ 注入（两條路，§4.3）：
    ├─ logits_fusion：已驗證詞 token + α_gate、稀疏掩陣凍結 base LLM-ASR
    └─ dyn_vocab：CTC span 靶向 boosting
    ▼ 評測：e2e_eval（WER/B-WER/U-WER/anti-context/KER）+ verifier_eval + attribution
@@ -92,9 +92,9 @@ stride 1 + same padding，保持幀率。窗口級目標則由乾淨 forward 在
 `verified_token_bias` 只在已驗證詞的 token 上加 α_gate，其餘 token 偏置為 0，
 非驗證詞的相對順序嚴格保持（integration test 驗證）。
 
-## 4. 樁腳（stub）與真实元件對照
+## 4. 樁腳（stub）與真實元件對照
 
-| 元件 | 目前（offline/CI） | 真实部署（M1+） |
+| 元件 | 目前（offline/CI） | 真實部署（M1+） |
 |---|---|---|
 | TTS | `SyntheticTTSBackend`（確定性音 bursts） | edge-tts / FastSpeech2 / GPT-SoVITS，實作同 `synthesize(word)` 介面；發聲人 voice_id 保留切分 |
 | G2P | `stub_g2p`（char code → 偽 phoneme） | espeak/ngs（英）、pypinyin（中，拼音當 phoneme 流） |
@@ -102,11 +102,11 @@ stride 1 + same padding，保持幀率。窗口級目標則由乾淨 forward 在
 | base ASR | `MockLLMAsr`（固定 logits） | 凍結 Whisper-large-v3 / Parakeet / SpeechLLM；接其 tokenizer 做 subword 映射 |
 | cbias harness | protocol-shaped scaffold | vendored cbias toolkit（arXiv:2612.12661）替換 `run_protocol` 內部 |
 | 語料 | `data/synthetic.py` 合成背景 | LibriSpeech / AISHELL-1 / ST-CMDS / Earnings-22（§12.1 步驟 1） |
-| 編碼器預訓 | 隨機初始化 + 錨定损失可訓練 | S-JEPA checkpoint 微調或 1k–10k 小時預訓（M2） |
+| 編碼器預訓 | 隨機初始化 + 錨定損失可訓練 | S-JEPA checkpoint 微調或 1k–10k 小時預訓（M2） |
 
 ## 5. 確定性備註
 
 - 所有管線入口接受 seeded `np.random.Generator` / `set_global_seed`。
 - batch 內語句等長（corpus prep 責任）；變長支援（padding mask）列為 M1 工作。
 - CPU torch 運算在此模型規模下確定性良好；training-determinism integration test
-  以同種子兩次訓練比對损失曲線。
+  以同種子兩次訓練比對損失曲線。

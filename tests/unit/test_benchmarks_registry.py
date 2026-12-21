@@ -1,5 +1,7 @@
 """Unit tests: benchmark/dataset registry self-consistency (proposal §6.6)."""
 
+import pytest
+
 from prever_bias.benchmarks.registry import (
     BASELINES,
     DATASETS,
@@ -17,17 +19,30 @@ def test_registry_is_self_consistent():
 
 
 def test_datasets_cover_proposal():
-    """All 9 proposal §6.6.1 datasets are registered with roles and langs."""
-    assert len(DATASETS) >= 9
+    """All 11 registered datasets (proposal §6.6.1 + sources + support) exist."""
+    assert len(DATASETS) == 11
     ids = set(DATASETS)
     for expected in (
-        "librispeech_seamless", "contextual_earnings22", "aishell1", "slidespeech",
-        "wenespeech_subset", "keyasrbench", "zh_homophone_stress", "anti_context",
-        "noise_rir_aug",
+        "librispeech_rare5k", "contextual_earnings22", "aishell1", "st_cmds",
+        "slidespeech", "wenespeech_subset", "keyasrbench", "musan_noise",
+        "zh_homophone_stress", "anti_context", "noise_rir_aug",
     ):
         assert expected in ids
     for d in DATASETS.values():
         assert d.lang and d.role and d.vocab_protocol
+
+
+def test_dataset_alignment_fields():
+    """Downloadable datasets carry verified sources; sizes only when measured."""
+    for d in DATASETS.values():
+        if d.status == "downloadable":
+            assert d.hf_id or d.official_url, d.id
+        if d.size_verified:
+            assert d.size_gb is not None and d.size_gb > 0, d.id
+        if d.id == "librispeech_rare5k":
+            assert d.hf_id == "openslr/librispeech_asr" and d.size_gb == pytest.approx(123.68)
+        if d.id == "wenespeech_subset":
+            assert d.hf_id == "wenet-e2e/wenetspeech" and "絕不碰" in d.notes or "DEV+TEST" in d.name
 
 
 def test_tier_strategy_consistency():
@@ -43,7 +58,7 @@ def test_tier_strategy_consistency():
 def test_key_competitors_present():
     """The named rivals from proposal §6.6.2 are in the registry."""
     names = {b.name for b in BASELINES}
-    for expected in ("AFG-Bias", "CBCB", "CTC-WS", "PRISM", "BR-ASR", "EHRA", "VISH", "NAM+"):
+    for expected in ("AFG-Bias", "CBCB", "CTC-WS", "PRISM", "BR-ASR", "EHRA", "VISH", "NAM+", "LLM-HB"):
         assert expected in names
     afb = next(b for b in BASELINES if b.name == "AFG-Bias")
     assert afb.tier == 2

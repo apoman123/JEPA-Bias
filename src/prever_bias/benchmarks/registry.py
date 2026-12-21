@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+from prever_bias.data.download import SPECIAL_BASELINE_TOKENS, STATUSES
+
 CODE_STATUSES = ("public", "open_paper", "closed", "pending_verification")
 TIER_STRATEGY = {1: "rerun", 2: "reimplement", 3: "cite_only"}
 
@@ -28,13 +30,19 @@ class DatasetSpec:
     """One benchmark dataset in the unified protocol.
 
     Attributes:
-        id: Machine key (used in configs/ablations.yaml bindings).
+        id: Machine key (matches configs/datasets.yaml + eval_protocol.yaml).
         name: Display name.
-        lang: Language tag(s): en / zh / en+zh / zh_cs.
+        lang: Language tag(s): en / zh / en+zh / multi / zh_cs.
         role: Role in the study (main benchmark, transfer, robustness, ...).
         vocab_protocol: How the hotword list is constructed (alignment ref).
         notes: Extra protocol notes.
         url: Optional public download/link (None = verify in M1).
+        hf_id: HuggingFace dataset id (None when not HF-hosted).
+        official_url: Official source page (OpenSLR/GitHub/arXiv).
+        size_gb: Verified full-repo size in GB (None = measure at download).
+        size_verified: True when size_gb was measured via HF API (2026-12-21).
+        baselines_using: Registry baseline names (+ special tokens) using it.
+        status: downloadable / selfbuilt / pending_release.
     """
 
     id: str
@@ -44,6 +52,12 @@ class DatasetSpec:
     vocab_protocol: str
     notes: str = ""
     url: Optional[str] = None
+    hf_id: Optional[str] = None
+    official_url: Optional[str] = None
+    size_gb: Optional[float] = None
+    size_verified: bool = False
+    baselines_using: tuple[str, ...] = ()
+    status: str = "downloadable"
 
 
 @dataclass(frozen=True)
@@ -82,21 +96,32 @@ DATASETS: dict[str, DatasetSpec] = {
     d.id: d
     for d in (
         DatasetSpec(
-            id="librispeech_seamless",
-            name="LibriSpeech-SEAMLESS",
+            id="librispeech_rare5k",
+            name="LibriSpeech + Rare5k bias vocab (cbias protocol)",
             lang="en",
             role="主benchmark",
-            vocab_protocol="Rare Words 500/5k（對齊 cbias）",
-            notes="+ test-clean/other 作一般 WER guard",
+            vocab_protocol="Rare5k：去掉訓練集最常見 5000 詞後的低頻詞（Pundak 2018 / Han 2022 譜系，對齊 cbias）",
+            notes="＋ test-clean/other 作一般 WER guard；survey 未見 SEAMLESS 之名，2026-12-21 正名",
             url="https://www.openslr.org/12",
+            hf_id="openslr/librispeech_asr",
+            official_url="https://www.openslr.org/12",
+            size_gb=123.68,
+            size_verified=True,
+            baselines_using=("cbias-unified-eval", "動態詞表激活 (Dyn Vocab)", "SAP²", "CTC-WS"),
+            status="downloadable",
         ),
         DatasetSpec(
             id="contextual_earnings22",
             name="Contextual Earnings-22",
             lang="en",
-            role="真實域迁移",
-            vocab_protocol="Earnings 實體列表",
-            notes="cbias 證明排名不迁移 → RQ2 迁移測試",
+            role="真實域遷移",
+            vocab_protocol="Earnings 實體列表（轉寫中專有名詞候選）",
+            notes="cbias 證明排名在此不遷移 → RQ2 遷移測試；119 h、125 mp3（GitHub LFS）",
+            url="https://github.com/revdotcom/speech-datasets/tree/main/earnings22",
+            hf_id="revdotcom/earnings22",
+            official_url="https://github.com/revdotcom/speech-datasets/tree/main/earnings22",
+            baselines_using=("cbias-unified-eval",),
+            status="downloadable",
         ),
         DatasetSpec(
             id="aishell1",
@@ -104,39 +129,87 @@ DATASETS: dict[str, DatasetSpec] = {
             lang="zh",
             role="國語主benchmark",
             vocab_protocol="對齊 AFG-Bias 500–2000 詞",
-            notes="搭配 ST-CMDS",
+            notes="搭配 ST-CMDS；簡體轉寫；400 說話人、安靜室內、16 kHz",
+            url="https://www.openslr.org/33/",
+            hf_id="AISHELL/AISHELL-1",
+            official_url="https://www.openslr.org/33/",
+            size_gb=3.72,
+            size_verified=True,
+            baselines_using=("AFG-Bias", "CBCB", "CopyNE", "LLM-HB"),
+            status="downloadable",
         ),
         DatasetSpec(
-            id="slidespeech",
-            name="SlideSpeech",
-            lang="zh_cs",
-            role="語碼切換場景",
-            vocab_protocol="對齊 SAP²",
-            notes="與 LLM-HB/XCB 可比",
+            id="st_cmds",
+            name="ST-CMDS (Free ST Chinese Mandarin Corpus)",
+            lang="zh",
+            role="國語次要benchmark",
+            vocab_protocol="國語熱詞表（對齊 CopyNE）",
+            notes="Surfingtech；855 說話人、102600 句；約 100–110 h（文獻）",
+            url="https://www.openslr.org/38/",
+            official_url="https://www.openslr.org/38/",
+            baselines_using=("CopyNE",),
+            status="downloadable",
         ),
         DatasetSpec(
             id="wenespeech_subset",
-            name="WenetSpeech（子集）",
+            name="WenetSpeech（DEV+TEST cuts 子集）",
             lang="zh",
             role="大詞表",
-            vocab_protocol="對齊 Dyn Vocab P&A",
-            notes="短語級 WER",
+            vocab_protocol="短語級 bias 列表（對齊 Dyn Vocab P&A）",
+            notes="只下載 DEV+TEST cuts——絕不碰全庫 354 GB",
+            url="https://www.openslr.org/121/",
+            hf_id="wenet-e2e/wenetspeech",
+            official_url="https://www.openslr.org/121/",
+            size_gb=354.10,
+            size_verified=True,
+            baselines_using=("動態詞表激活 (Dyn Vocab)",),
+            status="downloadable",
+        ),
+        DatasetSpec(
+            id="slidespeech",
+            name="SlideSpeech (slide-enriched speech)",
+            lang="en",
+            role="長上下文簡報場景（次要）",
+            vocab_protocol="簡報關鍵字列表（對齊 SAP²）",
+            notes="OpenSLR SLR144 描述為英文；SAP²/LLM-HB 用法暗示可能含 zh/CS——M1 複驗；只抓音頻 tar、跳過影片",
+            url="https://www.openslr.org/144/",
+            official_url="https://www.openslr.org/144/",
+            baselines_using=("SAP²", "LLM-HB"),
+            status="downloadable",
         ),
         DatasetSpec(
             id="keyasrbench",
-            name="KeyASRBench",
+            name="KeyASRBench (occurrence-level KER)",
             lang="en",
-            role="occurrence 級 KER",
-            vocab_protocol="production 短語集",
-            notes="P9 协议",
+            role="occurrence 級 KER 協議",
+            vocab_protocol="凍結整短語 production 標註",
+            notes="資料未公開（2026-12-21 驗證，arXiv 2611.10852）；interim：occurrence-KER 協議先在 Earnings-22＋自建集實作",
+            url="https://arxiv.org/abs/2611.10852",
+            official_url="https://arxiv.org/abs/2611.10852",
+            baselines_using=(),
+            status="pending_release",
+        ),
+        DatasetSpec(
+            id="musan_noise",
+            name="MUSAN（僅 noise 子集）",
+            lang="multi",
+            role="魯棒性支援（S2）",
+            vocab_protocol="（支援語料，無詞表）",
+            notes="全庫含音樂/語音/噪聲；S2 只用 noise 子集；未下載時用 data/download.py 合成噪聲 fallback",
+            url="https://www.openslr.org/17/",
+            official_url="https://www.openslr.org/17/",
+            baselines_using=(),
+            status="downloadable",
         ),
         DatasetSpec(
             id="zh_homophone_stress",
-            name="自建：中文同音詞压力集",
+            name="自建：中文同音詞壓力集",
             lang="zh",
             role="同音判別",
             vocab_protocol="附錄 B 五步法",
-            notes="200–500 對人工確認",
+            notes="200–500 對人工確認；簡體字池（pypinyin，無時用自帶 fallback 表）",
+            baselines_using=(),
+            status="selfbuilt",
         ),
         DatasetSpec(
             id="anti_context",
@@ -145,14 +218,18 @@ DATASETS: dict[str, DatasetSpec] = {
             role="false accept",
             vocab_protocol="Zhao 2019 ＋ ED≤2 近義",
             notes="所有方法都必須同報",
+            baselines_using=(),
+            status="selfbuilt",
         ),
         DatasetSpec(
             id="noise_rir_aug",
-            name="自建：噪聲/RIR 增廣",
+            name="自建：噪聲/RIR 增廣資產",
             lang="en+zh",
             role="魯棒性（S2）",
             vocab_protocol="鏡像主benchmark詞表",
-            notes="噪聲語料 mix ＋ RIR 卷積",
+            notes="確定性合成噪聲＋合成 RIR（seeded）；混合由插入管線施加（M1+）",
+            baselines_using=(),
+            status="selfbuilt",
         ),
     )
 }
@@ -182,12 +259,12 @@ BASELINES: tuple[BaselineSpec, ...] = (
       notes="SLAM-LLM 組織公開；M1 驗證確切 repo"),
     _b("Whisper-large-v3 (base)", "open source", 2023, "base_model", 1, "public",
       url="https://github.com/openai/whisper",
-      notes="cbias 协议 base 之一"),
+      notes="cbias 協议 base 之一"),
     _b("Parakeet-CTC-0.6B (base)", "NeMo", 2024, "base_model", 1, "public",
       url="https://github.com/NVIDIA/NeMo",
-      notes="cbias 协议 base 之一"),
+      notes="cbias 協议 base 之一"),
     _b("FireRedASR (base)", "open source", 2024, "base_model", 1, "pending_verification",
-      notes="cbias 协议 base 候選；M1 驗證 repo/授權"),
+      notes="cbias 協议 base 候選；M1 驗證 repo/授權"),
     # ---- Tier 2: reimplement (open paper, sufficient spec) ----------------
     _b("AFG-Bias", "Interspeech 2026", 2026, "acoustic_fusion_gating", 2, "open_paper",
       url="https://www.isca-archive.org/interspeech_2026/wu26i.html",
@@ -196,13 +273,13 @@ BASELINES: tuple[BaselineSpec, ...] = (
     _b("CBCB", "Interspeech 2024", 2024, "mandarin_homophone_detection", 2, "open_paper",
       url="https://www.isca-archive.org/interspeech_2024/yang24j.html",
       reported="國語 CER -31.2%、B-CER -52% ⚠ 不可比",
-      notes="ISCA OA；confidence 变异係數檢測＋級聯 SF spec 明確"),
+      notes="ISCA OA；confidence 變異係數檢測＋級聯 SF spec 明確"),
     _b("Trie deep biasing + SF", "Interspeech 2021 (Meta)", 2021, "trie_deep_biasing", 2,
       "open_paper",
       url="https://www.isca-archive.org/interspeech_2021/le21_interspeech.html",
       notes="Meta 未公開碼；ISCA OA spec；串流設計（link 来自 survey v3，M1 複驗）"),
     _b("動態詞表激活 (Dyn Vocab)", "P&A 2025", 2025, "dynamic_vocab", 2, "open_paper",
-      reported="相對 WER -28.31% (LibriSpeech) / -23.49% (WenetSpeech)、短語 WER -72.04%/-75.69% ⚠ 他們的协议",
+      reported="相對 WER -28.31% (LibriSpeech) / -23.49% (WenetSpeech)、短語 WER -72.04%/-75.69% ⚠ 他們的協议",
       notes="phrase-token 激活 spec；M1 確認 venue 精確出處"),
     _b("PRISM", "EMNLP 2023", 2023, "inference_time_adaptation", 2, "open_paper",
       reported="免重訓、實體錯誤 -36% ⚠ 不可比",
@@ -213,7 +290,7 @@ BASELINES: tuple[BaselineSpec, ...] = (
       notes="工業內部；引用為 OOD 對照"),
     _b("CALM", "ICASSP 2026", 2026, "neural_biasing", 3, "closed"),
     _b("GLCLAP+GRPO", "arXiv 2025-12 (Alibaba)", 2025, "retrieval", 3, "closed",
-      reported="top-2 最优（top-10 反伤：Media KER 11.99→15.21）、GRPO KER 8.29、句准 72.99→85.78 ⚠ 不可比",
+      reported="top-2 最優（top-10 反傷：Media KER 11.99→15.21）、GRPO KER 8.29、句准 72.99→85.78 ⚠ 不可比",
       notes="檢索式 SOTA 定位用"),
     _b("RLBR", "ICASSP 2026 (Microsoft)", 2026, "reinforcement_learning", 3, "closed"),
     _b("DARAG", "ACL 2025", 2025, "gec_correction", 3, "pending_verification"),
@@ -237,6 +314,8 @@ BASELINES: tuple[BaselineSpec, ...] = (
     _b("EHRA", "LREC-COLING 2026", 2026, "retrieval", 3, "pending_verification",
       reported="B-CER 39.16→16.96 且 O-CER 2.09→1.88 ⚠ 不可比",
       notes="M1 驗證"),
+    _b("LLM-HB", "Interspeech 2026", 2026, "codeswitching_hotword", 3, "pending_verification",
+      notes="MER/B-MER/B-CER 指標；AISHELL/SlideSpeech CS 場景；M1 驗證"),
     _b("CopyNE", "ACL 2024", 2024, "copy_mechanism", 3, "pending_verification",
       notes="M1 驗證社群重實作"),
 )
@@ -325,4 +404,15 @@ def validate_registry() -> list[str]:
             problems.append(f"dataset {d.id}: missing lang/role")
         if d.url is not None and not d.url.startswith("http"):
             problems.append(f"dataset {d.id}: bad url {d.url!r}")
+        if d.status not in STATUSES:
+            problems.append(f"dataset {d.id}: bad status {d.status!r}")
+        if d.status == "downloadable" and not (d.hf_id or d.official_url):
+            problems.append(f"dataset {d.id}: downloadable requires hf_id or official_url")
+        if d.size_gb is not None and d.size_gb < 0:
+            problems.append(f"dataset {d.id}: negative size_gb")
+        if d.size_verified and d.size_gb is None:
+            problems.append(f"dataset {d.id}: size_verified without size_gb")
+        for b in d.baselines_using:
+            if b not in names and b not in SPECIAL_BASELINE_TOKENS:
+                problems.append(f"dataset {d.id}: baselines_using {b!r} not in registry")
     return problems

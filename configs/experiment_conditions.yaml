@@ -1,0 +1,135 @@
+# =============================================================================
+# Experiment condition profiles (proposal §6.6.5 strictness clause)
+#
+# RIGOR RULE: every run of PreVer-Bias that is compared against a competitor's
+# published numbers must satisfy that competitor's benchmark conditions on
+# EVERY specified dimension: dataset+splits, base model family, vocab
+# construction protocol, distractor sweep coverage, metric definitions,
+# decoding modes reported, seed count, anti-context reporting. The checker in
+# `prever_bias.eval.conditions` enforces this mechanically (unit-tested);
+# deviations are only allowed as DECLARED EXTENSIONS (never substitutions) and
+# must be recorded in the experiment ledger (config hash).
+#
+# Grounding: survey v3 (2026-12-14) evidence passages; paper-reported specifics
+# that the survey does not pin down are listed under pending_verification and
+# MUST be resolved in M1 before the affected comparison run — we do not guess.
+# =============================================================================
+
+profiles:
+  cbias_unified:
+    source: "cbias unified eval (arXiv 2612.12661); survey v3 evidence 1"
+    datasets: [librispeech_rare5k, contextual_earnings22]
+    splits:
+      librispeech_rare5k: [test-clean, test-other]
+    base_models: [whisper-large-v3, parakeet-ctc-0.6b]
+    freeze_base_model: true
+    vocab_protocol: "rare5k (EN, LibriSpeech train-frequency-derived); earnings entity list (EN)"
+    metrics: [wer, b_wer, u_wer, anti_context]
+    decoding_modes: [greedy, beam]   # NGPU-LM: greedy/beam gap >50% — both must be reported
+    distractor_sweep: [0, 500, 1000, 2000, 5000]
+    seeds_min: 3
+    anti_context_required: true
+    pending_verification:
+      - "exact beam width(s) used by cbias harness"
+      - "earnings22 split convention (subsets vs full)"
+      - "rare5k construction details (frequency cutoff tie-breaking)"
+
+  afg_bias:
+    source: "AFG-Bias (IS 2026, isca-archive wu26i); survey v3"
+    datasets: [aishell1]
+    base_models: [fireredasr]        # + other LLM-ASR backbones (paper reports 3)
+    freeze_base_model: true
+    vocab_protocol: "AISHELL hotword list 500-2000 words"
+    metrics: [hotword_f1, hotword_recall, cer]
+    decoding_modes: [greedy, beam]
+    distractor_sweep: [0, 500, 1000, 2000]
+    seeds_min: 3
+    anti_context_required: true
+    pending_verification:
+      - "domain sets (finance/medical, e.g. OSUM) are not public — Earnings-22 used as public real-domain proxy, DECLARED deviation"
+      - "hotword F1 threshold conventions"
+
+  dyn_vocab:
+    source: "Dyn Vocab P&A 2025; survey v3"
+    datasets: [librispeech_rare5k, wenespeech_subset]
+    base_models: []                  # paper-internal bases; align via cbias bases where possible
+    freeze_base_model: true
+    vocab_protocol: "phrase-level bias lists per corpus"
+    metrics: [wer, phrase_wer]
+    decoding_modes: [greedy, beam]
+    distractor_sweep: [0, 500, 1000, 2000, 5000]
+    seeds_min: 3
+    anti_context_required: true
+    pending_verification:
+      - "exact splits and vocab sizes"
+      - "phrase WER definition details"
+
+  cbcb:
+    source: "CBCB (IS 2024, isca-archive yang24j); survey v3"
+    datasets: [aishell1]
+    base_models: []
+    freeze_base_model: true
+    vocab_protocol: "Mandarin hotword list"
+    metrics: [cer, b_cer]
+    decoding_modes: [greedy, beam]
+    distractor_sweep: [0, 500, 1000, 2000]
+    seeds_min: 3
+    anti_context_required: false
+    pending_verification:
+      - "cascade shallow-fusion strength settings"
+      - "exact test split"
+
+  sap2:
+    source: "SAP² (AAAI 2026); survey v3"
+    datasets: [slidespeech, librispeech_rare5k]
+    base_models: []
+    freeze_base_model: true
+    vocab_protocol: "slide keyword lists (EN presentation speech)"
+    metrics: [wer, b_wer]
+    decoding_modes: [greedy, beam]
+    distractor_sweep: [0, 500, 1000, 2000]
+    seeds_min: 3
+    anti_context_required: false
+    pending_verification:
+      - "SlideSpeech language composition (OpenSLR says English; SAP²/LLM-HB usage suggests possible zh/CS)"
+      - "long-context segment lengths"
+
+  keyasrbench:
+    source: "KeyASRBench (arXiv 2611.10852, Nov 2026); survey v3"
+    datasets: []                     # data not public as of 2026-12-21
+    base_models: []
+    freeze_base_model: true
+    vocab_protocol: "frozen whole-phrase production annotations"
+    metrics: [occurrence_ker]
+    decoding_modes: [greedy, beam]
+    distractor_sweep: []
+    seeds_min: 3
+    anti_context_required: true
+    pending_verification:
+      - "data release (interim: occurrence-KER protocol on Earnings-22 + self-built anti-context/homophone sets)"
+
+  llm_hb:
+    source: "LLM-HB (IS 2026); survey v3"
+    datasets: [aishell1, slidespeech]
+    base_models: []
+    freeze_base_model: true
+    vocab_protocol: "code-switching hotword lists"
+    metrics: [mer, b_mer, b_cer]
+    decoding_modes: [greedy, beam]
+    distractor_sweep: [0, 500, 1000, 2000]
+    seeds_min: 3
+    anti_context_required: false
+    pending_verification:
+      - "MER normalization conventions"
+
+# -----------------------------------------------------------------------------
+# Our protocol: superset rules on top of every profile we compare against
+# -----------------------------------------------------------------------------
+our_protocol:
+  strictness: "hard"                 # violations block the run (checker-enforced)
+  extra_allowed_extensions:          # declared extensions are OK, substitutions are NOT
+    - "distractor sweep up to N=10000 (beyond cbias 5000)"
+    - "self-built zh homophone stress + anti-context sets (reported ALONGSIDE, never instead of)"
+    - "MUSAN noise + synthetic RIR stress (S2; nobody evaluates noisy — declared addition)"
+  ledger: "every run recorded with config hash + seed + dataset manifest version (ablations/runner.py)"
+  honesty: "paper-reported numbers never enter our results tables (benchmarks/registry.py ⚠ rule)"

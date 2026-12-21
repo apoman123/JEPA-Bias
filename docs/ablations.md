@@ -67,7 +67,7 @@ Smoke 報告也含 `ablations_plumbing` 節（`scripts/run_smoke.py` §6.5），
 | A7–A14（魯棒性） | `A7_control_windows` … `A14_gate_operating_point` | 每軸對應 §12.9 一個坑或 survey 一個缺口 |
 | A15–A17（核心） | `A15_gmm_components`、`A16_scale`、`A17_near_miss_sampling` | 錨定容量、規模、Mode B 信號品質 |
 | A18（seed 變異） | `A18_seed_variance` | 5 seeds 釘死 |
-| S1–S4（壓力測試） | `S1_longform_drift` … `S4_multitalker_preview` | 超出矩陣的專門協议 |
+| S1–S4（壓力測試） | `S1_longform_drift` … `S4_multitalker_preview` | 超出矩陣的專門協議 |
 
 ## 已知限制（誠實標註）
 

@@ -1,0 +1,179 @@
+# =============================================================================
+# Dataset manifest (docs/datasets.md; proposal §6.6.1, v1.2.1)
+#
+# Alignment rule: every SOTA baseline that reports numbers on a downloadable
+# corpus is matched here (baselines_using + the matrix in docs/datasets.md), so
+# our experiments run on THE SAME data as the benchmarks we compare against.
+#
+# Provenance: all sources verified 2026-12-21 against HF Hub API / OpenSLR /
+# GitHub API. size_gb_verified = measured via HF tree API that day; approx =
+# literature figure, the script measures at download time. Hours are computed
+# at conversion (scripts/download_datasets.py --verify), never trusted from
+# marketing pages.
+#
+# Language note: zh entries are Simplified-Chinese transcriptions (Mandarin);
+# our docs stay Traditional, dataset text is kept verbatim (Simplified).
+# =============================================================================
+
+defaults:
+  output_dir: data
+  sample_rate: 16000
+  arrow_subdir: hf            # data/hf/<id>/  (Dataset.load_from_disk-able)
+  vocabs_subdir: vocabs       # data/vocabs/*.json
+  selfbuilt_subdir: selfbuilt # data/selfbuilt/<id>/
+
+datasets:
+  # ---------------- English: main benchmark (cbias-unified protocol) ---------
+  - id: librispeech_rare5k
+    name: "LibriSpeech + Rare5k bias vocab (cbias protocol)"
+    lang: en
+    role: main_benchmark
+    status: downloadable
+    source: hf_snapshot
+    hf_id: "openslr/librispeech_asr"
+    license: "CC-BY-4.0"
+    size_gb_verified: 123.68        # full repo, HF tree API 2026-12-21
+    subset_patterns:                # do NOT pull the full 123 GB
+      - "clean/test-clean*/**"
+      - "clean/dev-clean*/**"
+      - "other/test-other*/**"
+      - "clean/train-clean-100*/**" # vocab frequency + false-accept mining
+    subset_estimate_gb: 8           # approx; measured at download time
+    baselines_using: ["cbias-unified-eval", "動態詞表激活 (Dyn Vocab)", "SAP²", "CTC-WS"]
+    claim_validated: "main WER/B-WER table; Rare5k false-accept stress (P3); RQ2 transfer baseline"
+    vocab_protocol: "Rare5k: low-frequency words after removing top-5000 training words (Pundak 2018 / Han 2022 lineage, cbias-aligned); built by --make-vocabs from train-clean-100 transcripts"
+
+  - id: contextual_earnings22
+    name: "Contextual Earnings-22"
+    lang: en
+    role: real_domain_transfer
+    status: downloadable
+    source: hf_loader
+    hf_id: "revdotcom/earnings22"
+    official_url: "https://github.com/revdotcom/speech-datasets/tree/main/earnings22"
+    license: "per GitHub LICENSE.md (free-to-use benchmark; verify terms at download)"
+    size_gb_verified: null          # 125 mp3 under GitHub LFS; API reports pointer sizes
+    size_note: "approx 119 h; measure at download"
+    baselines_using: ["cbias-unified-eval"]
+    claim_validated: "RQ2 real-domain transfer — cbias showed rankings do NOT transfer here"
+
+  - id: keyasrbench
+    name: "KeyASRBench (occurrence-level KER)"
+    lang: en
+    role: occurrence_ker_protocol
+    status: pending_release         # verified 2026-12-21: arXiv 2611.10852, no public data found
+    source: none
+    official_url: "https://arxiv.org/abs/2611.10852"
+    license: null
+    size_gb_verified: null
+    baselines_using: []
+    claim_validated: "occurrence-level KER metric protocol (P9)"
+    note: "Interim: occurrence-KER implemented in eval/e2e_eval.py on Earnings-22 + self-built sets; re-check authors' page in M1"
+
+  # ---------------- Mandarin (Simplified transcription) ----------------------
+  - id: aishell1
+    name: "AISHELL-1"
+    lang: zh
+    role: main_benchmark_zh
+    status: downloadable
+    source: hf_snapshot
+    hf_id: "AISHELL/AISHELL-1"      # official AISHELL org on HF
+    official_url: "https://www.openslr.org/33/"
+    license: "Apache-2.0"
+    size_gb_verified: 3.72          # HF tree API 2026-12-21
+    baselines_using: ["AFG-Bias", "CBCB", "CopyNE", "LLM-HB"]
+    claim_validated: "Mandarin main table; homophone-stress vocab source; AFG-Bias F1 +5.4 alignment"
+    vocab_protocol: "hotword candidates from transcripts (--make-vocabs), 500-2000 words aligned with AFG-Bias protocol"
+
+  - id: st_cmds
+    name: "ST-CMDS (Free ST Chinese Mandarin Corpus)"
+    lang: zh
+    role: secondary_zh
+    status: downloadable
+    source: openslr_tar
+    official_url: "https://www.openslr.org/38/"
+    slr: 38
+    license: "free (Surfingtech; verify terms at download)"
+    size_gb_verified: null
+    size_note: "approx 100-110 h, 855 speakers, 102600 utterances (OpenSLR/literature); measure at download"
+    baselines_using: ["CopyNE"]
+    claim_validated: "CopyNE alignment (entity-rich scenario, CER/NE-CER)"
+
+  - id: wenespeech_subset
+    name: "WenetSpeech (DEV+TEST cuts subset)"
+    lang: zh
+    role: large_vocab_zh
+    status: downloadable
+    source: hf_snapshot_cuts
+    hf_id: "wenet-e2e/wenetspeech"
+    official_url: "https://www.openslr.org/121/"
+    license: "CC-BY 4.0 (non-commercial; wenet-e2e.github.io)"
+    size_gb_verified: 354.10        # full repo, HF tree API 2026-12-21 — NEVER download full
+    subset_patterns: ["data/cuts_TEST*", "data/cuts_DEV*"]
+    subset_estimate_gb: 20          # approx (cuts tar+jsonl); measured at download
+    baselines_using: ["動態詞表激活 (Dyn Vocab)"]
+    claim_validated: "large-vocab phrase WER alignment (Dyn Vocab -23.49%)"
+
+  - id: slidespeech
+    name: "SlideSpeech (slide-enriched speech)"
+    lang: en                        # OpenSLR SLR144 description; SAP²/LLM-HB usage suggests possible zh/CS content — re-verify M1
+    role: secondary_long_context
+    status: downloadable
+    source: url_archives
+    official_url: "https://www.openslr.org/144/"
+    slr: 144
+    license: "per OpenSLR SLR144 page (Alibaba); verify terms at download"
+    size_gb_verified: null
+    size_note: "audio-only tarballs (dev_audio/test_audio/train_wav); video tarballs SKIPPED to save space"
+    baselines_using: ["SAP²", "LLM-HB"]
+    claim_validated: "long-context/presentation scenario (SAP²: WER 7.71%, B-WER rel -41.1%)"
+
+  # ---------------- Robustness support (S2: noise/far-field) -----------------
+  - id: musan_noise
+    name: "MUSAN (noise subset only)"
+    lang: multi
+    role: robustness_support
+    status: downloadable
+    source: openslr_tar
+    official_url: "https://www.openslr.org/17/"
+    slr: 17
+    license: "per OpenSLR SLR17 page"
+    size_gb_verified: null
+    size_note: "full corpus large (music+speech+noise); S2 uses NOISE subset only"
+    baselines_using: []
+    claim_validated: "S2 stress test — biasing has never been evaluated under noise (P9 gap 3)"
+    note: "fallback: synthetic noise generators in data/download.py when MUSAN is not downloaded"
+
+  # ---------------- Self-built (generated locally, no download) --------------
+  - id: zh_homophone_stress
+    name: "自建：中文同音詞壓力集"
+    lang: zh
+    role: homophone_discrimination
+    status: selfbuilt
+    source: selfbuilt
+    license: "derived (AISHELL vocab pool + pypinyin; fallback table bundled)"
+    baselines_using: []
+    claim_validated: "P-c: soft grounding >= contrastive on homophone confusion (proposal §6.6.4)"
+    note: "200-500 pairs, appendix-B five-step method; audio rendered by insertion pipeline (M1+)"
+
+  - id: anti_context
+    name: "自建：anti-context 集"
+    lang: "en+zh"
+    role: false_accept
+    status: selfbuilt
+    source: selfbuilt
+    license: "derived (hotword lists + near-miss generation, data/hotwords.py)"
+    baselines_using: []
+    claim_validated: "P3 false-accept control — ALL methods must report this set"
+    note: "Zhao 2019 style + ED<=2 phoneme near-misses; built by --generate-selfbuilt"
+
+  - id: noise_rir_aug
+    name: "自建：噪聲/RIR 增廣資產"
+    lang: "en+zh"
+    role: robustness_support
+    status: selfbuilt
+    source: selfbuilt
+    license: "generated (synthetic noise + synthetic RIR; MUSAN slice when available)"
+    baselines_using: []
+    claim_validated: "S2 noise/far-field stress without extra downloads"
+    note: "deterministic generators (seeded); mixing applied by insertion pipeline (M1+)"
