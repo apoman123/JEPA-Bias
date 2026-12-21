@@ -69,7 +69,7 @@ def test_end_to_end_mini_pipeline():
     # -- training data: 2 inserted utterances --------------------------------
     results, pos_words, nm_words = [], [], []
     for i in range(2):
-        bg = make_synthetic_background(2.0, SR, seed=100 + i)
+        bg = make_synthetic_background(8.0, SR, seed=100 + i)
         w = words[i % len(words)]
         res = pipe.insert_utterance(bg, w, nm_map.get(w), backend)
         results.append(res)
@@ -95,7 +95,7 @@ def test_end_to_end_mini_pipeline():
     rng = np.random.default_rng(3)
     scores, labels = [], []
     for i in range(2):
-        bg = make_synthetic_background(2.0, SR, seed=200 + i)
+        bg = make_synthetic_background(8.0, SR, seed=200 + i)
         w = words[(i + 2) % len(words)]
         nm_w = nm_map.get(w, w)
 
