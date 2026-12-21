@@ -194,7 +194,7 @@ def gate_on_mined(alpha: float = 0.01, max_items: int = 200) -> dict:
                 model, mel, [w], {w: nm}, g2p, phoneme_vocab, char_vocab,
                 frontend, control_windows=8, batch_size=32, seed=999,
             )
-            prob = float(calibrator.predict_proba(res["s_max"].reshape(1, -1))[0][0])
+            prob = float(calibrator.predict(res["s_max"])[0])
             scores_list.append(prob)
             n_neg += 1
             n_accepted += int(prob >= threshold_v)

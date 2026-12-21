@@ -201,7 +201,7 @@ def chart_calibration(gate2: dict, scores: np.ndarray | None) -> list[tuple[str,
         half = len(s) // 2
         calib = IsotonicCalibrator()
         calib.fit(s[idx[:half]], labels[idx[:half]])
-        probs = calib.predict_proba(s[idx[half:]])
+        probs = calib.predict(s[idx[half:]])
         labs = labels[idx[half:]]
         fig, ax = plt.subplots(figsize=(4.6, 4.2))
         bins = np.linspace(0, 1, 11)
