@@ -398,6 +398,18 @@ def stage_insert(vocab: dict, quick: bool) -> None:
 
     backends = {v: EdgeTTSBackend(v, DATA_DIR / "tts_cache") for v in ALL_VOICES}
 
+    # ensure every word any set will insert is rendered (idempotent; covers
+    # interrupted/partial tts stages)
+    needed = sorted(
+        set(train_words) | set(gate_words) | set(e2e_words)
+        | {nm_map[w] for w in train_words + gate_words if w in nm_map}
+    )
+    for voice in ALL_VOICES:
+        report = backends[voice].synthesize_many(needed, concurrency=8)
+        if report["n_failed"]:
+            retry = backends[voice].synthesize_many(report["failed"], concurrency=4, pad=True)
+            log(f"tts[{voice}] insert-stage fill: new={report['n_new']} retry={retry['n_new']} failed={retry['n_failed']}")
+
     def make_pipeline(seed_offset: int) -> InsertionPipeline:
         return InsertionPipeline(
             sample_rate=SAMPLE_RATE,
