@@ -1,0 +1,312 @@
+"""S-JEPA-style encoder pretraining: GMM-anchored masked latent prediction.
+
+Proposal §4.1 (soft-grounded JEPA): mask random mel spans, predict the masked
+encoder latents from the visible context via ``MaskedLatentPredictor``, and
+anchor the representation with GMM soft posteriors (KL) to prevent collapse
+(S-JEPA / GMM-Anchored JEPA recipe). An EMA target encoder supplies the
+prediction targets (standard JEPA; Glas-JEPA instead drops the EMA -- noted in
+the plan as a scaled variant).
+
+The pretrained encoder is checkpointed so Phase 2 can initialize the verifier
+encoder from it. The architecture below MUST match ``EXP_CONFIG`` in
+``train_verifier_exp.py`` (d_model=192, n_layers=4, n_heads=6, ffn_mult=2,
+patch_frames=3, n_clusters=64) so the state dict loads into
+``VerifierModel.encoder`` without reshaping.
+
+Data: clean LibriSpeech rare5k segments (``experiments/data/segments/{train,
+dev}``) cropped to 4 s windows -- NO inserted hotwords (self-supervised,
+label-free). dev is included for volume; test is held out.
+
+Usage:
+    CUDA_VISIBLE_DEVICES=1 python experiments/pretrain_encoder.py --steps 3000
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import common
+import scoring
+from common import DATA_DIR, OUT_DIR, SAMPLE_RATE, log
+
+from prever_bias.data.gmm import DiagonalGMM
+from prever_bias.models.encoder import JEPAEncoder, MaskedLatentPredictor
+from prever_bias.training.losses import (
+    anchor_kl_loss,
+    anchor_weight_schedule,
+    prediction_loss,
+)
+from prever_bias.training.masking import apply_window_mask, window_key_mask, window_offsets
+
+# Encoder/predictor architecture -- must match the verifier (EXP_CONFIG).
+ENC = dict(
+    n_mels=128, d_model=192, n_layers=4, n_heads=6,
+    ffn_mult=2, patch_frames=3, n_clusters=64,
+)
+PRED = dict(d_model=192, n_layers=4, n_heads=6, ffn_mult=2, max_win=512)
+
+PRETRAIN_DIR = OUT_DIR / "encoder_pretrain"
+
+
+def load_chunk_mels(
+    splits: list[str],
+    frontend,
+    device: str,
+    crop_sec: float = 4.0,
+    max_chunks: int | None = None,
+) -> torch.Tensor:
+    """Crop clean segments to fixed windows and compute log-mel.
+
+    Args:
+        splits: Segment split names (e.g. ``["train", "dev"]``).
+        frontend: LogMelFrontend (moved to ``device`` internally).
+        device: Device for the STFT.
+        crop_sec: Crop length in seconds (equal length keeps batches valid).
+        max_chunks: Optional cap on the total chunk count.
+
+    Returns:
+        Float32 tensor of shape (N, n_mels, T) on CPU.
+    """
+    crop_samples = int(crop_sec * SAMPLE_RATE)
+    chunks: list[np.ndarray] = []
+    for split in splits:
+        blob = np.load(DATA_DIR / "segments" / f"{split}.npz")
+        flat, offsets = blob["waveforms"], blob["offsets"]
+        for i, o in enumerate(offsets):
+            e = offsets[i + 1] if i + 1 < len(offsets) else flat.size
+            wav = flat[o:e]
+            for s in range(0, len(wav) - crop_samples + 1, crop_samples):
+                chunks.append(wav[s : s + crop_samples])
+                if max_chunks is not None and len(chunks) >= max_chunks:
+                    break
+            if max_chunks is not None and len(chunks) >= max_chunks:
+                break
+    fe = frontend.to(device)
+    arr = np.stack(chunks)  # (N, crop_samples)
+    mels: list[torch.Tensor] = []
+    with torch.no_grad():
+        for b in range(0, len(arr), 512):
+            w = torch.from_numpy(arr[b : b + 512]).to(device)
+            mels.append(fe(w).detach().cpu())
+    out = torch.cat(mels, dim=0)  # (N, n_mels, T)
+    log(f"pretrain mels: {tuple(out.shape)} ({crop_sec}s crops from {splits})")
+    return out
+
+
+def fit_gmm_mels(mels: torch.Tensor, n_clusters: int, seed: int, max_frames: int = 20000) -> DiagonalGMM:
+    """Fit the anchor GMM on a subsample of mel frames.
+
+    Args:
+        mels: (N, n_mels, T) mel tensor.
+        n_clusters: Component count K.
+        seed: RNG seed.
+        max_frames: EM subsample cap.
+
+    Returns:
+        Fitted DiagonalGMM.
+    """
+    n = mels.shape[0]
+    sub = mels[ np.random.default_rng(seed).choice(n, min(n, 200)) ]
+    frames = np.concatenate([m.numpy().T for m in sub], axis=0)  # (N', n_mels)
+    if len(frames) > max_frames:
+        idx = np.random.default_rng(seed).choice(len(frames), max_frames, replace=False)
+        frames = frames[idx]
+    gmm = DiagonalGMM(n_components=n_clusters, seed=seed)
+    gmm.fit(frames)
+    return gmm
+
+
+def make_gmm_posterior_fn(gmm: DiagonalGMM):
+    """Build the mel -> GMM soft-posterior callable (anchor target).
+
+    Args:
+        gmm: Fitted DiagonalGMM.
+
+    Returns:
+        Callable (B, M, T) tensor -> (B, T, K) float32 tensor (CPU).
+    """
+
+    def fn(mel: torch.Tensor) -> torch.Tensor:
+        b, m, t = mel.shape
+        frames = mel.detach().cpu().numpy().transpose(0, 2, 1).reshape(-1, m)
+        post = gmm.soft_posteriors(frames).reshape(b, t, -1)
+        return torch.from_numpy(post.astype(np.float32))
+
+    return fn
+
+
+def anchor_utilization_entropy(anchor_logits: torch.Tensor) -> float:
+    """Batch-mean anchor-head cluster entropy (collapse monitor).
+
+    Args:
+        anchor_logits: (B, T, K) anchor head logits.
+
+    Returns:
+        Entropy in nats; max is log(K). Low value => representation collapse.
+    """
+    with torch.no_grad():
+        p = anchor_logits.softmax(-1).mean(dim=(0, 1))  # (K,)
+        return float(-(p * (p + 1e-12).log()).sum().item())
+
+
+def main() -> int:
+    """Run S-JEPA encoder pretraining.
+
+    Returns:
+        Exit code (0 ok).
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--steps", type=int, default=3000)
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--win-len", type=int, default=32, help="masked span length (frames)")
+    parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--ema-decay", type=float, default=0.999)
+    parser.add_argument("--lam-k", type=float, default=1.0, help="anchor weight start")
+    parser.add_argument("--seed", type=int, default=20261221)
+    parser.add_argument("--splits", type=str, default="train,dev")
+    parser.add_argument("--max-chunks", type=int, default=None)
+    parser.add_argument("--checkpoint-every", type=int, default=500)
+    parser.add_argument("--log-every", type=int, default=100)
+    parser.add_argument("--grad-clip", type=float, default=1.0)
+    args = parser.parse_args()
+
+    device, gpu_name = common.get_device()
+    log(f"device: {gpu_name}")
+    PRETRAIN_DIR.mkdir(parents=True, exist_ok=True)
+    common.set_seed(args.seed)
+    rng = np.random.default_rng(args.seed)
+
+    frontend = scoring.make_frontend()
+    mels = load_chunk_mels(
+        args.splits.split(","), frontend, device,
+        crop_sec=4.0, max_chunks=args.max_chunks,
+    )
+    n_mels, T = mels.shape[1], mels.shape[2]
+    if args.win_len >= T:
+        raise ValueError(f"win_len {args.win_len} >= T {T}")
+
+    gmm = fit_gmm_mels(mels, ENC["n_clusters"], args.seed)
+    gmm_fn = make_gmm_posterior_fn(gmm)
+    log(f"gmm fitted (K={ENC['n_clusters']})")
+
+    encoder = JEPAEncoder(**ENC).to(device)
+    masked_predictor = MaskedLatentPredictor(**PRED).to(device)
+    target_encoder = copy.deepcopy(encoder).to(device)
+    for p in target_encoder.parameters():
+        p.requires_grad_(False)
+    n_params = sum(p.numel() for p in encoder.parameters()) + sum(
+        p.numel() for p in masked_predictor.parameters()
+    )
+    log(f"trainable params: {n_params/1e6:.2f}M (encoder+masked_predictor)")
+
+    optimizer = torch.optim.AdamW(
+        list(encoder.parameters()) + list(masked_predictor.parameters()), lr=args.lr
+    )
+    use_amp = device.startswith("cuda") and torch.cuda.is_available()
+    max_anchor_ent = float(np.log(ENC["n_clusters"]))
+
+    ckpt_path = PRETRAIN_DIR / "encoder_pretrain.pt"
+    history: list[dict] = []
+    t0 = time.time()
+    encoder.train()
+    masked_predictor.train()
+
+    for step in range(args.steps):
+        idx = rng.integers(0, mels.shape[0], args.batch_size)
+        mel = mels[idx].to(device)  # (B, n_mels, T)
+        b = mel.shape[0]
+        starts = rng.integers(0, T - args.win_len, b)
+        spans = [(int(s), int(s) + args.win_len) for s in starts]
+
+        with torch.autocast("cuda", dtype=torch.bfloat16) if use_amp else _nullctx():
+            masked_mel = apply_window_mask(mel, spans)
+            ctx_states, anchor_logits = encoder(masked_mel)
+            key_mask = torch.stack(
+                [window_key_mask(T, [sp]) for sp in spans], dim=0
+            ).to(device)
+            offsets = window_offsets(args.win_len).unsqueeze(0).expand(b, -1).to(device)
+            pred = masked_predictor(ctx_states, key_mask, offsets)  # (B, W, d)
+
+            with torch.no_grad():
+                target_states, _ = target_encoder(mel)  # clean, EMA encoder
+                tgt = torch.stack(
+                    [target_states[i, s : s + args.win_len, :] for i, (s, _e) in enumerate(spans)],
+                    dim=0,
+                )  # (B, W, d)
+                posteriors = gmm_fn(mel).to(device)  # (B, T, K) from clean mel
+
+            l_pred = prediction_loss(pred, tgt)
+            lam_k = anchor_weight_schedule(step, args.steps, args.lam_k, args.lam_k * 0.1, 0.3)
+            l_anchor = anchor_kl_loss(anchor_logits.float(), posteriors)
+            loss = l_pred + lam_k * l_anchor
+
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        if args.grad_clip > 0:
+            torch.nn.utils.clip_grad_norm_(
+                list(encoder.parameters()) + list(masked_predictor.parameters()), args.grad_clip
+            )
+        optimizer.step()
+        with torch.no_grad():
+            for tp, mp in zip(target_encoder.parameters(), encoder.parameters()):
+                tp.mul_(args.ema_decay).add_(mp.detach(), alpha=1.0 - args.ema_decay)
+
+        if (step + 1) % args.log_every == 0 or step == 0:
+            ent = anchor_utilization_entropy(anchor_logits)
+            rec = {
+                "step": step,
+                "l_pred": round(float(l_pred.detach()), 4),
+                "l_anchor": round(float(l_anchor.detach()), 4),
+                "lam_k": round(lam_k, 3),
+                "anchor_entropy": round(ent, 3),
+                "anchor_entropy_frac": round(ent / max_anchor_ent, 3),
+                "elapsed_s": round(time.time() - t0, 1),
+            }
+            history.append(rec)
+            log(
+                f"step {step}: l_pred={rec['l_pred']} l_anchor={rec['l_anchor']} "
+                f"anchor_ent={rec['anchor_entropy']}({rec['anchor_entropy_frac']:.0%}) "
+                f"[{rec['elapsed_s']}s]"
+            )
+
+        if (step + 1) % args.checkpoint_every == 0 or step == args.steps - 1:
+            torch.save(
+                {
+                    "encoder": encoder.state_dict(),
+                    "masked_predictor": masked_predictor.state_dict(),
+                    "target_encoder": target_encoder.state_dict(),
+                    "optimizer": optimizer.state_dict(),
+                    "step": step,
+                    "config": {"enc": ENC, "pred": PRED, "args": vars(args)},
+                    "history": history,
+                },
+                ckpt_path,
+            )
+            log(f"checkpoint -> {ckpt_path} (step {step})")
+
+    common.write_json(
+        PRETRAIN_DIR / "history.json",
+        {"history": history, "config": vars(args), "n_params": n_params,
+         "gpu": gpu_name, "total_seconds": round(time.time() - t0, 1)},
+    )
+    log(f"pretraining done in {(time.time()-t0)/60:.1f} min")
+    return 0
+
+
+def _nullctx():
+    import contextlib
+
+    return contextlib.nullcontext()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
