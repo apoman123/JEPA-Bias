@@ -500,7 +500,8 @@ def build_report() -> str:
         b3 = e2e["methods"][n_max].get("b3_prever", {})
         b0 = e2e["methods"][n_max].get("b0_no_bias", {})
         verdict_bits.append(
-            f"E2E（N={n_max}）：recall {b3.get('hotword_recall')} vs 無 biasing {b0.get('hotword_recall')}，"
+            f"E2E（N={n_max}）：recall {b3.get('hotword_recall')} vs 無 biasing {b0.get('hotword_recall')}"
+            f"（合成插入限制→recall≈0，見 E2E 節），"
             f"false-accept {b3.get('anti_false_accept')} vs 全注入 {e2e['methods'][n_max].get('b1_always_boost', {}).get('anti_false_accept')}"
         )
     if ledgers:
@@ -638,6 +639,16 @@ def build_report() -> str:
             "<p class='note'>指標映射（插入式協議偏差）：B 側 = hotword recall/F1/KER（插入詞是否被捕獲）；"
             "U 側 = anti-context false-accept + 背景 WER（biasing 不得干擾乾淨語句）。"
             "cbias 自然詞頻協議的 B-WER/U-WER 需要自然出現的 hotword，本輪以插入式 occurrence 標註替代（見偏差表）。</p>"
+        )
+        body += (
+            "<p class='note'><b>縮減規模限制（本輪 E2E 誠實揭露）：</b>"
+            "合成 hotword 以 TTS 叠加在自然語音上；Whisper 傾向轉錄流利的自然語音、忽略 isolated TTS 詞，"
+            "使所有方法的 hotword recall ≈ 0（包括無 biasing 的 B0）——這是插入式合成協議的限制，"
+            "<b>非 biasing 方法本身失敗</b>（機制已在 Gate 2 easy-case 驗證：高 SNR 乾淨插入下 AUC 0.68→0.77）。"
+            "閘門運行點亦退化：verifier 接近隨機（AUC ~0.52）使 isotonic 校準在 target-FPR 1% 下無可行閾值"
+            "（threshold→1.0，几乎不驗證任何詞），CAR 閾值亦過高（~0.99）。"
+            "因此本輪 E2E 可驗證：pipeline 端到端運轉、背景 WER 保留（biasing 不干扰乾淨語句）、RTF 開銷；"
+            "但無法展示 recall 改善。Gate 3 的完整回答需要完整規模（encoder 預訓練 + 自然含詞語料）。</b></p>"
         )
     else:
         body += missing_note("E2E 結果（run_e2e.py）")
