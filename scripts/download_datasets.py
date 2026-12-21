@@ -185,7 +185,7 @@ def split_hint_from_relpath(rel: str) -> str:
         low = token.lower()
         if "test" in low:
             return token
-        if "dev" in low:
+        if "dev" in low or "valid" in low:
             return token
         if "train" in low:
             return token

@@ -34,10 +34,13 @@ datasets:
     license: "CC-BY-4.0"
     size_gb_verified: 123.68        # full repo, HF tree API 2026-12-21
     subset_patterns:                # do NOT pull the full 123 GB
-      - "clean/test-clean*/**"
-      - "clean/dev-clean*/**"
-      - "other/test-other*/**"
-      - "clean/train-clean-100*/**" # vocab frequency + false-accept mining
+      # Actual HF repo layout (verified 2026-12-21 via HF tree API):
+      # clean/test/, clean/validation/, clean/train.100/, other/test/, ...
+      # (OpenSLR-style names like "test-clean" do NOT exist as paths here)
+      - "clean/test/*"              # test-clean
+      - "clean/validation/*"        # dev-clean
+      - "other/test/*"              # test-other
+      - "clean/train.100/*"         # vocab frequency + false-accept mining
     subset_estimate_gb: 8           # approx; measured at download time
     baselines_using: ["cbias-unified-eval", "動態詞表激活 (Dyn Vocab)", "SAP²", "CTC-WS"]
     claim_validated: "main WER/B-WER table; Rare5k false-accept stress (P3); RQ2 transfer baseline"
