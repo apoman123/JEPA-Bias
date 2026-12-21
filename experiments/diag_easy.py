@@ -66,7 +66,8 @@ def build_easy_set(n: int, snr: tuple, seed: int):
         pos = next(o for o in res.occurrences if o.kind == "pos")
         waves.append(res.audio)
         items.append({"class": "present", "word": w, "nm_word": nm,
-                      "span_s": (pos.start_s, pos.end_s), "seg_id": f"easy{i}"})
+                      "span_s": (pos.start_s, pos.end_s), "seg_id": f"easy{i}",
+                      "inserted": True, "pos_span_s": (pos.start_s, pos.end_s)})
     return waves, items, words
 
 
