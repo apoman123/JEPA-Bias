@@ -82,7 +82,7 @@ def test_end_to_end_mini_pipeline():
 
     config = VerifierConfig(
         n_mels=16, d_model=32, n_layers=1, n_heads=4, patch_frames=3,
-        n_clusters=8, max_win=128, phoneme_dim=8, char_dim=4, d_out=16,
+        n_clusters=8, max_win=512, phoneme_dim=8, char_dim=4, d_out=16,
         n_phonemes=len(pv), n_chars=len(cv),
         steps=2, control_windows=2, seed=2026,
     )
