@@ -197,6 +197,7 @@ def score_gate_set(
 
     class_ids = {"present": 1, "absent": 0, "nearmiss": 0}
     scores, r_as, labels, spans_out = [], [], [], []
+    r_cs_out = []
     device = next(model.parameters()).device
     for b in range(0, len(waveforms), batch_size):
         chunk = list(range(b, min(b + batch_size, len(waveforms))))
@@ -231,11 +232,13 @@ def score_gate_set(
             )
         scores.extend(float(v) for v in out["s"].tolist())
         r_as.extend(float(v) for v in out["r_a_raw"].tolist())
+        r_cs_out.append(out["r_controls"].detach().cpu())
         labels.extend(class_ids[items[i]["class"]] for i in chunk)
         spans_out.extend(batch["candidate_spans"])
     return {
         "s": np.asarray(scores),
         "r_a_raw": np.asarray(r_as),
+        "r_controls": torch.cat(r_cs_out, dim=0).numpy() if r_cs_out else np.zeros((0, 0)),
         "labels": np.asarray(labels),
         "class_ids": [items[i]["class"] for i in range(len(items))],
         "cand_spans": spans_out,

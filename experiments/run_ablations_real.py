@@ -260,7 +260,23 @@ def make_pipeline_fn(ctx: dict):
         device = ctx["device"]
         model.to(device)
 
-        batches = ctx["batches"]
+        # A7: the control-window count also shapes the TRAINING batches (the
+        # normalization inside score() consumes the batch's control spans) —
+        # rebuild (and cache) when the level overrides K.
+        k_override = overrides.get("training.control_windows")
+        if k_override is not None and int(k_override) != 8:
+            cache = ctx.setdefault("batch_cache", {})
+            key = int(k_override)
+            if key not in cache:
+                cache[key] = scoring.build_training_batches(
+                    ctx["train_waves"], ctx["train_items"], ctx["frontend"],
+                    ctx["phoneme_vocab"], ctx["char_vocab"], ctx["g2p"],
+                    control_windows=key, batch_size=8,
+                    nm_fallback=ctx["nm_fallback"], seed=20261221,
+                )[: len(ctx["batches"])]
+            batches = cache[key]
+        else:
+            batches = ctx["batches"]
         optimizer = torch.optim.AdamW(
             [
                 {"params": list(model.predictor.parameters()), "lr": vcfg.lr_predictor},
@@ -316,8 +332,10 @@ def make_pipeline_fn(ctx: dict):
             ctx["g2p"], control_windows=vcfg.control_windows, batch_size=16, seed=5,
         )
         if mode == "A":
-            # re-score with Mode A presence score (-z(r_a)) for AUC comparability
-            v_scores = -v["r_a_raw"]
+            # Mode A presence score must match the training loss: -z(r_a)
+            # (z-normalized against the control windows), NOT the raw residual.
+            z_a = residual_normalize(v["r_a_raw"], v["r_controls"])
+            v_scores = -z_a
         else:
             v_scores = v["s"]
         labels = v["labels"]
@@ -397,6 +415,9 @@ def main() -> int:
     gmm = fit_gmm(batches, 64, 20261221)
     ctx = {
         "batches": batches,
+        "train_waves": train_waves,
+        "train_items": train_items,
+        "nm_fallback": vocab["distractors"],
         "gate_waves": gate_waves,
         "gate_items": gate_items,
         "frontend": frontend,
