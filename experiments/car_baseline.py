@@ -156,3 +156,126 @@ def car_sliding_spans(n_frames: int, win_len: int, stride_frac: float = 0.5) -> 
     win_len = max(2, min(win_len, n_frames))
     stride = max(1, int(win_len * stride_frac))
     return [(s, min(s + win_len, n_frames)) for s in range(0, max(1, n_frames - win_len + 1), stride)]
+
+
+# ---------------------------------------------------------------------------
+# Frame-level (sequence) CAR -- the mean-pooled version above collapses the
+# window to one spectral vector and destroys the temporal/phonetic structure
+# that distinguishes a hotword from random speech (observed: it scored
+# ABSENT windows ABOVE present ones, AUC 0.34). The sequence version keeps
+# the mel sequence and scores with a coverage similarity (each template frame
+# finds its best-matching window frame), preserving phonetic order.
+# ---------------------------------------------------------------------------
+
+
+def _resample_mel(mel: np.ndarray, target_len: int) -> np.ndarray:
+    """Nearest-neighbour resample a (n_mels, T) mel sequence to target_len.
+
+    Args:
+        mel: (n_mels, T) log-mel sequence.
+        target_len: desired frame count.
+
+    Returns:
+        (n_mels, target_len) resampled sequence.
+    """
+    T = mel.shape[1]
+    if T == target_len:
+        return mel
+    idx = np.clip((np.arange(target_len) * T) // max(1, target_len), 0, T - 1)
+    return mel[:, idx]
+
+
+def build_templates_seq(
+    words: list[str],
+    voices: list[str],
+    frontend: LogMelFrontend,
+    cache_path: Path | None = None,
+    target_len: int = 40,
+) -> dict[str, np.ndarray]:
+    """Build per-word mel SEQUENCE templates (n_mels, target_len) from cached TTS.
+
+    Voices are resampled to a common length then averaged, so the template
+    captures the word's phonetic trajectory rather than a single voice's
+    timing.
+
+    Args:
+        words: Hotword words.
+        voices: piper voices whose cached renderings are averaged.
+        frontend: Log-mel frontend.
+        cache_path: Optional npz destination (reused when present).
+        target_len: common template length in frames.
+
+    Returns:
+        Word -> (n_mels, target_len) float32 mel sequence.
+    """
+    from tts_backend import make_backend
+
+    if cache_path is not None and Path(cache_path).exists():
+        blob = np.load(cache_path, allow_pickle=True)
+        return {str(w): blob[f"seq_{i}"] for i, w in enumerate(blob["words"])}
+    templates: dict[str, np.ndarray] = {}
+    for w in words:
+        seqs = []
+        for voice in voices:
+            backend = make_backend(voice, DATA_DIR / "piper_cache", DATA_DIR / "piper_models")
+            if backend.has(w) or voice.startswith("piper:"):
+                wav = backend.synthesize(w)
+                mel = frontend(torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)).numpy()[0]
+                seqs.append(mel)
+        if not seqs:
+            continue
+        templates[w] = np.mean(np.stack([_resample_mel(s, target_len) for s in seqs]), axis=0).astype(np.float32)
+    if cache_path is not None:
+        cache_path = Path(cache_path)
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(
+            cache_path,
+            words=np.asarray(list(templates.keys())),
+            **{f"seq_{i}": v for i, (_, v) in enumerate(templates.items())},
+        )
+    common.log(f"car seq templates: {len(templates)}/{len(words)} words (len={target_len})")
+    return templates
+
+
+def window_mel_seq(frontend: LogMelFrontend, waveform: np.ndarray, span: tuple[int, int]) -> np.ndarray:
+    """Extract the (n_mels, T_win) log-mel sequence for one frame span.
+
+    Args:
+        frontend: Log-mel frontend.
+        waveform: 1-D audio.
+        span: (start_frame, end_frame) at frontend hop resolution.
+
+    Returns:
+        (n_mels, T_win) float32 log-mel sequence.
+    """
+    mel = frontend(torch.from_numpy(np.asarray(waveform, dtype=np.float32)).unsqueeze(0)).numpy()[0]
+    s, e = span
+    return mel[:, s:e]
+
+
+def car_score_coverage(window_mel: np.ndarray, template_mel: np.ndarray, center: bool = False) -> float:
+    """Frame-level coverage similarity between a window and a word template.
+
+    For each template frame, take the max cosine against any window frame,
+    then average over template frames ("does the window contain the word's
+    phonetic trajectory?"). Unlike mean-pool cosine this keeps temporal order.
+
+    Args:
+        window_mel: (n_mels, T_win) window log-mel.
+        template_mel: (n_mels, T_tpl) word template log-mel.
+        center: subtract the per-frame mean across mel bins first (removes the
+            overall-energy DC component that inflates all cosines).
+
+    Returns:
+        Scalar similarity in [-1, 1] (0.0 when empty).
+    """
+    w, t = window_mel, template_mel
+    if w.shape[1] == 0 or t.shape[1] == 0:
+        return 0.0
+    if center:
+        w = w - w.mean(axis=0, keepdims=True)
+        t = t - t.mean(axis=0, keepdims=True)
+    w = w / (np.linalg.norm(w, axis=0, keepdims=True) + 1e-8)
+    t = t / (np.linalg.norm(t, axis=0, keepdims=True) + 1e-8)
+    cos = t.T @ w  # (T_tpl, T_win)
+    return float(cos.max(axis=1).mean())
