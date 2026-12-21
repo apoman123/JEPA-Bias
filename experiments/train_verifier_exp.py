@@ -159,6 +159,8 @@ def car_scores_for_gate(
     """
     import car_baseline
 
+    # Frame-level coverage similarity on sequence templates (centered) -- the
+    # mean-pool cosine collapsed to AUC 0.34 (absent scored ABOVE present).
     scores = []
     for wav, item, cand in zip(gate_waveforms, gate_items, spans):
         word = item["word"]
@@ -167,8 +169,8 @@ def car_scores_for_gate(
             scores.append(0.0)
             continue
         s, e = cand[0]  # candidate_spans is a per-item list with one span
-        vecs = car_baseline._window_vectors(frontend, wav, [(s, e)])
-        scores.append(car_baseline.car_score_word(vecs, tmpl, top_k=1))
+        win = car_baseline.window_mel_seq(frontend, wav, (s, e))
+        scores.append(car_baseline.car_score_coverage(win, tmpl, center=True))
     return np.asarray(scores)
 
 
@@ -386,11 +388,11 @@ def main() -> int:
     import car_baseline
 
     gate_words = sorted({it["word"] for it in gate_items})
-    templates = car_baseline.build_templates(
+    templates = car_baseline.build_templates_seq(
         gate_words + sorted(set(vocab["nm_map"].get(w, "") for w in gate_words)),
         voices=["piper:en_US-lessac-high", "piper:en_US-ryan-medium", "piper:en_US-amy-medium", "piper:en_US-danny-low"],
         frontend=frontend,
-        cache_path=common.DATA_DIR / "car_templates_gate.npz",
+        cache_path=common.DATA_DIR / "car_templates_gate_seq.npz",
     )
     car_scores = car_scores_for_gate(gate_waves, gate_items, v["cand_spans"], gate_words, templates, frontend)
     auc_c = float(roc_auc(car_scores, labels))
