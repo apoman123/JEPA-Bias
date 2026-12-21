@@ -1,0 +1,717 @@
+# 論文提案：PreVer-Bias
+## JEPA 條件式潛在預測驗證器，用於精確門控（precision-gated）的 Contextual Biasing ASR
+
+| | |
+|---|---|
+| **提案日期** | 2026-12-20 |
+| **版本** | v1.1（新增 §12 實作細節規劃與驗收標準、附錄 D 超參數速查；對應 HTML v2.1） |
+| **基礎** | Contextual Biasing ASR Survey v3（2026-12-14）§7 開放問題 P2/P3/P6/P9/P11 ＋ 2025–2026 JEPA 語音表徵學習進展 |
+| **引用查證** | 所有文獻出處皆經 arXiv API / ISCA Archive / ACL Anthology 查證（2026-12-20） |
+| **狀態** | 提案待審；投稿前需確認各 venue CFP 截稿日 |
+
+---
+
+## 摘要（TL;DR）
+
+把 contextual biasing 裡手工設計的「聲學證據門控」（AFG-Bias 的滑動窗餘弦比對、EHRA 的多閾值過濾、VISH 的 Viterbi 預篩）換成一個**學習式驗證器**：用 JEPA（Joint-Embedding Predictive Architecture）架構讓模型做**條件式潛在預測**——「假設某候選熱詞真的出現在這段音訊裡，給定上下文，它的潛在表徵應該長什麼樣」；**預測殘差（prediction residual）就是經校準的『出現機率』**，用來決定哪些詞允許被注入解碼。
+
+- **為什麼是現在**：biasing 領域瓶頸已從 recall 轉移到 precision，但 2026 年所有前沿門控全是 heuristics、沒有概率原理；與此同時 JEPA 語音表徵學習在 2026 年成熟（軟接地防坍縮＋模糊性保留＋低算力配方，程式碼與 checkpoint 已公開）；而 **JEPA × contextual biasing 經檢索確認是完全空白的組合**（2026-12-20）。
+- **核心 novelty**：首次把「預測式驗證（predictive verification）」引入 biasing——「何時該推、推多大力」從調 hyperparameter 變成可學習、可校準、可給出 false-accept 概率控制的決策問題；同時用 JEPA 的模糊性保留特性直接 attack 同音詞/相似短語混淆。
+- **可行性**：base model 完全凍結（AFG-Bias 式 plug-and-play 整合路徑已被文獻驗證）；驗證器僅 ~50–100M 參數；訓練資料用成熟的 TTS 插入配方＋真實 false-accept 挖礦；單一實驗室運算量級可完成。
+- **投稿主線**：ASRU 2027 → TASLP 期刊擴展；壓縮版可擲 ICASSP 2028；stretch 目標 NeurIPS 2027／ICLR 2028（survey 發現 NeurIPS/ICML/ICLR 主會至今零篇 biasing 論文，JEPA 敘事是切入 general AI 會的現成橋樑）。
+
+---
+
+## 目錄
+
+1. [背景與動機：三條曲線交會的地方就是論文](#1-背景與動機)
+2. [研究問題定義](#2-研究問題定義)
+3. [核心想法：從「相似度比對」到「預測式驗證」](#3-核心想法)
+4. [方法設計：PreVer-Bias 三組件](#4-方法設計)
+5. [為什麼是 JEPA 而不是對比學習：證據對照](#5-為什麼是-jepa)
+6. [實驗設計](#6-實驗設計)
+7. [成功標準（可證偽）](#7-成功標準)
+8. [風險與備案](#8-風險與備案)
+9. [時間表與里程碑](#9-時間表與里程碑)
+10. [投稿策略](#10-投稿策略)
+11. [與既有提案 A–F 的關係](#11-與既有提案-a–f-的關係)
+12. [實作細節規劃與驗收標準](#12-實作細節規劃與驗收標準)
+13. [參考文獻](#13-參考文獻)
+- [附錄 A：訓練與推論偽碼](#附錄-a訓練與推論偽碼)
+- [附錄 B：中文同音詞壓力集構造](#附錄-b中文同音詞壓力集構造)
+- [附錄 C：論文 Reporting Checklist](#附錄-c論文-reporting-checklist)
+- [附錄 D：超參數速查表](#附錄-d超參數速查表初始值待-val-校準)
+
+---
+
+## 1. 背景與動機
+
+### 1.1 Biasing 領域的瓶頸已經搬家：從 recall 到 precision
+
+Survey v3 的跨研究實證給出三個獨立來源交叉驗證的結論：
+
+**（a）「檢索越多越好」是錯的。** 阿里通義 GLCLAP 實驗（[arXiv:2512.21828](https://arxiv.org/abs/2512.21828)）：top-k 從 1→10，檢索 recall 單調上升，但端到端 KER **非單調**——top-2 最優，top-10 時 distractor 干擾使 Media 場景 KER 從 11.99 回升到 15.21；GRPO 再降到 8.29、句準 72.99→85.78。
+
+**（b）裸 prompt 會幻覺。** EHRA（LREC-COLING 2026）：把 400 詞全詞表塞進 SpeechLLM prompt 會產生幻覺且無增益；只有「精度導向的多閾值門控＋寧可不給」才同時降 B-CER（39.16→16.96）與 O-CER（2.09→1.88）、F1 0.902。
+
+**（c）整個社區用腳投票。** 2025–2026 的新工作（AFG-Bias、VISH、EHRA、CTC-Assisted LLM、IBM common-word cues）全部選擇「先驗證/過濾，再注入」——**前置驗證層已是標配，但沒有一個驗證器是學出來的，全部是手工規則。**
+
+### 1.2 現有的「聲學證據驗證」全是 heuristics，沒有原理
+
+以 2026 年最新、也是本提案最直接對手的 **AFG-Bias**（Interspeech 2026，[ISCA Archive](https://www.isca-archive.org/interspeech_2026/wu26i_interspeech.pdf)）為例：其 Cross-Modal Acoustic Retrieval 用「滑動窗＋token 級 maximum 餘弦＋max-mean 聚合」判斷熱詞是否出現。工程上有效（FireRedASR 相對 CER 降 51.0%：6.04→2.96；OSUM 降 74.1%：10.93→2.83；AISHELL-1 熱詞 F1 +5.4 絕對點），但本質是**一個手調的相似度量＋手調的閾值**。Survey §7 P3 指出的缺口原封不動：
+
+- 沒有「bias 強度應如何隨詞表規模/聲學置信度自適應」的理論——何時該推、推多大力靠調 bonus weight / tolerance；
+- false accept（把「cloud」聽成詞表裡的「cuda」）沒有概率保證；
+- GA loss（ICASSP 2024）量化了結構性弱點：無輔助損失時 distractor 0→2000 使 B-WER 相對改善從 48.2% 掉到 20.0%，且作者觀察「adapter 的瓶頸可能在**區分相似 bias 短語**，而非對齊」。
+
+### 1.3 JEPA 語音表徵學習在 2026 年成熟了，而且恰好帶著 biasing 需要的兩個性質
+
+2025–2026 年 JEPA 在語音音訊快速落地，本提案直接站在這些結果上：
+
+| 工作 | 時間/venue | 對本提案的意義 |
+|---|---|---|
+| **Audio-JEPA**（[2507.02915](https://arxiv.org/abs/2507.02915)） | 2025-06 / ICME 2025 | ViT backbone 在 mel-patch 潛在空間預測，1/5 訓練資料達到 wav2vec 2.0 / data2vec comparable 水準。**同時誠實報告弱點：fine-grained speech discrimination（KSV、speaker verification）最差**——這正是 biasing 驗證需要的能力，是本提案必須解決的技術風險（§8 R1）。 |
+| **WavJEPA**（[2509.23238](https://arxiv.org/abs/2509.23238)） | 2025-09 | 波形級 JEPA，語義層表徵；WavJEPA-Nat 多通道擴展對噪聲/混響高度 robust——驗證器在真實聲學環境的可行性證據。 |
+| **GMM-Anchored JEPA**（[2602.09040](https://arxiv.org/abs/2602.09040)，LeCun/Shwartz-Ziv 等合著） | 2026-01 | ~50k 小時語音：GMM 軟後驗錨定防止表徵坍縮，ASR WER 28.68 vs 33.22（matched-compute 基線）；集群 entropy 98% vs 31%。**給出「JEPA 不加接地會坍縮」的防坍縮配方。** |
+| **S-JEPA**（[2606.19398](https://arxiv.org/abs/2606.19398)） | 2026-06 | **本提案的理論支柱。** GMM 軟後驗作 KL 目標，實測 predictor 每幀 entropy 呈雙峰分布、大量幀接近「兩集群平手」的 entropy——**直接實驗證據：軟目標保留聲學模糊性，而硬目標（HuBERT 式 hard cluster）會坍縮它**。SUPERB 下 90M 參數以下最低 WER，半於 HuBERT-Base 的參數達 compare ER。程式碼公開（[github.com/gioannides/s-jepa](https://github.com/gioannides/s-jepa)）。 |
+| **GLaS-JEPA**（[2609.37798](https://arxiv.org/abs/2609.37798)） | 2026-09 | 無需工程化預測目標（無對比、無離散目標、無 EMA target encoder），SIGReg 防坍縮；**960 小時 LibriSpeech、57M 參數**即達 frozen-encoder SUPERB ASR 6.89% WER、slot filling CER 25.87%，優於最佳 non-distilled sub-90M 基線 43.1%/22.0%——把算力門檻壓到單一實驗室可承受。 |
+| **JELAR**（[2609.34407](https://arxiv.org/abs/2609.34407)） | 2026-09 | 凍結 WavJEPA 表徵監督 LALM 的潛在推理，動機明確是「文字 CoT 缺乏聲學證據、引入幻覺」，MMAU-mini +2.70 / MMAR +9.10。**先例：JEPA 聲學表徵可以用來抑制幻覺**——本提案把這個思想從「推理監督」轉移到「biasing 決策驗證」。 |
+| JEPA 生態系 | 2026 | [jepa.wiki](https://jepa.wiki/) 收錄 3000+ 篇論文/實作；V-JEPA 2（[2506.09985](https://arxiv.org/abs/2506.09985)）把 JEPA 推向影片世界模型；Pinch 的 JEPA-v0（2026-02，[博客](https://www.cbentes.com/blog/2026/jepa-for-audio/)）用 JEPA 編碼器做即時語音翻譯。JEPA 已是主流敘事，但**音訊＋biasing 交叉點為零**。 |
+
+> **交會點：** biasing 需要「聲學證據 vs 語言先驗」的定量權衡（P3/P11），而 JEPA 的預測殘差天然就是這個權衡的度量；biasing 被同音詞/相似短語卡住（P6），而 S-JEPA 證明 JEPA 軟目標**保留**同音模糊性直到上下文來消歧——其他表徵目標要麼強行拉開（對比學習）、要麼坍縮成硬類別（hard-cluster SSL）。**兩邊的問題與解法精確互補，且交叉點無人佔領。**
+
+---
+
+## 2. 研究問題定義
+
+### 2.1 問題陳述
+
+給定：
+
+- 一個**凍結的 base ASR 模型** $M$（Whisper / Parakeet / SpeechLLM，不重訓）；
+- 一個**候選熱詞詞表** $V_H = \{w_1, \dots, w_N\}$（$N$ 可達 $10^3$–$10^5$）；
+- 一段輸入語音 $x$。
+
+目標：決定哪些 $w_i$ 應該被「驗證為在場」並注入解碼，使得：
+
+$$\max \; \text{B-WER 改善} \quad \text{s.t.} \quad \text{U-WER 退化} \le \epsilon, \;\; \text{false-accept 率} \le \alpha$$
+
+現狀：$\alpha$ 無法被控制（沒有概率保證），注入強度靠手調。本提案把 $(\alpha, \epsilon)$ 變成**可學習、可校準、可聲明**的量。
+
+### 2.2 對接 Survey §7 開放問題
+
+| Survey 編號 | 問題 | PreVer-Bias 如何 attack |
+|---|---|---|
+| **P3**（★主戰場） | Over-biasing / false accept / anti-context 只有 heuristics，沒有原理；false accept 無概率保證；幻覺率-vs-詞表規模曲線沒人量化 | 預測殘差 → 校準 → 「在目標 false-accept 率下運行」的門控；順帶產出首條「驗證器分數 vs 詞表規模」的定量曲線 |
+| **P6** | 同音詞、多發音、發音-拼寫脫節；GA loss 觀察到 adapter 分不清相似 bias 短語 | JEPA 軟目標保留聲學模糊性（S-JEPA 證據）＋ Mode B 反事實殘差差專門拉開「語音相同但詞不同」的決策邊界，而非在 embedding 空間強行分離 |
+| **P11** | 理論真空：為什麼 biasing 會失敗？增益/傷害條件沒人回答 | 殘差分解給出 occurrence 級歸因框架（§4.6）——第一種可測量的「biasing 成敗分解」 |
+| **P2**（部分） | 檢索錯誤封頂端到端效果；recall@k 與 B-WER 關係沒人刻畫 | 驗證器分數可作為檢索 top-k 的可學習門（接提案 C）；本論文先做 offline 驗證器，檢索整合列為擴展 |
+| **P9**（部分） | B-WER 可被操縱，缺 occurrence 級指標 | 殘差天然是 occurrence 級分數，直接對接 KeyASRBench 的 occurrence-based KER 評測協議 |
+
+### 2.3 研究假設
+
+- **H1**：條件式預測殘差比對稱相似度量（餘弦/attention/對比分數）更適合做熱詞在場判別，因為它對「先驗 vs 證據」的一致性有方向性。
+- **H2**：軟接地（soft grounding）訓練的編碼器在同音/近義短語場景優於對比學習或硬集群目標訓練的編碼器，因為它保留聲學模糊性到決策層。
+- **H3**：殘差經校準後可給出概率保證的門控，使 false-accept 率可控，且不犧牲 U-WER（修復 NAM+ 的域外代價）。
+
+---
+
+## 3. 核心想法
+
+### 3.1 從「相似度比對」到「預測式驗證」
+
+> **「Biasing 該不該推某個詞」＝「聲學證據能否解釋這個 bias 先驗」**
+
+現有方法問的是「這段音訊和這個詞的 embedding 像不像」（餘弦/attention/對比學習）——這是**對稱的相似度**，分不清「聽起來像」與「真的是」。
+
+JEPA 問的是另一個問題：**「假設這個詞真的在裡，給定上下文，模型能不能預測出它的潛在表徵？」**
+
+- 預測得準（殘差小）＝ 語言先驗被聲學證據解釋 ＝ **在場**；
+- 預測不準 ＝ 先驗與上下文衝突 ＝ **不該推**。
+
+這是非對稱的、有方向的驗證，而且殘差大小天然可校準成機率。這也正是 P11 缺的理論直覺的形式化：biasing 的增益來自「先驗 × 證據」的一致程度；不一致時強推就是 over-biasing。殘差把這個交互作用變成一個可測量的標量。
+
+### 3.2 與最相近工作的差異（novelty 防守）
+
+| 相近工作 | 它們做什麼 | PreVer-Bias 的不同 |
+|---|---|---|
+| AFG-Bias（IS 2026） | 手工餘弦比對＋LSTM＋閘門＋sparse mask，注入凍結 LLM-ASR | 把「比對」換成「條件預測殘差」；門控分數經校準、有 false-accept 概率控制；保留其 plug-and-play 整合骨架（工程上已被驗證的路） |
+| BR-ASR（IS 2025） | speech-bias **對比學習**檢索＋curriculum | 對比學習把相似候選強行拉開——同音詞場景下這正是錯誤來源；PreVer-Bias 不用對比目標，模糊性保留到決策層（§5 有受控比較設計） |
+| JELAR（2026-09） | JEPA 表徵監督 LALM 的**訓練期**潛在推理目標 | PreVer-Bias 把預測殘差用作**解碼時**的驗證信號，決定 biasing 注入與否——應用場景與信號用法皆不同 |
+| SpeechJEPA / Audio-JEPA 等 SSL 工作 | 學通用表徵，下游評 SUPERB/X-ARES | 它們不碰 biasing；PreVer-Bias 是第一個把 JEPA 預測機制用作「詞在不在場」判別器的設計，且正面處理 Audio-JEPA 自報的 fine-grained 弱點 |
+
+**Novelty 檢索確認（2026-12-20）**：arXiv/網頁檢索「JEPA × contextual biasing / hotword verification」無任何先例；biasing 文獻中亦無 predictive-coding 式驗證器。投稿前建議再跑一次 arXiv alert 與 jepa.wiki 確認（§8 R4）。
+
+---
+
+## 4. 方法設計
+
+### 4.0 整體架構
+
+```
+                    ┌─────────────────────────────────────────────────┐
+                    │              PreVer-Bias 驗證器                  │
+  音訊波形/特徵      │                                                 │
+  ──────────────▶ [聲學編碼器 E]  （S-JEPA 式軟接地，凍結或微調）       │
+                    │        │  可見上下文表徵 z_ctx                   │
+                    │        ▼                                         │
+  候選熱詞 w ──▶ [發音/子詞塔] ──▶ e_h ──▶ [條件預測器 P]               │
+                    │              （輸入：z_ctx + 窗口遮罩 + e_h）    │
+                    │        │                                        │
+                    │        ▼ 預測潛在表徵 ẑ（vs 真實 z）             │
+                    │   Mode A: r_A = d(ẑ, z)          在場分數        │
+                    │   Mode B: r_A − r_A'（近義詞 e_h'） 反事實差      │
+                    │        │                                        │
+                    │        ▼                                        │
+                    │   [校準層] isotonic/Platt → P(在場 | w, 音訊)     │
+                    └────────┬────────────────────────────────────────┘
+                             ▼  閾值化（目標 false-accept 率）
+                    已驗證熱詞 ──▶ [AFG-Bias 式 logits fusion / 動態詞表激活]
+                             ▼
+                    凍結的 base ASR（Whisper / Parakeet / SpeechLLM）
+```
+
+### 4.1 組件一：軟接地聲學編碼器（S-JEPA 式）
+
+- **架構**：音訊編碼器 $E$（Transformer，~50–100M），訓練目標為「預測遮罩位置的潛在表徵」＋ GMM 軟後驗錨定（KL 散度）防坍縮——直接復現 S-JEPA / GMM-Anchored JEPA 配方：
+
+$$\mathcal{L}_{\text{JEPA}} = \big\| P(z_{\text{ctx}}, m_W) - \text{sg}[z_W] \big\|^2, \qquad \mathcal{L}_{\text{anchor}} = \mathrm{KL}\big(q_{\text{GMM}} \,\|\, \hat{p}_\theta\big)$$
+
+  其中 $q_{\text{GMM}}$ 是凍結 GMM 在 log-mel 上的軟後驗，$\text{sg}[\cdot]$ 為 stop-gradient，$\mathcal{L}_{\text{anchor}}$ 的權重採 GMM-Anchored JEPA 的衰減排程（前期主導、後期讓位給 JEPA 目標）。
+
+- **捷徑**：優先微調已公開 checkpoint（S-JEPA：[github.com/gioannides/s-jepa](https://github.com/gioannides/s-jepa)；GLaS-JEPA 同作者線）；從頭預訓也只需 ~1k–10k 小時無標記音訊（GLaS-JEPA 960h 先例）。
+
+- **為什麼軟接地對 biasing 是關鍵而非點綴**：同音詞（中文「期權/權期」、英文 near-miss「cloud/cuda」）在聲學上本就模糊；hard-cluster SSL 把這種模糊坍縮掉，對比學習把相似候選強行拉開——兩者都讓「相似短語區分」在 embedding 層失敗（GA loss 的觀察）。軟接地保留模糊性，把消歧工作留給「殘差＋上下文」在決策層完成。
+
+### 4.2 組件二：條件式預測驗證器（論文的核心 novelty）
+
+**符號**：語音 $x$ 經編碼器得 $z = E(x) \in \mathbb{R}^{T \times d}$；候選窗口 $W$（起點 $p$、長度對應熱詞音頻跨度）；熱詞文本塔 $e_h = T_{\text{text}}(w) \in \mathbb{R}^{d'}$（ phoneme/子詞嵌入，L2 正規化，多語言；支援無 G2P 路徑——用字元/子詞，cf. IBM common-word cues、boundary-free 工作）。
+
+**Mode A（presence）**：對窗口 $W$ 遮罩，預測器以（可見上下文 $z_{\setminus W}$，$e_h$）為條件預測 $z_W$：
+
+$$\hat{z}_W = P\big(z_{\setminus W},\, m_W,\, e_h\big), \qquad r_A = \frac{d(\hat{z}_W,\, z_W)}{\text{norm}}$$
+
+直覺：若 $w$ 真在 $W$ 裡，發音塔提供的先驗能幫預測器「補」出正確表徵；若不在，先驗與上下文衝突，殘差大。
+
+**Mode B（counterfactual difference，防作弊設計）**：Mode A 有作弊風險——預測器可能只靠 $e_h$ 自身就預測出表徵、與音訊無關。對策：同時用一個**近義候選** $e_{h'}$（同發音異詞、或音訊中實際存在的另一個詞）跑同一窗口，取殘差差作為 presence 分數：
+
+$$s(w) = r_A(w') - r_A(w)$$
+
+真正的在場檢測必須讓「正確先驗」顯著優於「錯誤但相似的先驗」，這正好也是 P6 相似短語區分的直接訓練信號。
+
+**訓練損失**（不含 embedding 對比項——模糊性保留是設計決定，且要在消融裡驗證這個決定，§6.5 A1）：
+
+$$\mathcal{L} = \mathcal{L}_{\text{pred}} + \lambda_m \, \mathcal{L}_{\text{margin}} + \lambda_k(t)\, \mathcal{L}_{\text{anchor}}, \qquad \mathcal{L}_{\text{margin}} = \max\big(0,\; m - s(w)\big)$$
+
+### 4.3 組件三：校準門控與解碼整合
+
+- **校準**：在保留的 anti-context 驗證集上做 isotonic/Platt 校準，把殘差映射到 $P(\text{在場})$：
+
+$$p_i = g(r_i), \qquad \text{閾值 } \tau \text{ 由目標 false-accept 率 } \alpha \text{ 反推}$$
+
+  報告 ECE 與 ROC。運行點由產品目標決定：「目標 false-accept 率 ≤ x%」→ 自動選閾值——這就是 P3 要的「概率保證」的操作化。
+
+- **整合（兩條路，皆已被文獻驗證可行）**：
+  - (a) **SpeechLLM/LLM-ASR**：AFG-Bias 式 logits-domain fusion＋targeted sparse mask（凍結 base model，零重訓）：
+    $$Z^{(i)}_m = Z^{(i)}_{\text{ASR}} + \alpha \cdot b^{(i)}_{\text{hotword}}, \quad b_{\text{hotword}} = M \odot \mathrm{ReLU}\big(W_{\text{vocab}}(p_{\text{gate}} \cdot C) + b_{\text{vocab}}\big)$$
+    其中 $M$ 是只保留已驗證熱詞 token 的 0/1 稀疏掩陣——結構上防止幻覺擴散到非候選 token。
+  - (b) **CTC/AED**：驗證通過的詞激活動態詞表 / CTC-WS 式分數 boosting。
+
+- **串流備註**：窗口式殘差可沿 chunk 滑動（接 survey P5），但本論文聚焦 offline 驗證，串流列為 future work 以控 scope。
+
+### 4.4 訓練資料配方（成熟路線＋一個新成分）
+
+1. **TTS 合成插入**：把詞表熱詞用多 TTS（3–5 種發聲人）合成，插入朗讀語音背景的隨機位置/隨機 SNR——TCPGen 系配方（survey F4/P10 已系統化了偽影問題 → 對策：多 TTS 混合＋真實語音負例）。
+2. **近義三元組** $(w, w', \text{音訊})$：$w'$ 從 G2P/音訊近鄰自動挖（同發音異詞、音近異詞）。
+3. **真實 false-accept 挖礦（新成分）**：用 base ASR 在無 bias 條件下跑大規模語料，收集「ASR 自己幻覺出詞表詞」的 occurrence 作為硬負例——直接對準 P3 的 false-accept 分佈，這是合成負例覆蓋不到的。
+4. **詞表切分**：train/val/test 的熱詞集合**不相交**，防止驗證器背詞表。
+
+### 4.5 理論鉤子：殘差歸因框架（P11）
+
+殘差分解給出 per-occurrence 的 biasing 成敗歸因——第一次把「biasing 何時有效何時有害」變成可測量的分解：
+
+| 觀測 | 診斷 | 含義 |
+|---|---|---|
+| 在場 but $r$ 高 | 編碼器問題 | 聲學證據沒被表徵captured（fine-grained 弱點） |
+| 不在場 but $r$ 低 | 門控失準 | 校準層需要更多 anti-context 負例 |
+| $r$ 中等＋LM 先驗高 | 先驗壓倒 | 典型 false-accept（「cloud」→「cuda」）；應由門控擋下 |
+| $r$ 低＋LM 先驗低 | 理想在場 | biasing 應穩定改善 |
+
+這個框架接提案 D（biasing 強度校準理論：後驗 odds 修正）——殘差→後驗 odds 正是「何時推、推多大力」的形式化載體；本論文是 D 的第一個具體實例。也接 P9 的 occurrence 級指標（KeyASRBench KER）。
+
+### 4.6 算力與複雜度分析（估算）
+
+| 項目 | 估算 | 依據 |
+|---|---|---|
+| 驗證器參數 | ~50–100M | GLaS-JEPA 57M 先例 |
+| 編碼器預訓/微調 | 960h–10k 小時無標記音訊，或微調公開 checkpoint | GLaS-JEPA 960h / Audio-JEPA 1/5 data |
+| 插入訓練資料 | ~500–2000 小時合成＋真實挖礦 | TCPGen 系配方規模 |
+| GPU 總量 | 單節點 8×A100 級，數週 | 上述皆為 sub-100M 模型 |
+| 推論開銷 | 每候選詞一次窗口預測（可 batch）；top-K 後才進解碼融合 | AFG-Bias 已驗證此路徑的 RTF 可接受 |
+
+---
+
+## 5. 為什麼是 JEPA
+
+這節是審稿人會問的第一個問題，先把子彈備齊：
+
+| 性質 | 對比學習（BR-ASR 式） | Hard-cluster SSL（HuBERT 式） | JEPA 軟接地（本提案） |
+|---|---|---|---|
+| 相似候選（同音/near-miss）在 embedding 空間的關係 | 被負例項強行推開——但同音詞在聲學上就是相似的，推開＝學不到真實結構 | 坍縮成同一硬類別，區分資訊丟失 | **保留模糊性**：S-JEPA 實測 predictor entropy 雙峰、大量幀接近兩集群平手（[2606.19398](https://arxiv.org/abs/2606.19398)）；GMM-Anchored JEPA 集群 entropy 98% vs WavLM 式 31%（[2602.09040](https://arxiv.org/abs/2602.09040)） |
+| 消歧發生在哪一層 | embedding 層（錯誤的層） | 無法消歧 | **決策層**：殘差＋上下文，符合「聲學模糊、語言消歧」的任務本質 |
+| 輸出信號可否校準成機率 | 相似度分數，無校準理論 | 不適用 | 殘差→isotonic 校準→P(在場)，可給 false-accept 控制 |
+| fine-grained 判別能力 | 強項 | 中項 | **已知弱點**（Audio-JEPA 自報 KSV/SV 最差）→ 用軟接地＋插入資料微調＋Mode B 設計對治，且設為 R1 風險與 go/no-go 實驗 |
+
+> **誠實聲明：** JEPA 在 fine-grained 判別上的弱點是文獻承認的事實，本提案不是假裝它不存在，而是（1）用 S-JEPA 的軟接地證據論「模糊性保留對 biasing 有利」，（2）把「JEPA 目標 vs 對比目標」做成受控消融（RQ3）——**如果消融結果顯示對比目標在端到端反而更好，論文就改寫成「驗證器/校準」導向的 analysis paper**（殘差信號的價值不依賴encoder 是哪個目標訓出來的）。兩種結果都有可發的結論，這是這個實驗設計的防呆之處。
+
+---
+
+## 6. 實驗設計
+
+### 6.1 研究問題
+
+| RQ | 問題 | 對應缺口 |
+|---|---|---|
+| **RQ1** | 預測殘差驗證器能否在「在場/不在場/近義詞」三類判別上顯著優於手工驗證器（AFG-Bias CAR、VISH、BR-ASR 檢索分數），尤其是在 distractor 掃描（N=0→5000）與 anti-context 集下？ | P3 |
+| **RQ2** | 端到端：能否在跨模型（Whisper / Parakeet / 凍結 SpeechLLM）與跨域（LibriSpeech → 真實財報電話）條件下穩定改善 B-WER，同時 U-WER 退化 ≤ 0.2 絕對點（修復 NAM+ 的域外代價）？ | P3＋cbias 復現性危機 |
+| **RQ3** | 受控比較：同一架構/資料下，JEPA 軟接地目標 vs 對比目標 vs hard-cluster 目標，哪個對同音詞/相似短語場景（中文＋英文 near-miss）最有利？ | P6＋P11 |
+| **RQ4** | 歸因：殘差能否預測 occurrence 級別的 biasing 成敗（對接 KeyASRBench 協議）？「幻覺率-vs-詞表規模」曲線在加驗證器後是否被壓平？ | P9＋P3 |
+
+### 6.2 Base models 與資料集
+
+| 維度 | 設定 |
+|---|---|
+| **Base models** | Whisper-large-v3、Parakeet-CTC-0.6B（cbias 統一評測協議的兩個骨幹，保證與 cbias 結論可比）＋一個凍結 SpeechLLM（FireRedASR 或 Qwen3-ASR 級）做整合演示 |
+| **英文資料** | LibriSpeech-SEAMLESS（bias 詞表）、Contextual Earnings-22（真實域遷移測試——cbias 證明排名在此不遷移，是試金石） |
+| **中文資料** | AISHELL-1（AFG-Bias 同款熱詞設定）、ST-CMDS＋自建**中文同音詞壓力集**（附錄 B） |
+| **英文 near-miss 集** | 從詞表自動生成音近異詞對（G2P 編輯距離＋音訊近鄰） |
+
+### 6.3 基線
+
+LM shallow fusion（cbias 下唯一跨模型跨域穩定者，必須打）、CTC-WS、AFG-Bias（復現）、BR-ASR（復現）、VISH、CLAS/NAM+（神經 biasing 代表）、裸 prompt（負控，預期復現幻覺退化）、＋無 biasing base。
+
+### 6.4 指標
+
+- **端到端**：WER / B-WER / U-WER / anti-context score（Zhao 2019）／熱詞 recall・F1／occurrence 級 KER（KeyASRBench）／延遲 RTF。
+- **驗證器**：ROC-AUC、FPR@95%TPR、ECE、校準曲線。
+- **評測協議**：cbias 式固定 base model＋固定詞表構造；distractor 掃描 $N \in \{0, 500, 1000, 2000, 5000\}$；anti-context 集（Zhao 2019 式＋自建 near-miss）。
+
+### 6.5 消融
+
+| # | 消融 | 目的 |
+|---|---|---|
+| A1 | 目標函數：JEPA 軟接地 vs hard-cluster vs 對比 | RQ3 核心（與提案 E 的正面對決） |
+| A2 | Mode A vs Mode B | 反事實差是否必要（防作弊） |
+| A3 | 接地強度排程 | GMM anchor 權重衰減排程的敏感度 |
+| A4 | 訓練資料：純合成 vs ＋挖礦負例 vs 多 TTS | 偽影魯棒性（P10） |
+| A5 | 校準：無 vs Platt vs isotonic | 校準層貢獻 |
+| A6 | 整合：logits fusion vs 動態詞表 | 整合路徑選擇 |
+
+---
+
+## 7. 成功標準
+
+開跑前先寫死、可證偽：
+
+- **RQ1**：近義 anti-context 集上，FPR@95%TPR 相對 AFG-Bias CAR **降低 ≥30%**（或 ROC-AUC +0.05 以上），且 N=2000 distractor 掃描下增益不消失；校準後 ECE < 0.05。
+- **RQ2**：B-WER 改善至少平 strongest baseline（預期是 shallow fusion 或 AFG-Bias），同時 U-WER 退化 ≤ 0.2 絕對點；在 Earnings-22 上改善方向與 LibriSpeech 一致（遷移性測試）。
+- **RQ3**：中文同音壓力集上，JEPA 軟接地變體的 B-CER 改善 ≥ CBCB 級聯（中文 -31.2% CER 量級）且不需 G2P。
+- **RQ4**：殘差與 occurrence 級成敗的秩相關 ≥ 0.4；加驗證器後「B-WER 改善-vs-詞表規模」曲線斜率顯著變平。
+- **Go/no-go**：M2 結束時若 RQ1 驗證器 AUC 不敵手工 CAR（且 Mode B 也救不回來），觸發 §8 R1 備案（殘差作為輔助信號疊加在現有骨架上），論文定位改為 analysis＋hybrid。
+
+---
+
+## 8. 風險與備案
+
+| # | 風險 | 備案 |
+|---|---|---|
+| R1 | **JEPA fine-grained 弱點**（Audio-JEPA 自報 KSV/SV 最差）拖垮驗證器 | 三層緩衝：軟接地錨定＋插入資料微調＋Mode B 反事實設計；仍不行→殘差降級為「現有聲學骨架上的輔助門控信號」（novelty 保留：沒人做過殘差門控），論文重心移到 RQ3/RQ4 分析 |
+| R2 | 合成插入資料偽影（P10：過擬合合成聲學） | 多 TTS 混合、真實挖礦負例、偽影魯棒訓練（keyword-aware loss 系）；評測一律在真實語料上 |
+| R3 | 算力超預期 | GLaS-JEPA 先例（960h/57M）＋公開 checkpoint 微調路線；驗證器與 base model 解耦，最壞情況只用 ~2k 小時插入資料訓驗證器 |
+| R4 | 並發novelty（別人先發表 JEPA×biasing） | 設 arXiv alert（JEPA、contextual biasing、hotword）＋定期查 jepa.wiki；2026-12-20 檢索為空白，窗口至少開到 M2；若被佔領，RQ3/RQ4 的分析貢獻仍獨立成立 |
+| R5 | SpeechLLM 整合變數大 | 論文主張力放在凍結 CTC/AED（Whisper/Parakeet，cbias 協議）；SpeechLLM 作為 extension section，不押注主結論 |
+
+---
+
+## 9. 時間表與里程碑
+
+2027 起算，可壓縮：
+
+| 時間 | 里程碑 | 交付物 |
+|---|---|---|
+| **M1**（2027-01） | 基建 | cbias 評測 harness 復現、TTS 插入資料管線、false-accept 挖礦、基線復現（AFG-Bias/BR-ASR/shallow fusion） |
+| **M2**（2027-02） | 驗證器 v0 | 編碼器＋驗證器訓練；RQ1 驗證器-only 評測 → **go/no-go 決策點** |
+| **M3–M4**（2027-03~04） | 主實驗 | RQ3 目標受控消融；端到端整合 v1；RQ2 主表（跨模型×跨域） |
+| **M5**（2027-05） | 分析 | RQ4 歸因分析＋校準＋anti-context 魯棒性；中文同音壓力集實驗 |
+| **M6**（2027-06） | 投稿 | ASRU 2027 投稿（截稿日需查 CFP 確認，往年中段）；或壓縮時程衝 ICASSP 2028（預計 2027-09 截稿） |
+
+---
+
+## 10. 投稿策略
+
+- **主線**：ASRU 2027（方法論文＋扎實評測的正當歸宿；survey 顯示 ASRU 接收個人化/多說話人等 biasing 工作）→ 期刊擴展（TASLP，加串流與檢索整合）。
+- **備選**：ICASSP 2028（GA loss、NAM+、RLBR、common-word cues 都在這，審稿人熟悉這個賽道）。
+- **Stretch**：NeurIPS 2027（預計 2027-05 截稿，時間偏緊）或 ICLR 2028，用「predictive verification 作為 SSL 的新應用＋模糊性保留表徵」的表徵學習敘事——**survey 的 A 級會議調查：NeurIPS/ICML/ICLR 主會至今零篇 biasing 論文，JEPA 敘事是切入這兩個會的現成橋樑**。同一個工作，語音版投 ASRU/ICASSP，表徵版投 NeurIPS/ICLR，敘事重心不同即可。
+- **截稿日聲明**：以上 venue 時程為依往年慣例的推估，投稿前以官方 CFP 為準。
+
+---
+
+## 11. 與既有提案 A–F 的關係
+
+（2026-12-16 提案集，桌面 `contextual_biasing_asr_research_proposals.html`）
+
+| 既有提案 | PreVer-Bias 的關係 |
+|---|---|
+| **A** 幻覺度量＋聲學門控抑制 | A 問「幻覺率曲線長什麼樣、如何用聲學證據壓」；PreVer-Bias 給出具體的 learned verifier 實現＋校準理論鉤子——**A 的度量協議可直接復用到 RQ4** |
+| **C** Retrieval-aware biasing | 驗證器分數是檢索 top-k 的可學習門；C 的 recall@k→B-WER 損耗函數是 PreVer-Bias 接入檢索時的評測工具——互為補件 |
+| **D** Biasing 強度校準理論 | 殘差→後驗 odds 修正正是 D 想要的「何時推、推多大力」的形式化載體；本論文是 D 的第一個具體實例 |
+| **E** 發音感知對比學習 | **路線對立點：**E 用對比學習對抗 prior suppression，PreVer-Bias 論點正是「對比會破壞同音模糊性」——RQ3 受控消融就是兩條路線的正面對決，無論誰贏都是好論文 |
+| **B** 統一評測基準 / **F** 串流 Pareto | 無衝突；B 的評測協議是 PreVer-Bias 的評測基建，F 是 PreVer-Bias 的串流擴展方向 |
+
+**定位**：若把 A–F 看作六個獨立選題，PreVer-Bias 是「A 的度量＋D 的校準＋E 的反面路線」用一個 JEPA 骨架統一起來的方法論文——也是六案裡唯一有「新架構敘事」的案件，最接近能上 general AI 會的形態。
+
+---
+
+## 12. 實作細節規劃與驗收標準
+
+> 本節把 §4 的方法論翻成可執行的工程規劃：每個步驟按【動作】【交付物】【驗收標準】組織，M1–M6 里程碑對應 Gate（§12.7）；超參數初始值見附錄 D。**所有數字都是 starting values（起點值），以 val 集校準為準，不是任何論文的結論。**
+
+### 12.0 步驟 0：Repo 與環境（第 0 週）
+
+**動作**
+
+- Repo 骨架如下；config 驅動實驗（Hydra/OmegaConf），所有結果綁定 config hash＋seed
+- 環境：PyTorch 2.x＋bf16 混精；Whisper 走 transformers；Parakeet 走 NeMo；fork cbias 工具包（[arXiv:2612.12661](https://arxiv.org/abs/2612.12661)）作為統一評測基線
+- 實驗追蹤（wandb/tensorboard）；每個 RQ 一支 one-command 重現腳本（`scripts/run_rq*.sh`）
+
+```
+prever-bias/
+├── configs/             # 每個實驗一份 YAML（encoder/verifier/eval）
+├── data/
+│   ├── prep/            # 語料下載、重取樣、VAD 分段
+│   ├── insertion/       # TTS 插入管線（§12.1）
+│   └── mining/          # false-accept 挖礦（§12.1）
+├── models/
+│   ├── encoder.py       # S-JEPA 式聲學編碼器（微調/預訓）
+│   ├── predictor.py     # 條件預測器 P
+│   ├── text_tower.py    # phoneme/子詞塔 T_text
+│   └── calibrator.py    # isotonic/Platt 校準
+├── training/
+│   ├── losses.py        # L_pred / L_margin / L_anchor
+│   ├── masking.py       # 窗口遮罩與時長估計
+│   └── train_verifier.py
+├── eval/
+│   ├── cbias_harness/   # cbias 統一評測 fork
+│   ├── verifier_eval.py # ROC-AUC / FPR@TPR / ECE
+│   ├── e2e_eval.py      # WER / B-WER / U-WER / anti-context
+│   └── attribution.py   # RQ4 殘差 × occurrence 成敗
+├── integration/
+│   ├── logits_fusion.py # AFG-Bias 式 logits 注入（凍結 M）
+│   └── dyn_vocab.py     # CTC/AED 動態詞表激活
+└── scripts/             # run_rq1..rq4.sh、reproduce.sh
+```
+
+**交付物**：可跑的 repo 骨架＋smoke test。
+
+**驗收標準（Gate 0）**
+
+- [ ] smoke test：10 分鐘合成樣本端到端跑通（編碼→評分→校準→注入→解碼）無錯誤
+- [ ] cbias harness 在 Whisper-large-v3＋LibriSpeech 上重現其論文基線數字（±0.3 絕對 WER 容差）
+- [ ] 固定 seed＋config hash 生效：同 config 兩次執行結果一致
+
+### 12.1 步驟 1：資料管線（M1）
+
+**動作**
+
+1. **語料準備**：英文＝LibriSpeech（train-clean-100/360 供編碼器預訓；test-clean/other 供評測）；中文＝AISHELL-1＋ST-CMDS。統一重取樣（16 kHz 單聲道）、VAD 分段（目標 5–30 秒）
+2. **熱詞詞表構造**：英文＝Rare Words 500/5k 協議（與 cbias 對齊）＋Contextual Earnings-22 詞表；中文＝AISHELL-1 熱詞集（與 AFG-Bias 對齊）500–2000 詞；**train/val/test 詞表不相交**（按詞頻帶分層 70/10/20）
+3. **TTS 插入**：3–5 種開放 TTS 發聲人（中英各 ≥3）；插入位置優先用 VAD 邊界、否則隨機；SNR 5–25 dB；速度擾動 0.9–1.1×；30% 機率加 RIR 房間脈衝卷積；目標插入率 15–30% 語句含 ≥1 occurrence
+4. **近義負例**：英文＝G2P 音素編輯距離 ≤2 的替換；中文＝同拼音（無聲調＋有聲調兩套）異字；同一語句生成「插 w」與「插 w′」配對樣本
+5. **偽影對治**：每 batch 混不同 TTS 發聲人；**TTS 發聲人 train/test 保留不相交**（test 用沒見過的發聲人），cross-TTS 泛獨立成指標
+6. **false-accept 挖礦**：用凍結 base ASR（無 biasing）跑 ~500 小時 domain 內語音，收集「base 假設幻覺出詞表詞」的 occurrence 作硬負例池
+
+**交付物**：插入資料 ≥1k 小時（英）＋≥300 小時（中）；硬負例池 ≥50k occurrences；挖礦審計報告。
+
+**驗收標準（Gate 1）**
+
+- [ ] 插入位置正確性人工抽檢（100 句）≥95%
+- [ ] 挖礦池精確率人工審計（100 筆）≥90%（確認是真 false accept）
+- [ ] train/test 詞表與 TTS 發聲人皆不相交（腳本驗證）
+- [ ] cross-TTS 插入樣本佔 test 集 ≥20%
+
+### 12.2 步驟 2：編碼器（M2 前半）
+
+**動作**
+
+- 首選路徑：微調公開 S-JEPA checkpoint（英文）；中文要嘛用多語言 checkpoint 微調、要嘛以 S-JEPA 配方從頭預訓（GMM on MFCC → online GMM on encoder features，KL anchor 權重按 §12.6 排程衰減）
+- 備選路徑（消融 A1 對照）：GLaS-JEPA 式（SIGReg 正規化、無工程化目標）；hard-cluster 對照（HuBERT 式 k-means 目標）
+- 輸入前端：128 維 log-mel（25 ms 窗/10 ms hop）；span masking 5–15% 幀、span 長 10–40 幀
+- 規模控制：base ~50–70M 參數（對齊 GLaS-JEPA 57M），不追求更大
+
+**交付物**：英/中編碼器各 ≥1 個（＋2 個消融對照）。
+
+**驗收標準**
+
+- [ ] 編碼器探測：凍結表徵＋線性探針在 SUPERB 式任務（phoneme 判別/關鍵詞代理任務）不低於公開 checkpoint 基線 −5% 相對值
+- [ ] GMM 錨定 entropy 診斷：predictor 每幀 entropy 分布維持雙峰（S-JEPA 判據）、集群利用率不坍縮（目標 ≥80%，對照：hard-cluster 基線 ~31%）
+
+### 12.3 步驟 3：驗證器訓練（M2）
+
+**動作**
+
+- 窗口時長估計：熱詞 phoneme 數 × 60–80 ms/phoneme（中文：拼音音節數 × 150–250 ms/音節），訓練時 jitter ±30%；評分 stride = 50% 窗長
+- **殘差正規化（關鍵工程細節）**：對每個（語句, 窗口），取 K=8 個隨機控制窗口的殘差中位數與 σ 做 z-score 正規化——讓分數跨語句/詞表/說話人可比
+- 文本塔：phoneme embedding（32–64 維）＋字元/子詞 fallback embedding，串接後線性投影到 d′=256，L2 正規化
+- 預測器：6–12 層 cross-attention Transformer（query = 窗口位置＋e_h，key/value = z_ctx）
+- 損失：L = L_pred + λ_m·L_margin + λ_k(t)·L_anchor；λ_m 初始 0.5；λ_k(t) 在訓練前 30% 從 1.0 衰減到 0.1；margin m 初始 0.5（正規化後殘差單位）
+- 優化：AdamW；predictor/塔 lr 1e-4、編碼器 lr 1e-5（微調路徑）；warmup 5%＋cosine 衰減；bf16；梯度裁剪 1.0；early stopping 指標＝val anti-context FPR@95TPR
+
+**交付物**：驗證器 v0（英＋中）＋Mode A/B 消融。
+
+**驗收標準（Gate 2，go/no-go）**
+
+- [ ] val 集三類判別（在場/不在場/近義詞）：Mode B 分數 AUC ≥ AFG-Bias CAR 分數 AUC ＋0.03（初步門檻；最終門檻見 §7 RQ1）
+- [ ] 或：Mode B 在場 vs 近義詞分數間隔 ≥2σ（分數分布）
+- [ ] 兩者皆未達→觸發 §8 R1 備案（殘差降級為輔助門控信號），論文定位隨之調整
+
+### 12.4 步驟 4：校準與門控（M3 前半）
+
+**動作**
+
+- isotonic 校準於 val split（≥5k  scored occurrences，正/負/近義大致均衡）；數據不足時退 Platt；test anti-context 集上報 ECE
+- 運行點：目標 FPR α ∈ {0.5%, 1%, 2%} 三段，各報 B-WER/U-WER 敏感度
+- 校準集凍結並版本化（校準資料外洩＝實驗作廢）
+
+**交付物**：calibrator＋α 敏感度曲線。
+
+**驗收標準**
+
+- [ ] 校準後 ECE < 0.05（test anti-context）
+- [ ] α=1% 運行點實測 false-accept 率 ≤1.5%（容忍校準漂移）
+
+### 12.5 步驟 5：整合與端到端（M3–M4）
+
+**動作**
+
+- (a) 凍結 Whisper/Parakeet/SpeechLLM＋logits fusion：對已驗證詞 w（子詞 token t_1..t_L）在 pre-softmax logits 對應位置加偏置 α_gate；稀疏掩陣 M 把非驗證 token 全部歸零（結構上防幻覺擴散）；α_gate 在 val 上.grid search {0.1, 0.3, 0.5, 1.0}
+- (b) CTC 路徑替代：CTC-WS 式分數 boosting（prefix 容錯），給 Parakeet 用
+- 延遲量測：驗證器評分 RTF 開銷目標 ≤1.5× base RTF（offline）；報每千詞詞表成本
+- RQ2 主表：base model × 資料集 × 詞表規模 N，全部報 WER/B-WER/U-WER/anti-context
+
+**交付物**：RQ2 主表＋延遲報告。
+
+**驗收標準（Gate 3）**
+
+- [ ] B-WER 改善 ≥ strongest baseline（shallow fusion 或 AFG-Bias）
+- [ ] U-WER 退化 ≤0.2 絕對點（NAM+ 對照）
+- [ ] Earnings-22 改善方向與 LibriSpeech 一致（遷移測試）
+- [ ] distractor 掃描 N=2000 點增益不消失（§7 RQ1 標準）
+
+### 12.6 步驟 6：消融、歸因與寫作（M5–M6）
+
+**動作**
+
+- 消融矩陣 A1–A6（§6.5），每 config ≥3 seeds；A1（JEPA vs 對比 vs hard-cluster）為 RQ3 核心，同架構同資料只換訓練目標
+- RQ4：殘差 × occurrence 成敗的 Spearman 相關；幻覺率–詞表規模曲線（加驗證器 vs 不加）
+- 附錄 C Reporting Checklist 逐項自檢；程式碼/詞表/管線開源（除非有保密約束）
+
+**驗收標準（Gate 4/5）**
+
+- [ ] Gate 4：A1–A6 全部 ≥3 seeds 完成；RQ4 Spearman ≥0.4 或如實記錄負結果（負結果也走 §5 誠實聲明路線入論文）
+- [ ] Gate 5：附錄 C 九項 checklist 全勾；one-command 重現腳本在乾淨機器上通過
+
+### 12.7 里程碑–Gate 對照表
+
+| 里程碑 | Gate | 核心判斷 | 未達備案 |
+|---|---|---|---|
+| 第 0 週末 | Gate 0 | smoke test＋cbias 重現 ±0.3 WER | 修環境/harness 再進 |
+| M1 | Gate 1 | 資料管線審計 ≥95%、挖礦池 ≥50k | 調 TTS/插入參數重跑 |
+| M2 | **Gate 2（go/no-go）** | 驗證器 AUC ≥ CAR＋0.03 或間隔 ≥2σ | §8 R1：殘差降級為輔助信號 |
+| M3–M4 | Gate 3 | RQ2 主表達標（§7） | 調 α_gate/整合路徑（A6） |
+| M5 | Gate 4 | 消融齊＋RQ4 相關 | 負結果如實記錄，轉 analysis 定位 |
+| M6 | Gate 5 | checklist＋重現通過 | 延投 ICASSP 2028 |
+
+### 12.8 算力預算（估算）
+
+| 任務 | 算力 | 時長 |
+|---|---|---|
+| 編碼器微調（英文，1k 小時插入資料） | 8×A100 | ~3–5 天 |
+| 編碼器從頭預訓（中文備案路徑） | 8×A100 | ~2 週（2k 小時） |
+| 驗證器訓練（單 config） | 8×A100 | ~2–4 天 |
+| 消融 A1–A6 × 3 seeds | 單節點並行 | ~3 週 |
+| 端到端解碼評測（~50k 句 × configs） | 1–2 GPU | ~1 週 |
+| **合計** | — | **~6–10 A100-週；單節點可行；儲存 2–5 TB** |
+
+### 12.9 實作層面的坑與對策
+
+| 坑 | 症狀 | 對策 |
+|---|---|---|
+| 殘差尺度漂移 | 分數跨語句/詞表不可比 | §12.3 每語句控制窗口正規化（必做） |
+| TTS 發聲人外洩 | 驗證器學到音色偽影而非發音 | train/test 發聲人保留＋cross-TTS 泛獨立指標 |
+| 窗口時長錯配 | 快慢說話人分數崩 | phoneme 計數時長估計＋訓練 jitter ±30% |
+| 挖礦池偏差 | 硬負例過擬合 base ASR 自身錯誤分布 | 合成:挖礦 = 50:50 混合，消融 A4 驗證 |
+| 校準資料外洩 | ECE 假性偏低 | 校準集凍結版本化；test anti-context 嚴格隔離 |
+| 詞表背誦 | test 詞表出現在訓練資料 | train/val/test 詞表腳本強制不相交（Gate 1 檢查） |
+
+---
+
+## 13. 參考文獻
+
+### JEPA / 語音表徵學習
+
+- Audio-JEPA: Joint-Embedding Predictive Architecture for Audio Representation Learning. ICME 2025. [arXiv:2507.02915](https://arxiv.org/abs/2507.02915)
+- WavJEPA: Semantic learning unlocks robust audio foundation models for raw waveforms. 2025-09. [arXiv:2509.23238](https://arxiv.org/abs/2509.23238)
+- GMM-Anchored JEPA（Soft Clustering Anchors...JEPA）. 2026-01. [arXiv:2602.09040](https://arxiv.org/abs/2602.09040)（LeCun、Shwartz-Ziv 等；程式碼 [GitHub](https://github.com/gioannides/clustering-anchored-jepa)）
+- S-JEPA: Soft Clustering Anchors for Self-Supervised Speech Representation Learning. 2026-06. [arXiv:2606.19398](https://arxiv.org/abs/2606.19398)（程式碼 [GitHub](https://github.com/gioannides/s-jepa)）
+- GLaS-JEPA: Gaussian-Regularized Speech SSL without Engineered Prediction Targets. 2026-09. [arXiv:2609.37798](https://arxiv.org/abs/2609.37798)
+- JELAR: Beyond Textual Chain-of-Thought — JEPA-Conditioned Latent Reasoning for LALM. 2026-09. [arXiv:2609.34407](https://arxiv.org/abs/2609.34407)
+- JEPA as a Neural Tokenizer（DAAM＋FSQ）. 2025-12. [arXiv:2512.07168](https://arxiv.org/abs/2512.07168)
+- A-JEPA: Joint-Embedding Predictive Architecture Can Listen. [arXiv:2311.15830](https://arxiv.org/abs/2311.15830)
+- V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning. 2025-06. [arXiv:2506.09985](https://arxiv.org/abs/2506.09985)
+- JEPA 生態系：[jepa.wiki](https://jepa.wiki/)（3000+ 論文/實作）；Pinch JEPA-v0 語音編碼器博客 2026-02 [cbentes.com](https://www.cbentes.com/blog/2026/jepa-for-audio/)
+
+### Contextual Biasing（對接 survey v3）
+
+- AFG-Bias: Acoustic-Fusion-Gated Biasing for Plug-and-Play Hotword Customization in LLM-Based ASR. Interspeech 2026. [ISCA Archive](https://www.isca-archive.org/interspeech_2026/wu26i_interspeech.pdf)
+- Contextual Biasing for LLM-Based ASR with Hotword Retrieval and RL（GLCLAP＋GRPO，阿里通義）. 2025-12. [arXiv:2512.21828](https://arxiv.org/abs/2512.21828)
+- BR-ASR: Efficient and Scalable Bias Retrieval Framework. Interspeech 2025. [arXiv:2505.19179](https://arxiv.org/abs/2505.19179)
+- VISH-ASR: Viterbi-Guided Selection of Hotwords for Speech-LLM Contextual ASR. 2026-10. [arXiv:2610.27867](https://arxiv.org/abs/2610.27867)
+- cbias：統一評測（LM shallow fusion 唯一跨模型跨域穩定；排名不遷移）. 2026-12. [arXiv:2612.12661](https://arxiv.org/abs/2612.12661)
+- EHRA: An Effective Hotword Retrieval Approach for Contextual ASR. LREC-COLING 2026. [ACL Anthology](https://aclanthology.org/2026.rocling-main.20.pdf)
+- CopyNE: Better Contextual ASR by Copying Named Entities. ACL 2024. [arXiv:2305.12839](https://arxiv.org/abs/2305.12839)
+- GA loss（distractor 敏感性＋相似短語瓶頸觀察）. ICASSP 2024（見 survey v3 §3.5.4 證據 3）
+- NAM+（域外代價 +20%）. ICASSP 2023；CBCB 中文同音詞檢測. Interspeech 2024（[ISCA](https://www.isca-archive.org/interspeech_2024/yang24j_interspeech.html)）；anti-context 評測. Zhao et al. 2019（見 survey v3 §9）
+- 完整脈絡見桌面 `contextual_biasing_asr_survey_v3.html`（131 篇論文目錄、§7 開放問題 P1–P11）與 `contextual_biasing_asr_research_proposals.html`（提案 A–F）
+
+---
+
+## 附錄 A：訓練與推論偽碼
+
+### A.1 訓練一步（偽碼，示意）
+
+```python
+def train_step(batch, encoder, predictor, text_tower, gmm):
+    """One PreVer-Bias training step.
+
+    Args:
+        batch: dict with 'audio' (B,T), 'hotword_pos' (B,), 'hotword_nm'
+            (B,) near-miss word ids, 'window_spans' (B,2) for positives.
+        encoder: S-JEPA-style audio encoder E.
+        predictor: conditional predictor P.
+        text_tower: phoneme/subword embedding tower T_text.
+        gmm: frozen GMM over log-mel (soft anchor target).
+
+    Returns:
+        Scalar total loss.
+    """
+    z = encoder(batch.audio)                          # (B, T, d)
+    z = z.detach() if gla_style else z                # GLaS-JEPA: no EMA target
+
+    # --- soft anchor (S-JEPA): GMM soft posterior at masked positions ---
+    q = gmm.soft_posterior(log_mel(batch.audio))      # (B, T, K), frozen
+    p_hat = anchor_head(z)                            # (B, T, K)
+    loss_anchor = kl(q, p_hat) * anchor_weight(step)  # decaying schedule
+
+    # --- Mode A: predict masked window latent, conditioned on hotword ---
+    z_ctx, z_win, mask = mask_window(z, batch.window_spans)
+    e_h = text_tower(batch.hotword_pos)               # (B, d')
+    z_hat = predictor(z_ctx, mask, e_h)               # (B, |W|, d)
+    loss_pred = mse(z_hat, z_win)
+
+    # --- Mode B: counterfactual near-miss, margin on residual gap ---
+    e_nm = text_tower(batch.hotword_nm)
+    r_a  = residual(predictor(z_ctx, mask, e_h),  z_win)   # r_A(w)
+    r_nm = residual(predictor(z_ctx, mask, e_nm), z_win)   # r_A(w')
+    s = r_nm - r_a                                          # presence score
+    loss_margin = relu(margin - s).mean()
+
+    return loss_pred + lam_m * loss_margin + lam_k * loss_anchor
+```
+
+### A.2 推論/門控（偽碼）
+
+```python
+def bias_with_verification(audio, hotword_list, base_asr, verifier,
+                           target_fpr=0.01):
+    """Verify hotwords then inject only the verified ones (frozen base ASR).
+
+    Args:
+        audio: input waveform/features.
+        hotword_list: candidate vocabulary V_H.
+        base_asr: frozen ASR model M.
+        verifier: trained (encoder, predictor, text_tower, calibrator).
+        target_fpr: desired false-accept rate for the gate.
+
+    Returns:
+        Transcription with verified hotwords biased in.
+    """
+    scores = []
+    for w in hotword_list:
+        r_a  = verifier.residual_mode_a(audio, w)
+        e_nm = nearest_near_miss(w)                  # precomputed near-miss
+        r_nm = verifier.residual_mode_a(audio, e_nm)
+        scores.append(r_nm - r_a)                    # s(w)
+
+    p_present = verifier.calibrator(np.array(scores))  # isotonic -> probability
+    tau = calibrated_threshold(p_present, target_fpr)
+    verified = [w for w, p in zip(hotword_list, p_present) if p >= tau]
+
+    # inject via AFG-Bias-style logits fusion with sparse mask (frozen M)
+    return base_asr.transcribe(audio, bias_words=verified,
+                               fusion="logits", sparse_mask=True)
+```
+
+---
+
+## 附錄 B：中文同音詞壓力集構造
+
+目的：給 RQ3 一個「英語 SOTA 方法普遍失效」的結構優勢賽道（survey 證據 6）。
+
+1. **候選池**：從 AISHELL-1/ST-CMDS 詞表＋常見專有名詞（人名/藥名/公司名）取出所有詞。
+2. **同音配對**：用拼音（無聲調＋有聲調兩套）做倒排索引，抓出「拼音相同/極近」但字形不同的詞對 $(w, w')$；手動抽樣 200–500 對人工確認。
+3. **音訊構造**：對每對 $(w, w')$，用同一 TTS 發聲人朗讀含 $w$ 與含 $w'$ 的句子，確保聲學上高度相似；插入真實背景語音。
+4. **標註**：occurrence 級標註（每個 hotword occurrence 是否真在場），供 occurrence 級 KER 與殘差歸因（§4.5）使用。
+5. **切分**：詞表不相交切 train/val/test；test 集只含模型沒見過的同音對。
+
+---
+
+## 附錄 C：論文 Reporting Checklist
+
+（呼應 survey P1「reproducibility crisis」與 cbias 的教訓——論文裡必須同報，不能只報 B-WER 改善）
+
+- [ ] U-WER / 非關鍵詞 WER（防「把詞表詞硬塞進轉寫」）
+- [ ] anti-context score（Zhao 2019 式）
+- [ ] distractor 掃描曲線（N=0→5000），不是單點
+- [ ] 跨模型（≥2 個 base model）＋跨域（≥2 個資料集，含真實域）
+- [ ] occurrence 級指標（KeyASRBench 協議），不只有詞級聚合
+- [ ] 驗證器校準曲線＋ECE＋運行點閾值聲明
+- [ ] 詞表構造方式與合成/真實訓練資料比例（P10）
+- [ ] 延遲/RTF（至少 offline 驗證器開銷）
+- [ ] 程式碼＋詞表＋插入資料管線開源（除非有保密約束）
+
+---
+
+---
+
+## 附錄 D：超參數速查表（初始值，待 val 校準）
+
+| 組件 | 超參數 | 初始值 | 備註 |
+|---|---|---|---|
+| 編碼器 | layers / d_model | 12 / 768（base ~57M） | 對齊 GLaS-JEPA 57M 規模 |
+| 編碼器 | log-mel 維 / 窗 / hop | 128 / 25 ms / 10 ms | 標準前端 |
+| 編碼器 | mask 比例 / span 長 | 5–15% / 10–40 幀 | S-JEPA/Audio-JEPA 配方區間 |
+| GMM 錨定 | K 集群 / 權重排程 | 64–128 / 1.0→0.1（前 30% 訓練衰減） | S-JEPA/GMM-Anchored 配方 |
+| 窗口 | 時長估計 | phoneme 數 × 60–80 ms（中文：音節數 × 150–250 ms） | jitter ±30%、stride 50% |
+| 正規化 | 控制窗口數 K | 8 | 每語句中位數/σ 正規化 |
+| 文本塔 | phoneme 維 / d′ | 32–64 / 256 | L2 正規化 |
+| 預測器 | layers | 6–12 | cross-attention |
+| 損失 | λ_m / margin m / λ_k | 0.5 / 0.5 / 1.0→0.1 | 正規化後殘差單位 |
+| 優化 | AdamW lr（預測器/編碼器） | 1e-4 / 1e-5 | warmup 5%＋cosine；bf16；clip 1.0 |
+| 校準 | val occurrences / α grid | ≥5k / {0.5%, 1%, 2%} | isotonic 優先、Platt 備援 |
+| 整合 | α_gate grid | {0.1, 0.3, 0.5, 1.0} | val 選定；sparse mask on |
+| 評測 | distractor 掃描 N | {0, 500, 1000, 2000, 5000} | §6.4 協議 |
+| 重現 | seeds | 每 config ≥3 | config hash 記錄 |
+
+---
+
+*PreVer-Bias 論文提案（Markdown 詳細版 v1.1）｜整理：Jarvis（Hermes Agent）｜2026-12-20｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP*

@@ -82,6 +82,8 @@ tests/
 
 | Doc | Contents |
 |---|---|
+| [docs/proposal.md](docs/proposal.md) | 論文提案全文（Markdown v1.1，繁中）：問題定義、方法、實驗設計、§12 實作規劃與驗收標準 |
+| [docs/proposal.html](docs/proposal.html) | 同一提案的深色主題 HTML 版（v2.1），適合閱讀/列印 |
 | [docs/architecture.md](docs/architecture.md) | Module map, data flow, design decisions, stub-vs-real table |
 | [docs/proposal_mapping.md](docs/proposal_mapping.md) | Proposal §12 steps / Gates / pitfalls → code locations + status |
 | [docs/config.md](docs/config.md) | Config keys, section-mapping rules, starting values |
