@@ -197,6 +197,14 @@ def main() -> int:
     gmm = fit_gmm_mels(mels, ENC["n_clusters"], args.seed)
     gmm_fn = make_gmm_posterior_fn(gmm)
     log(f"gmm fitted (K={ENC['n_clusters']})")
+    # Precompute anchor targets: GMM posteriors depend only on the (fixed)
+    # clean mel, so compute once for all chunks instead of per-step numpy on
+    # CPU -- the per-step posterior was the bottleneck leaving the GPU idle.
+    t_pre = time.time()
+    post_all = torch.cat(
+        [gmm_fn(mels[b : b + 512]) for b in range(0, mels.shape[0], 512)], dim=0
+    )
+    log(f"posteriors precomputed {tuple(post_all.shape)} in {time.time() - t_pre:.1f}s")
 
     encoder = JEPAEncoder(**ENC).to(device)
     masked_predictor = MaskedLatentPredictor(**PRED).to(device)
@@ -243,7 +251,7 @@ def main() -> int:
                     [target_states[i, int(starts[i]) : int(starts[i]) + args.win_len, :] for i in range(b)],
                     dim=0,
                 )  # (B, W, d)
-                posteriors = gmm_fn(mel).to(device)  # (B, T, K) from clean mel
+                posteriors = post_all[idx].to(device)  # (B, T, K) precomputed anchor target
 
             l_pred = prediction_loss(pred, tgt)
             lam_k = anchor_weight_schedule(step, args.steps, args.lam_k, args.lam_k * 0.1, 0.3)
