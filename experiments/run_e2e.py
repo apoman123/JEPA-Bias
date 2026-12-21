@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -116,7 +117,9 @@ def make_nm_map(vocab: dict, bias_lists: list[list[str]], seed: int = 0) -> dict
         for w in words:
             if w not in nm or nm[w] == w:
                 others = [d for d in fallback_pool if d != w]
-                nm[w] = others[hash(w) % len(others)] if others else w + "x"
+                # deterministic index (python hash() is salted per process)
+                idx = sum(ord(c) for c in w) % len(others) if others else 0
+                nm[w] = others[idx] if others else w + "x"
     return nm
 
 
@@ -317,11 +320,19 @@ def evaluate_method(
         f1s.append(f1)
         kers.append(occurrence_ker(occ, hyp))
         pos_wers.append(wer(ref, hyp))
-    anti_score = anti_context_score(
-        [tokenize_words(it["text"]) for it in anti_items],
-        hyps_anti,
-        set().union(*[set(bl) for bl in bias_lists_anti]) if bias_lists_anti else set(),
-    )
+    # per-item false-accept: a bias word of THIS item's list appears in the
+    # hypothesis although the reference does not contain it (Zhao 2019
+    # convention applied per utterance, not against the union of lists)
+    fa_hits = 0
+    for it, hyp, bl in zip(anti_items, hyps_anti, bias_lists_anti):
+        ref_cf = Counter(w.casefold() for w in tokenize_words(it["text"]))
+        bias_cf = {w.casefold() for w in bl}
+        if any(
+            wc in bias_cf and ref_cf.get(wc, 0) == 0
+            for wc in (w.casefold() for w in hyp)
+        ):
+            fa_hits += 1
+    anti_score = fa_hits / max(1, len(anti_items))
     anti_wers = [
         wer(tokenize_words(it["text"]), hyp) for it, hyp in zip(anti_items, hyps_anti)
     ]
