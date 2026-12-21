@@ -303,16 +303,14 @@ class PiperTTSBackend:
             1-D float32 waveform at 16 kHz, trimmed and peak-normalized.
         """
         voice = self._load()
-        import io
-        import wave
-
         chunks = list(voice.synthesize(word))
-        sr = voice.config.sample_rate
-        pcm = b"".join(c.audio_bytes for c in chunks)
-        if not pcm:
+        if not chunks:
             return np.zeros(1, dtype=np.float32)
-        x = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
-        del io, wave  # imported for symmetry with the edge path
+        # AudioChunk.audio_float_array: float in [-1, 1]; sample_rate per chunk
+        sr = int(chunks[0].sample_rate)
+        x = np.concatenate(
+            [np.asarray(c.audio_float_array, dtype=np.float32).reshape(-1) for c in chunks]
+        )
         if sr != TARGET_SR:
             x = resample(x, sr, TARGET_SR)
         x = _trim_silence(np.asarray(x, dtype=np.float32), TARGET_SR)
