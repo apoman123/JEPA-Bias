@@ -300,10 +300,16 @@ def main() -> int:
         )
         log(f"gmm fitted; utilization entropy={entropy:.4f}")
 
-        # quick val eval for the training curve (subset of gate set)
-        eval_slice = slice(0, min(300, len(gate_waves)))
-        eval_waves = gate_waves[eval_slice]
-        eval_items = gate_items[eval_slice]
+        # quick val eval for the training curve — BALANCED subset: the gate
+        # set is class-ordered (present first), so a contiguous slice would
+        # be all-positive and roc_auc would raise.
+        per_class_n = 100
+        eval_idx = []
+        for cls in ("present", "absent", "nearmiss"):
+            idx = [i for i, it in enumerate(gate_items) if it["class"] == cls][:per_class_n]
+            eval_idx.extend(idx)
+        eval_waves = [gate_waves[i] for i in eval_idx]
+        eval_items = [gate_items[i] for i in eval_idx]
 
         def eval_fn(_model):
             v = scoring.score_gate_set(
