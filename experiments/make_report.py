@@ -350,9 +350,8 @@ def chart_ablations(ledgers: list[dict]) -> list[tuple[str, str]]:
             mean, std = m.get("mean", 0), m.get("std", 0)
             ci = entry.get("paired_ci_vs_reference") or {}
             ax.errorbar(mean, ypos, xerr=std, fmt="o", color=PALETTE["prever"], capsize=3)
-            if isinstance(ci, dict) and "ci" in ci:
-                lo, hi = ci["ci"]
-                ax.plot([lo, hi], [ypos, ypos], color=PALETTE["car"], lw=1.2, alpha=0.7)
+            if isinstance(ci, dict) and "lo" in ci and "hi" in ci:
+                ax.plot([ci["lo"], ci["hi"]], [ypos, ypos], color=PALETTE["car"], lw=1.2, alpha=0.7)
             yticks.append(ypos)
             ylabels.append(f"{spec} / {level}")
             ypos += 1
@@ -652,16 +651,23 @@ def build_report() -> str:
             for spec, levels in (led.get("aggregate") or {}).items():
                 agg.setdefault(spec, {}).update(levels)
         rows = []
+
+        def _ms(met: dict, name: str, fmt: str = "{:.4f}") -> str:
+            """Format a ledger metric mean±std, None-safe."""
+            v = met.get(name)
+            if isinstance(v, dict) and v.get("mean") is not None:
+                return fmt.format(v["mean"]) + "±" + fmt.format(v.get("std") or 0)
+            return "—"
+
         for spec in sorted(agg):
             for level in sorted(agg[spec]):
                 entry = agg[spec][level]
                 met = entry.get("metrics", {})
-                auc = met.get("val_auc", {})
                 rows.append([
                     spec, level, entry.get("n_seeds"),
-                    f"{auc.get('mean'):.4f}±{auc.get('std'):.4f}" if auc else "—",
-                    f"{met.get('val_separation', {}).get('mean', 0):.3f}" if met.get("val_separation") else "—",
-                    f"{met.get('val_auc_pos_nm', {}).get('mean', 0):.4f}" if met.get("val_auc_pos_nm") else "—",
+                    _ms(met, "val_auc"),
+                    _ms(met, "val_separation", "{:.3f}"),
+                    _ms(met, "val_auc_pos_nm"),
                 ])
         body += table_html(["spec", "level", "seeds", "val AUC", "間隔 σ", "AUC(真詞 vs 近義)"], rows)
         body += "".join(img_tag(b64, "abl") for _t, b64 in chart_ablations(ledgers))
