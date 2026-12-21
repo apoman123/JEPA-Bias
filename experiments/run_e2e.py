@@ -166,7 +166,7 @@ def calibrate_gates_sliding(
         mel = frontend(torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)).to(device)
         res = scoring.score_utterance_sliding(
             model, mel, [word], nm_map, g2p_fn, phoneme_vocab, char_vocab,
-            frontend, control_windows=8, batch_size=64, seed=101 + i,
+            frontend, control_windows=8, batch_size=128, seed=101 + i,
         )
         v_scores.append(float(res["s_max"][0]))
         n_ph = max(1, len(g2p_fn(word)))
@@ -230,7 +230,7 @@ def gate_b3(
         mel = frontend(torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)).to(device)
         res = scoring.score_utterance_sliding(
             model, mel, words, nm_map, g2p_fn, phoneme_vocab, char_vocab,
-            frontend, control_windows=8, batch_size=64, seed=seed + i,
+            frontend, control_windows=8, batch_size=128, seed=seed + i,
         )
         s_max = res["s_max"]
         probs = calibrator.predict_proba(s_max.reshape(1, -1))[0]

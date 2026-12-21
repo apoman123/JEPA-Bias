@@ -17,6 +17,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export CUDA_VISIBLE_DEVICES=1
+export OMP_NUM_THREADS=4
+export MKL_NUM_THREADS=4
 PY=.venv-gpu/bin/python
 mkdir -p logs
 
