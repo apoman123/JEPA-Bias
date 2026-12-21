@@ -539,7 +539,7 @@ def unified_features(sr: int = 16000):
     return Features(
         {
             "audio_id": Value("string"),
-            "audio_bytes": Value("binary"),
+            "audio_bytes": Value("large_binary"),  # 64-bit offsets: >2 GB totals overflow binary
             "sampling_rate": Value("int32"),
             "text": Value("string"),
             "split": Value("string"),
