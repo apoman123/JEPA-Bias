@@ -87,7 +87,9 @@ class JEPAEncoder(nn.Module):
             batch_first=True,
             norm_first=True,
         )
-        self.encoder = nn.TransformerEncoder(layer, num_layers=n_layers)
+        # enable_nested_tensor=False: the norm_first fast path is
+        # incompatible with nested tensors anyway; silences a torch warning.
+        self.encoder = nn.TransformerEncoder(layer, num_layers=n_layers, enable_nested_tensor=False)
         self.anchor_head = nn.Linear(d_model, n_clusters)
 
     def forward(

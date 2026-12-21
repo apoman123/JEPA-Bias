@@ -131,10 +131,14 @@ def phoneme_substitution_variants(
     max_edits: int = 2,
     limit: int = 8,
 ) -> list[list[str]]:
-    """Enumerate single/sub-double phoneme substitutions within edit distance.
+    """Enumerate single-substitution phoneme variants within edit distance.
 
-    Deterministic enumeration order; variants with sequence Levenshtein
-    distance > ``max_edits`` are dropped.
+    Deterministic enumeration order. Only single-position substitutions are
+    generated (each has Levenshtein distance exactly 1, so they pass whenever
+    ``max_edits >= 1``; the parameter guards future multi-substitution
+    extensions). Double substitutions are deliberately not enumerated
+    (quadratic blow-up); the ED <= 2 near-miss contract is satisfied by the
+    ED = 1 variants.
 
     Args:
         phonemes: Original phoneme sequence.
@@ -277,8 +281,9 @@ def bias_word_counts(hyp_words: list[str], ref_words: list[str], bias_set: set[s
     """
     hyp_c = Counter(w.casefold() for w in hyp_words)
     ref_c = Counter(w.casefold() for w in ref_words)
+    bias_cf = {b.casefold() for b in bias_set}
     over: Counter = Counter()
     for w, c in hyp_c.items():
-        if w in {b.casefold() for b in bias_set} and c > ref_c.get(w, 0):
+        if w in bias_cf and c > ref_c.get(w, 0):
             over[w] = c - ref_c.get(w, 0)
     return over

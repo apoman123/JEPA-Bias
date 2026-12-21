@@ -267,8 +267,13 @@ class VerifierModel(nn.Module):
         r_ctrl_list: list[torch.Tensor] = []
         pred_pos = self.predictor(states, key_mask_1d, offsets, e_h_pos)
         r_a = window_residual(pred_pos, target_all[:, 0, :, :])  # (B,)
+        # All control windows share ONE prediction: the inputs (masked
+        # context, window offsets, e_h_pos) are identical across controls --
+        # only the target span differs. Recomputing inside the loop would be
+        # pure waste and, with dropout > 0, would make control residuals
+        # statistically inconsistent with r_a.
+        pred_ctrl = self.predictor(states, key_mask_1d, offsets, e_h_pos)
         for span_idx in range(1, 1 + k_ctrl):
-            pred_ctrl = self.predictor(states, key_mask_1d, offsets, e_h_pos)
             r_ctrl_list.append(window_residual(pred_ctrl, target_all[:, span_idx, :, :]))
         r_controls = torch.stack(r_ctrl_list, dim=1)  # (B, K)
 
@@ -287,7 +292,10 @@ class VerifierModel(nn.Module):
             "s": s,
             "anchor_logits": anchor_logits,
             "target": target_all[:, 0, :, :],
-            "pred_pos": self.predictor(states, key_mask_1d, offsets, e_h_pos),
+            # Reuse the prediction that produced r_a: recomputing here would
+            # detach L_pred from the very residual that Mode B scores (and
+            # waste a forward pass; with dropout > 0 the two would differ).
+            "pred_pos": pred_pos,
             "pred_nm": pred_nm,
         }
 

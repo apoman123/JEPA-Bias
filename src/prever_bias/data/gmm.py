@@ -116,13 +116,14 @@ class DiagonalGMM:
         return resp / resp.sum(axis=1, keepdims=True)
 
     def cluster_utilization_entropy(self, x: np.ndarray) -> float:
-        """Normalized entropy of hard cluster assignments (utilization proxy).
+        """Entropy of hard cluster assignments (utilization proxy).
 
         Args:
             x: Data of shape (N, D).
 
         Returns:
-            Entropy of the assignment distribution in nats, in [0, log K].
+            Entropy of the assignment distribution in nats, in [0, log K]
+            (unnormalized; divide by log K for the normalized variant).
         """
         resp = self.soft_posteriors(x)
         hard = resp.argmax(axis=1)

@@ -1,5 +1,7 @@
 """Integration tests: cbias harness scaffold and protocol config loading."""
 
+import pytest
+
 from prever_bias.eval.cbias_harness import ProtocolConfig, Sample, run_protocol
 
 
@@ -46,6 +48,34 @@ def test_run_protocol_determinism():
     r1 = run_protocol(runner, _samples(), ["katoromi"], ["d0", "d1"], config)
     r2 = run_protocol(runner, _samples(), ["katoromi"], ["d0", "d1"], config)
     assert r1 == r2
+
+
+def test_run_protocol_hotword_f1_reports_f1_not_precision():
+    """Regression: the harness used to store precision under 'hotword_f1'.
+
+    Hypothesis repeats the hotword twice against one reference occurrence:
+    recall = 1.0, precision = 0.5, F1 = 2/3. The old wiring reported 0.5.
+    """
+
+    def runner(audio, bias_words, seed):
+        return ["cuda", "cuda", "alpha"]
+
+    samples = [
+        Sample(
+            audio_id="s1", audio=None,
+            reference=["cuda", "alpha"],
+            occurrences=[("cuda", 0, 1)],
+            is_anti_context=False,
+        ),
+    ]
+    config = ProtocolConfig(
+        metrics=["wer", "hotword_recall", "hotword_f1"],
+        distractor_sweep_n=[1],
+        seeds=[0],
+    )
+    results = run_protocol(runner, samples, ["cuda"], ["d0"], config)
+    assert results["1"]["hotword_f1"] == pytest.approx(2.0 / 3.0)
+    assert results["1"]["hotword_recall"] == pytest.approx(1.0)
 
 
 def test_protocol_config_from_yaml(repo_root):

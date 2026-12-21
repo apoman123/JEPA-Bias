@@ -74,6 +74,6 @@ def test_different_words_different_embeddings():
     ph = encode_sequences([stub_g2p("kato"), stub_g2p("zzzz")], pv)
     ch = encode_sequences([char_tokens("kato"), char_tokens("zzzz")], cv)
     e = tower(ph, ch)
-    cos = float(torch.nn.functional.cosine_similarity(e[0], e[1], dim=0))
+    cos = float(torch.nn.functional.cosine_similarity(e[0].detach(), e[1].detach(), dim=0))
     assert cos < 0.99
     assert math.isfinite(cos)

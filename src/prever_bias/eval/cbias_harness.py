@@ -137,9 +137,9 @@ def run_protocol(
                 acc.setdefault("occurrence_ker", []).append(
                     occurrence_ker(sample.occurrences, hyp)
                 )
-                rec, prec, f1 = hotword_recall_f1(sample.occurrences, sample.reference, hyp, bias_set)
+                rec, _prec, f1 = hotword_recall_f1(sample.occurrences, sample.reference, hyp, bias_set)
                 acc.setdefault("hotword_recall", []).append(rec)
-                acc.setdefault("hotword_f1", []).append(prec)
+                acc.setdefault("hotword_f1", []).append(f1)
             if anti_refs:
                 acc["anti_context"] = [anti_context_score(anti_refs, anti_hyps, bias_set)]
             for metric, values in acc.items():
