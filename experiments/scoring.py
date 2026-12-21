@@ -371,7 +371,14 @@ def score_utterance_sliding(
         win = estimate_window_frames(
             n_ph, hop=HOP, sample_rate=SAMPLE_RATE, ms_per_phoneme=ms_per_phoneme, rng=rng
         )
-        win = max(2, min(win, t))
+        if win >= t:
+            # Word window covers (or exceeds) the whole utterance: masking it
+            # (plus any control windows) would leave the predictor no attention
+            # context — such windows are unscoreable, so skip the word.
+            win_lens.append(0)
+            word_windows[w] = []
+            continue
+        win = max(2, win)
         stride = max(1, int(win * stride_frac))
         spans = []
         for s in range(0, max(1, t - win + 1), stride):
@@ -384,20 +391,45 @@ def score_utterance_sliding(
     device = mel.device
     for b in range(0, len(specs), batch_size):
         chunk = specs[b : b + batch_size]
-        batch = build_window_batch(
-            mel, chunk, phoneme_vocab, char_vocab, g2p_fn,
-            control_windows=control_windows, rng=np.random.default_rng(seed + b),
-        )
-        out = model(
-            batch["mel"].to(device),
-            batch["candidate_spans"],
-            batch["control_spans"],
-            batch["phoneme_ids"].to(device),
-            batch["char_ids"].to(device),
-            batch["nm_phoneme_ids"].to(device),
-            batch["nm_char_ids"].to(device),
-        )
-        for (w, _n, _s, _e), v in zip(chunk, out["s"].tolist()):
-            s_all[words.index(w)].append(float(v))
+        try:
+            batch = build_window_batch(
+                mel, chunk, phoneme_vocab, char_vocab, g2p_fn,
+                control_windows=control_windows, rng=np.random.default_rng(seed + b),
+            )
+            out = model(
+                batch["mel"].to(device),
+                batch["candidate_spans"],
+                batch["control_spans"],
+                batch["phoneme_ids"].to(device),
+                batch["char_ids"].to(device),
+                batch["nm_phoneme_ids"].to(device),
+                batch["nm_char_ids"].to(device),
+            )
+            for (w, _n, _s, _e), v in zip(chunk, out["s"].tolist()):
+                s_all[words.index(w)].append(float(v))
+        except (ValueError, RuntimeError):
+            # Degenerate window(s) in this chunk (e.g. candidate + controls
+            # mask the whole utterance on a short clip, or a window exceeds
+            # max_win): rescore individually so one bad window does not
+            # discard the others. Unscoreable windows are excluded from the
+            # per-word max-pool (s_max falls back to 0 if none score).
+            for spec in chunk:
+                try:
+                    batch1 = build_window_batch(
+                        mel, [spec], phoneme_vocab, char_vocab, g2p_fn,
+                        control_windows=control_windows, rng=np.random.default_rng(seed + b),
+                    )
+                    out1 = model(
+                        batch1["mel"].to(device),
+                        batch1["candidate_spans"],
+                        batch1["control_spans"],
+                        batch1["phoneme_ids"].to(device),
+                        batch1["char_ids"].to(device),
+                        batch1["nm_phoneme_ids"].to(device),
+                        batch1["nm_char_ids"].to(device),
+                    )
+                    s_all[words.index(spec[0])].append(float(out1["s"][0]))
+                except (ValueError, RuntimeError):
+                    pass
     s_max = np.asarray([max(vals) if vals else 0.0 for vals in s_all])
     return {"s_max": s_max, "s_all": s_all, "win_lens": win_lens, "word_windows": word_windows}
