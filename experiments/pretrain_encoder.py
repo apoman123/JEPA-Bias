@@ -225,13 +225,14 @@ def main() -> int:
         mel = mels[idx].to(device)  # (B, n_mels, T)
         b = mel.shape[0]
         starts = rng.integers(0, T - args.win_len, b)
-        spans = [(int(s), int(s) + args.win_len) for s in starts]
+        # apply_window_mask expects a PER-ITEM list of spans: spans[b] = [(s,e)].
+        spans = [[(int(s), int(s) + args.win_len)] for s in starts]
 
         with torch.autocast("cuda", dtype=torch.bfloat16) if use_amp else _nullctx():
             masked_mel = apply_window_mask(mel, spans)
             ctx_states, anchor_logits = encoder(masked_mel)
             key_mask = torch.stack(
-                [window_key_mask(T, [sp]) for sp in spans], dim=0
+                [window_key_mask(T, sp) for sp in spans], dim=0
             ).to(device)
             offsets = window_offsets(args.win_len).unsqueeze(0).expand(b, -1).to(device)
             pred = masked_predictor(ctx_states, key_mask, offsets)  # (B, W, d)
@@ -239,7 +240,7 @@ def main() -> int:
             with torch.no_grad():
                 target_states, _ = target_encoder(mel)  # clean, EMA encoder
                 tgt = torch.stack(
-                    [target_states[i, s : s + args.win_len, :] for i, (s, _e) in enumerate(spans)],
+                    [target_states[i, int(starts[i]) : int(starts[i]) + args.win_len, :] for i in range(b)],
                     dim=0,
                 )  # (B, W, d)
                 posteriors = gmm_fn(mel).to(device)  # (B, T, K) from clean mel
