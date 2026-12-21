@@ -351,17 +351,26 @@ def _crop(background: np.ndarray, seconds: float, rng: np.random.Generator) -> n
     return np.pad(background, (0, need - background.size))
 
 
-def _block_words(vocab: dict, block: str) -> list[str]:
+def _block_words(vocab: dict, block: str, quick: bool = False) -> list[str]:
     """Return the disjoint hotword block for a dataset role.
+
+    Blocks are proportional fractions of the core list so ``--quick``
+    (small core) keeps all three roles populated: train 0-60%, gate 60-80%,
+    e2e 80-100% (full mode: 300/100/100 of 500).
 
     Args:
         vocab: Vocab dict.
         block: One of ``train`` / ``gate`` / ``e2e``.
+        quick: Scale blocks proportionally to the actual core size.
 
     Returns:
         Word list for that block.
     """
-    lo, hi = BLOCK[block]
+    fracs = {"train": (0.0, 0.6), "gate": (0.6, 0.8), "e2e": (0.8, 1.0)}
+    lo_f, hi_f = fracs[block]
+    n = len(vocab["core"])
+    lo = int(n * lo_f) if quick else BLOCK[block][0]
+    hi = int(n * hi_f) if quick else BLOCK[block][1]
     return vocab["core"][lo:hi]
 
 
@@ -381,9 +390,9 @@ def stage_insert(vocab: dict, quick: bool) -> None:
     n_e2e_pos = 80 if quick else 400
     n_e2e_anti = 60 if quick else 300
 
-    train_words = _block_words(vocab, "train")
-    gate_words = _block_words(vocab, "gate")
-    e2e_words = _block_words(vocab, "e2e")
+    train_words = _block_words(vocab, "train", quick)
+    gate_words = _block_words(vocab, "gate", quick)
+    e2e_words = _block_words(vocab, "e2e", quick)
     nm_map = vocab["nm_map"]
     rng = np.random.default_rng(777)
 
@@ -433,14 +442,18 @@ def stage_insert(vocab: dict, quick: bool) -> None:
     # ---- gate set: 3 classes x N (present / absent / near-miss decoy) ----
     out = DATA_DIR / "inserted" / "gate"
     if not out.with_suffix(".npz").exists():
+        # Mode B needs a real near-miss decoy; skip words without one.
+        gate_pool = [w for w in gate_words if w in nm_map and nm_map[w] != w]
+        if not gate_pool:
+            raise RuntimeError("no gate words with near-miss variants")
         waves, items = [], []
         class_offsets = {"present": 0, "absent": 1000, "nearmiss": 2000}
         for cls in ("present", "absent", "nearmiss"):
             for i in range(n_gate_class):
                 seg_i = rng.integers(0, len(dev_waveforms))
                 crop = _crop(dev_waveforms[seg_i], SEGMENT_SECONDS, rng)
-                word = gate_words[i % len(gate_words)]
-                nm = nm_map.get(word, word)
+                word = gate_pool[i % len(gate_pool)]
+                nm = nm_map[word]
                 cross = rng.uniform() < 0.2  # 20% cross-TTS hold-out slice
                 voice = VOICE_HOLDOUT if cross else VOICES_TRAIN[i % len(VOICES_TRAIN)]
                 pipeline = make_pipeline(class_offsets[cls] + i)
