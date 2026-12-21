@@ -80,9 +80,9 @@ def test_verifier_loss_parts():
 
 
 def test_estimate_window_frames_midpoint():
-    # 3 phonemes x 70 ms midpoint, hop 80 @ 16 kHz -> 14 frames
+    # 3 phonemes x 70 ms midpoint, hop 80 @ 16 kHz -> 210 ms -> 42 frames
     frames = estimate_window_frames(3, hop=80, sample_rate=16000, ms_per_phoneme=(60.0, 80.0))
-    assert frames == 14
+    assert frames == 42
 
 
 def test_estimate_window_frames_jitter_bounds():
@@ -91,8 +91,8 @@ def test_estimate_window_frames_jitter_bounds():
         f = estimate_window_frames(
             3, hop=80, sample_rate=16000, ms_per_phoneme=(60.0, 80.0), jitter=0.3, rng=rng
         )
-        # ms in [42, 104] after compounded jitter -> frames in [8, 21]
-        assert 7 <= f <= 22
+        # 3 phonemes: ms in [126, 312] after compounded jitter -> frames in [25, 63]
+        assert 24 <= f <= 64
 
 
 def test_estimate_window_frames_rejects_zero():

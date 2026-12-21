@@ -36,7 +36,13 @@ def estimate_window_frames(
     """
     if phoneme_count < 1:
         raise ValueError("phoneme_count must be >= 1")
-    ms = float(rng.uniform(*ms_per_phoneme)) if rng is not None else 0.5 * (ms_per_phoneme[0] + ms_per_phoneme[1])
+    # per-phoneme ms scaled by the phoneme count (proposal §12.3: window
+    # length = phoneme count x ms_per_phoneme); the multiplication was
+    # missing before, giving every word a fixed ~60-80 ms window.
+    if rng is not None:
+        ms = float(rng.uniform(*ms_per_phoneme)) * phoneme_count
+    else:
+        ms = 0.5 * (ms_per_phoneme[0] + ms_per_phoneme[1]) * phoneme_count
     if jitter > 0:
         r = rng if rng is not None else np.random.default_rng()
         ms *= float(r.uniform(1.0 - jitter, 1.0 + jitter))
