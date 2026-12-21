@@ -160,12 +160,13 @@ def car_scores_for_gate(
     import car_baseline
 
     scores = []
-    for i, (wav, item, (s, e)) in enumerate(zip(gate_waveforms, gate_items, spans)):
+    for wav, item, cand in zip(gate_waveforms, gate_items, spans):
         word = item["word"]
         tmpl = templates.get(word)
         if tmpl is None:
             scores.append(0.0)
             continue
+        s, e = cand[0]  # candidate_spans is a per-item list with one span
         vecs = car_baseline._window_vectors(frontend, wav, [(s, e)])
         scores.append(car_baseline.car_score_word(vecs, tmpl, top_k=1))
     return np.asarray(scores)
