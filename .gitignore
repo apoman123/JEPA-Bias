@@ -26,3 +26,9 @@ data/selfbuilt/
 .idea/
 .DS_Store
 Thumbs.db
+# experiment artifacts (large, machine-local)
+experiments/data/
+logs/
+models/
+outputs/
+.venv-gpu/
