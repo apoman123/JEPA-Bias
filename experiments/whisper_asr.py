@@ -205,6 +205,9 @@ class WhisperASR:
                     padding=True,
                     return_tensors="pt",
                 ).to(self.device)
+            # fp16 model: cast mel features to the model dtype
+            if "input_features" in inputs:
+                inputs["input_features"] = inputs["input_features"].to(self.model.dtype)
             processors = None
             if batch_bias and any(batch_bias) and alpha_gate > 0:
                 bias = self.build_bias_matrix(batch_bias, alpha_gate)
