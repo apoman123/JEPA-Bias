@@ -18,9 +18,10 @@ from pathlib import Path
 from prever_bias.models.text_tower import stub_g2p
 
 CMU_URLS = [
-    "https://raw.githubusercontent.com/cmusphinx/cmudict/master/cmudict-0.7b",
+    # verified 2026-12-21: SF mirror 200/3.7MB; cmu.edu + github mirrors as fallbacks
     "http://svn.code.sf.net/p/cmusphinx/code/trunk/cmudict/cmudict-0.7b",
     "https://www.speech.cs.cmu.edu/databases/cmudict/cmudict-0.7b",
+    "https://raw.githubusercontent.com/cmusphinx/cmudict/master/cmudict.txt",
 ]
 
 _WORD_RE = re.compile(r"[a-z]+")
