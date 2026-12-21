@@ -55,7 +55,10 @@ from whisper_asr import WhisperASR, tokenize_words
 E2E_DIR = OUT_DIR / "e2e"
 ALPHA_MAIN = 0.01
 N_SWEEP = (10, 25, 50)
-ALPHA_GATE_GRID = (0.1, 0.3, 0.5, 1.0)
+# Whisper-large-v3 logit scale probe (std ~= 1.5, max ~= 14): the proposal's
+# AFG-Bias-style grid {0.1..1.0} is sub-sigma on this base model and never
+# flips an argmax — rescaled to the 0.7-5 sigma band (documented deviation).
+ALPHA_GATE_GRID = (1.0, 2.0, 4.0, 8.0)
 
 
 def build_bias_lists(
@@ -462,26 +465,39 @@ def main() -> int:
                               "model": "whisper-large-v3 (frozen)"}, "methods": {}}
 
     # ---- alpha_gate grid on a small subset (B3 gate + fusion) --------------
+    # Selection criterion: positive-set hotword F1 minus anti-set false-accept
+    # rate (a bias strong enough to help recall must not force unspoken words).
     alpha_gate = args.alpha_gate if args.alpha_gate is not None else 0.5
     if args.alpha_gate is None and not args.skip_alpha_grid:
-        grid_items = pos_items[: min(30, len(pos_items))]
-        grid_waves = pos_waves[: min(30, len(pos_waves))]
-        grid_bias = build_bias_lists(grid_items, vocab, 25, seed=31)
-        grid_nm = make_nm_map(vocab, grid_bias)
+        grid_pos_items = pos_items[: min(30, len(pos_items))]
+        grid_pos_waves = pos_waves[: min(30, len(pos_waves))]
+        grid_anti_items = anti_items[: min(15, len(anti_items))]
+        grid_anti_waves = anti_waves[: min(15, len(anti_waves))]
+        grid_bias_pos = build_bias_lists(grid_pos_items, vocab, 25, seed=31)
+        grid_bias_anti = build_bias_lists(grid_anti_items, vocab, 25, seed=32)
+        grid_nm = make_nm_map(vocab, grid_bias_pos + grid_bias_anti)
+        verified_pos_g, _ = gate_b3(
+            model, grid_pos_waves, grid_bias_pos, grid_nm, frontend,
+            phoneme_vocab, char_vocab, g2p, calibrator, threshold_v, seed=17,
+        )
+        verified_anti_g, _ = gate_b3(
+            model, grid_anti_waves, grid_bias_anti, grid_nm, frontend,
+            phoneme_vocab, char_vocab, g2p, calibrator, threshold_v, seed=18,
+        )
         best = None
         for ag in ALPHA_GATE_GRID:
-            verified, _ = gate_b3(
-                model, grid_waves, grid_bias, grid_nm, frontend,
-                phoneme_vocab, char_vocab, g2p, calibrator, threshold_v, seed=17,
-            )
-            hyps, _ = asr.transcribe(grid_waves, verified, alpha_gate=ag, batch_size=8)
-            m = evaluate_method("b3", hyps, [], grid_items, [], grid_bias, [])
-            score = m["hotword_f1"] - m["anti_background_wer"] * 0  # F1-max tie-break WER
-            key = (m["hotword_f1"], -m["pos_background_wer"])
+            hyps_pos_g, _ = asr.transcribe(grid_pos_waves, verified_pos_g, alpha_gate=ag, batch_size=8)
+            hyps_anti_g, _ = asr.transcribe(grid_anti_waves, verified_anti_g, alpha_gate=ag, batch_size=8)
+            m_pos = evaluate_method("b3", hyps_pos_g, [], grid_pos_items, [], grid_bias_pos, [])
+            m_anti = evaluate_method("b3", [], hyps_anti_g, [], grid_anti_items, [], grid_bias_anti)
+            key = (m_pos["hotword_f1"] - m_anti["anti_false_accept"], m_pos["hotword_f1"])
             if best is None or key > best[0]:
-                best = (key, ag, m)
+                best = (key, ag, m_pos, m_anti)
         alpha_gate = best[1]
-        log(f"alpha_gate grid -> {alpha_gate} (F1={best[2]['hotword_f1']})")
+        log(
+            f"alpha_gate grid -> {alpha_gate} "
+            f"(F1={best[2]['hotword_f1']}, anti_fa={best[3]['anti_false_accept']})"
+        )
     results["alpha_gate"] = alpha_gate
 
     # ---- main sweep ---------------------------------------------------------
