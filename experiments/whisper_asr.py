@@ -190,12 +190,21 @@ class WhisperASR:
             batch_bias = (
                 bias_words_per_item[b : b + len(chunk)] if bias_words_per_item else None
             )
-            inputs = self.processor(
-                raw_speech=[np.asarray(w, dtype=np.float32) for w in chunk],
-                sampling_rate=16000,
-                padding=True,
-                return_tensors="pt",
-            ).to(self.device)
+            try:
+                inputs = self.processor(
+                    audio=[np.asarray(w, dtype=np.float32) for w in chunk],
+                    sampling_rate=16000,
+                    padding=True,
+                    return_tensors="pt",
+                ).to(self.device)
+            except (TypeError, ValueError):
+                # older transformers: feature-extractor-style kwarg
+                inputs = self.processor(
+                    raw_speech=[np.asarray(w, dtype=np.float32) for w in chunk],
+                    sampling_rate=16000,
+                    padding=True,
+                    return_tensors="pt",
+                ).to(self.device)
             processors = None
             if batch_bias and any(batch_bias) and alpha_gate > 0:
                 bias = self.build_bias_matrix(batch_bias, alpha_gate)
