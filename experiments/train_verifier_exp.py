@@ -251,6 +251,7 @@ def main() -> int:
         "--pretrained-encoder", type=str, default=None,
         help="Initialize the encoder from an S-JEPA pretraining checkpoint (Phase 2)",
     )
+    parser.add_argument("--lam-m", type=float, default=None, help="Override margin loss weight")
     args = parser.parse_args()
 
     device, gpu_name = common.get_device()
@@ -262,6 +263,8 @@ def main() -> int:
         cfg["seed"] = args.seed
     if args.steps is not None:
         cfg["training"]["steps"] = args.steps
+    if args.lam_m is not None:
+        cfg["training"]["lam_m"] = args.lam_m
     common.set_seed(int(cfg["seed"]))
 
     vocab = common.read_json(common.DATA_DIR / "vocab" / "vocab.json")
@@ -307,6 +310,12 @@ def main() -> int:
             )[:4000]
         )
         log(f"gmm fitted; utilization entropy={entropy:.4f}")
+        # Precompute GMM anchor posteriors per batch (they depend only on the
+        # fixed clean mel) -- the per-step numpy posterior was the CPU
+        # bottleneck idling the GPU (same fix as pretrain_encoder.py).
+        gmm_fn_pre = make_gmm_posterior_fn(gmm)
+        for b in batches:
+            b["gmm_posteriors"] = gmm_fn_pre(b["mel"])
 
         # quick val eval for the training curve — BALANCED subset: the gate
         # set is class-ordered (present first), so a contiguous slice would
