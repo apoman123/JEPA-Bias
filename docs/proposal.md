@@ -4,7 +4,7 @@
 | | |
 |---|---|
 | **提案日期** | 2026-12-20 |
-| **版本** | v1.3（新增 §6.6.5 條件對齊硬條款＋資料集來源驗證與正名（2026-12-21：HF API/OpenSLR/GitHub 驗證；LibriSpeech SEAMLESS→Rare5k、SlideSpeech 語言註記、LLM-HB 加入、KeyASRBench 資料未發布註記）；對應 HTML v2.3） |
+| **版本** | v1.4（新增 §4 方法細節：符號表、圖 1–4（整體架構／訓練遮罩／Mode A-B 判別／推論閘門）、§4.2.1 訓練管線、§4.2.2 反事實差示意、§4.3.1 推論閘門演算法；對應 HTML v2.4） |
 | **基礎** | Contextual Biasing ASR Survey v3（2026-12-14）§7 開放問題 P2/P3/P6/P9/P11 ＋ 2025–2026 JEPA 語音表徵學習進展 |
 | **引用查證** | 所有文獻出處皆經 arXiv API / ISCA Archive / ACL Anthology 查證（2026-12-20） |
 | **狀態** | 提案待審；投稿前需確認各 venue CFP 截稿日 |
@@ -150,28 +150,70 @@ JEPA 問的是另一個問題：**「假設這個詞真的在裡，給定上下�
 
 ### 4.0 整體架構
 
+一句話：**驗證器是唯一的可訓練組件；base ASR 全程凍結**。音訊與候選熱詞各自進塔，條件預測器在窗口遮罩下產生殘差，殘差經正規化→校準→FPR 閘門，只有「已驗證」的熱詞被允許進入解碼整合層。
+
+**圖 1：整體架構**
+
 ```
-                    ┌─────────────────────────────────────────────────┐
-                    │              PreVer-Bias 驗證器                  │
-  音訊波形/特徵      │                                                 │
-  ──────────────▶ [聲學編碼器 E]  （S-JEPA 式軟接地，凍結或微調）       │
-                    │        │  可見上下文表徵 z_ctx                   │
-                    │        ▼                                         │
-  候選熱詞 w ──▶ [發音/子詞塔] ──▶ e_h ──▶ [條件預測器 P]               │
-                    │              （輸入：z_ctx + 窗口遮罩 + e_h）    │
-                    │        │                                        │
-                    │        ▼ 預測潛在表徵 ẑ（vs 真實 z）             │
-                    │   Mode A: r_A = d(ẑ, z)          在場分數        │
-                    │   Mode B: r_A − r_A'（近義詞 e_h'） 反事實差      │
-                    │        │                                        │
-                    │        ▼                                        │
-                    │   [校準層] isotonic/Platt → P(在場 | w, 音訊)     │
-                    └────────┬────────────────────────────────────────┘
-                             ▼  閾值化（目標 false-accept 率）
-                    已驗證熱詞 ──▶ [AFG-Bias 式 logits fusion / 動態詞表激活]
-                             ▼
-                    凍結的 base ASR（Whisper / Parakeet / SpeechLLM）
+  語音 x (16 kHz)                候選熱詞表 B ＋近義詞 w′
+      │ log-mel 128 維                │ G2P／字元-子詞
+      ▼                               ▼
+  ┌───────────────────────┐    ┌───────────────────────┐
+  │ 聲學編碼器 E (~57M)    │    │ 文本塔 T_text          │
+  │ S-JEPA 軟接地         │    │ phoneme＋子詞 → e_h    │
+  │ ＋GMM 軟錨定          │    │ (L2 正規化)            │
+  └───────────┬───────────┘    └───────────┬───────────┘
+              │ z (T×d)                    │ e_h
+              ▼                            │
+  ┌───────────────────────┐                │
+  │ 窗口遮罩               │                │
+  │ 目標 W ＋ K=8 控制窗口  │                │
+  └───────────┬───────────┘                │
+              ▼                            ▼
+       ┌─────────────────────────────────────┐
+       │ 條件預測器 P (cross-attention)       │
+       │ ẑ_W = P(z∖W, m_W, e_h)               │
+       └──────────────────┬──────────────────┘
+                          ▼
+       r_A = d(ẑ_W, z_W) / norm       ← Mode A（presence）
+                          ▼
+       s(w) = r_A(w′) − r_A(w)        ← Mode B（反事實差，防作弊）
+                          ▲
+                          │ w′ 先驗（來自候選清單）
+       ┌─────────────────────────────────────┐
+       │ 殘差正規化 → 校準                     │
+       │ K 控制窗口 z-score → p = P(在場|w, x) │
+       └──────────────────┬──────────────────┘
+                          ▼
+       FPR 閘門：p ≥ τ_α 才接受（τ_α 由目標 false-accept 率 α 反推）
+                          ▼ 已驗證熱詞
+       ┌─────────────────────────────────────┐
+       │ 整合（base ASR 凍結、零重訓）          │
+       │ (a) logits fusion：sparse mask 只給   │
+       │     已驗證 token ＋α·b                │
+       │ (b) CTC/AED：動態詞表／span boosting  │
+       └──────────────────┬──────────────────┘
+                          ▼
+       凍結 base ASR → 輸出轉寫（U-WER guard：未驗證的詞永不動）
 ```
+
+**符號表**
+
+| 符號 | 含義 | 初始值／範圍 |
+|---|---|---|
+| $x$ | 語音波形 | 16 kHz |
+| $z = E(x) \in \mathbb{R}^{T\times d}$ | 聲學潛在表徵 | $d=768$；$T$＝幀數（25 ms 窗／10 ms hop） |
+| $W$ | 候選熱詞窗口 | 長度＝phoneme 時長估計，jitter ±30% |
+| $e_h = T_{\text{text}}(w)$ | 熱詞文本塔嵌入 | phoneme＋子詞，L2 正規化 |
+| $r_A$ | Mode A 在場殘差 | 正規化後（每語句 z-score） |
+| $w'$、$e_{h'}$ | 近義候選 | phoneme ED ≤ 2 |
+| $s(w)$ | Mode B 反事實差 | $r_A(w') - r_A(w)$ |
+| $K$ | 控制窗口數 | 8（A7 掃描 {2, 4, 8, 16}） |
+| $p$ | 校準後在場機率 | isotonic（≥5k occurrences）／Platt fallback |
+| $\tau_\alpha$ | 閘門閾值 | 由目標 FPR $\alpha \in \{0.1\%, \dots, 5\%\}$ 反推 |
+| $B$ | 推論熱詞表 | 500–2000 詞（資料集協議，§6.6.1） |
+
+**閱讀地圖**：4.1 編碼器（表徵層）→ 4.2 驗證器（決策層；4.2.1 訓練管線／圖 2、4.2.2 判別機制／圖 3）→ 4.3 校準閘門與整合（4.3.1 推論閘門演算法／圖 4）→ 4.4 訓練資料 → 4.5 殘差歸因理論 → 4.6 算力。附錄 A 有訓練／推論偽碼。
 
 ### 4.1 組件一：軟接地聲學編碼器（S-JEPA 式）
 
@@ -205,6 +247,67 @@ $$s(w) = r_A(w') - r_A(w)$$
 
 $$\mathcal{L} = \mathcal{L}_{\text{pred}} + \lambda_m \, \mathcal{L}_{\text{margin}} + \lambda_k(t)\, \mathcal{L}_{\text{anchor}}, \qquad \mathcal{L}_{\text{margin}} = \max\big(0,\; m - s(w)\big)$$
 
+#### 4.2.1 訓練管線與窗口遮罩（圖 2）
+
+```
+  語句時間軸（例 3 s，熱詞 span [t0, t1]）：
+  0s          t0          t1           3s
+  ├────────────████████████────────────┤   █ = 目標窗口 W（遮罩、預測目標）
+                                       K=8 控制窗口（隨機位置、同長度）
+                                       [▒][▒][▒]    [▒][▒][▒][▒][▒]
+                                       → 每語句 z-score 殘差正規化
+  窗口長度 = phoneme 數 × 60–80 ms（中文：音節 × 150–250 ms），jitter ±30%
+
+  一次訓練步：
+  [batch] → [編碼器 E forward → z] → [窗口遮罩 m_W] → [預測器 P（條件 e_h）]
+                                                        │
+                  ┌─────────────────────────────────────┼─────────────────────┐
+                  ▼                                     ▼                     ▼
+   L_pred = ‖ẑ_W − sg[z_W]‖²          L_margin = max(0, m − s(w))    L_anchor = KL(q_GMM ‖ p̂_θ)·λ_k(t)
+   預測殘差（遮罩區）                   真詞先驗勝過近義詞               軟接地錨定（GMM 軟後驗）
+                  └─────────────────────────────────────┼─────────────────────┘
+                                                        ▼
+                     L = L_pred ＋ λ_m·L_margin ＋ λ_k(t)·L_anchor
+                     λ_k(t)：1.0 → 0.1（前 30% 訓練線性衰減；S-JEPA／GMM-Anchored 配方）
+
+  硬約束（CI／測試檔住）：
+  • base ASR 凍結；只訓 E／P／T_text／校準層（E 可從公開 ckpt 微調）
+  • train/val/test 熱詞詞表不相交（防背詞表）
+  • 負例 = 合成近義 50% ＋真實 false-accept 挖礦 50%（對準 P3）
+  • ≥3 seeds/config；同種子兩次訓練 loss 曲線完全一致（determinism 測試）
+```
+
+訓練 batch ＝（插入熱詞的語音、熱詞 $w$、近義詞 $w'$、窗口 span）。編碼器輸出 $z$；預測器以可見上下文 $z_{\setminus W}$、遮罩 $m_W$、$e_h$ 為條件預測 $\hat{z}_W$。三項損失各司其職：$\mathcal{L}_{\text{pred}}$ 確保「表徵可預測」（JEPA 主體）、$\mathcal{L}_{\text{margin}}$ 確保「真詞先驗勝過近義詞」（Mode B 的決策信號）、$\mathcal{L}_{\text{anchor}}$ 確保「表徵不坍縮」（GMM 軟接地）。殘差正規化用同句的 $K=8$ 個控制窗口（隨機位置、同長度、不含熱詞）做 z-score——這是對「殘差尺度漂移」（§12.9 坑 1）的對策。
+
+優化細節：AdamW 分組 lr（文本塔／編碼器／預測器各一組）、warmup＋cosine、bf16（僅 CUDA；CPU 自動退 fp32）、梯度裁剪。確定性：同種子兩次訓練 loss 曲線完全一致（CI 測試檔住，§12.7 Gate 0）。
+
+#### 4.2.2 Mode A/B 判別機制與數值示意（圖 3）
+
+```
+  Mode A（僅 presence）：                Mode B（反事實差——本文核心）：
+
+  [窗口 W ＋ e_h（真詞 w）]             [e_h（真詞 w）]    [e_h′（近義 w′，ED≤2）]
+         │                                   │                    │
+         ▼                                   ▼                    ▼
+  [P 預測 ẑ_W]                       [r_A(w)]            [r_A(w′)]
+         │                                   └────────┬─────────────┘
+         ▼                                            ▼
+  [r_A(w) = d(ẑ_W, z_W)/norm]                 s = r_A(w′) − r_A(w)
+         │                                            │
+         ▼                                            ▼
+  小 r ⇒「在場」？                        margin loss：max(0, m − s)
+                                                  │
+  風險：預測器可能只靠 e_h 就重                  s 大 ⇒ 正確先驗顯著勝過
+  構出 ẑ——與音訊無關 → false accept             相似錯誤先驗 ⇒ 真在場
+                                               （不是背詞表）
+
+  數值示意（非實測，僅直覺）：
+    w="cuda" 在場：      r_A(w)=0.8，r_A(w′="cloud")=2.6 ⇒ s=+1.8 → 接受
+    w="cuda" 不在場（幻覺）：r_A(w)=2.5，r_A(w′)=2.6    ⇒ s=+0.1 → 閘門擋下
+```
+
+為什麼 Mode B 是必要的：Mode A 的 $r_A$ 可以被「作弊」——預測器可能只靠 $e_h$ 就重構出 $\hat{z}_W$（背詞表），與音訊裡有沒有那個詞無關。Mode B 強制在同一窗口做對比：真詞先驗 $e_h$ 與近義先驗 $e_{h'}$ 各跑一次，只有差值 $s = r_A(w') - r_A(w)$ 作為 presence 分數。真正在場 ⇒ 聲學證據對真詞表徵的解釋顯著優於近義詞 ⇒ $s$ 大；幻覺／false-accept ⇒ 兩個先驗都同樣解釋不了 ⇒ $s \approx 0$。這同時是 P6（相似短語區分）的直接訓練信號——near-miss 不是额外的負例技巧，而是判別機制的核心。
+
 ### 4.3 組件三：校準門控與解碼整合
 
 - **校準**：在保留的 anti-context 驗證集上做 isotonic/Platt 校準，把殘差映射到 $P(\text{在場})$：
@@ -220,6 +323,50 @@ $$p_i = g(r_i), \qquad \text{閾值 } \tau \text{ 由目標 false-accept 率 } \
   - (b) **CTC/AED**：驗證通過的詞激活動態詞表 / CTC-WS 式分數 boosting。
 
 - **串流備註**：窗口式殘差可沿 chunk 滑動（接 survey P5），但本論文聚焦 offline 驗證，串流列為 future work 以控 scope。
+
+#### 4.3.1 推論時閘門演算法（圖 4）
+
+```
+  [凍結 base ASR 第一遍（無 bias）]
+         │ 假設 ＋ token logits
+         ▼
+  [候選生成：B ∩ 解碼 n-gram／檢索 top-K]
+         │ 每個候選 w_i 配近義 w_i′（phoneme ED≤2）
+         ▼
+  [驗證器 batch 評分：每候選窗口一次 forward（Mode A＋B）]
+         │ r_A(w_i)、s(w_i)
+         ▼
+  [殘差正規化（本句 K 控制窗口 z-score）→ 校準 p_i]
+         ▼
+  [FPR 閘門：verify_i = 1[p_i ≥ τ_α]]
+         │  τ_α 由產品目標 α 在 val 集反推（凍結並版本化）
+         │
+         ├─ 驗證集合為空 ──▶ 輸出 = 第一遍結果（零傷害路徑：biasing 永不 hurting）
+         ▼ 驗證集合非空
+  [注入]
+    (a) SpeechLLM：sparse-mask logits fusion（只給已驗證 token ＋α·b）
+    (b) CTC/AED：動態詞表激活／span 靶向 boosting
+         │
+         ▼
+  [最終解碼 → 轉寫]
+         ▼
+  [審計：anti-context 集 FPR 監控（實測 ≤ α）；occurrence 級 KER＋殘差歸因入 ledger]
+
+  延遲預算：每句一次 batched 驗證器 forward（~50–100M 參數）、top-K 先篩後融合
+  → RTF ≤ 1.5×（Gate 3 判據）；AFG-Bias 已驗證此整合路徑的 RTF 可接受
+```
+
+演算法步驟（每句）：
+
+1. **第一遍**：凍結 base ASR 無 bias 跑一遍，得假設與 token logits。
+2. **候選生成**：熱詞表 $B$ 與解碼 n-gram 的交集，或檢索 top-K（BR-ASR 式）；每個候選 $w_i$ 配近義 $w_i'$（phoneme ED≤2）。
+3. **批次評分**：驗證器對所有候選窗口一次 batched forward（Mode A＋B），得 $r_A$ 與 $s$。
+4. **正規化＋校準**：用本句 $K$ 個控制窗口 z-score；校準層映射到 $p_i$。
+5. **閘門**：$\text{verify}_i = \mathbb{1}[p_i \ge \tau_\alpha]$；$\tau_\alpha$ 在驗證集上由目標 FPR $\alpha$ 反推（凍結並版本化——校準資料外洩＝實驗作廢，§12.9）。
+6. **注入**：驗證集合為空 → 輸出＝第一遍結果（**零傷害路徑**：biasing 永不 hurting）；非空 → (a) sparse-mask logits fusion 或 (b) 動態詞表／span boosting，再最終解碼。
+7. **審計**：anti-context 集 FPR 監控（實測 ≤ $\alpha$）；occurrence 級 KER 與殘差歸因入 ledger（§4.5、KeyASRBench 協議）。
+
+延遲預算：每句一次 batched 驗證器 forward（~50–100M 參數）、top-K 先篩後融合 → RTF ≤ 1.5×（Gate 3 判據）；AFG-Bias 已驗證此整合路徑的 RTF 可接受（§4.6）。
 
 ### 4.4 訓練資料配方（成熟路線＋一個新成分）
 
@@ -858,4 +1005,4 @@ def bias_with_verification(audio, hotword_list, base_asr, verifier,
 
 ---
 
-*PreVer-Bias 論文提案（Markdown 詳細版 v1.3）｜整理：Jarvis（Hermes Agent）｜2026-12-20｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP*
+*PreVer-Bias 論文提案（Markdown 詳細版 v1.4）｜整理：Jarvis（Hermes Agent）｜2026-12-20｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP*

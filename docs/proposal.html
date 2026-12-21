@@ -56,7 +56,7 @@ ol.steps li{margin:8px 0}
 
 <header>
 <h1>論文提案：PreVer-Bias<br><span style="font-size:.6em;color:#9fb0c8">JEPA 條件式潛在預測驗證器，用於精確門控（precision-gated）的 Contextual Biasing ASR</span></h1>
-<div class="sub">提案日期：2026-12-20 ｜ 版本 v2.3（新增 §6.6.5 條件對齊硬條款＋資料集來源驗證與正名（2026-12-21：HF API/OpenSLR/GitHub）；與提案 md v1.3 同步）</div>
+<div class="sub">提案日期：2026-12-20 ｜ 版本 v2.4（新增 §4 方法細節與圖 1–4（inline SVG：整體架構／訓練遮罩／Mode A-B 判別／推論閘門）；與提案 md v1.4 同步）</div>
 </header>
 
 <table class="metatable">
@@ -172,28 +172,73 @@ ol.steps li{margin:8px 0}
 <h2 id="s4">4. 方法設計</h2>
 
 <h3>4.0 整體架構</h3>
-<pre>
-                    ┌─────────────────────────────────────────────────┐
-                    │              PreVer-Bias 驗證器                  │
-  音訊波形/特徵      │                                                 │
-  ──────────────▶ [聲學編碼器 E]  （S-JEPA 式軟接地，凍結或微調）       │
-                    │        │  可見上下文表徵 z_ctx                   │
-                    │        ▼                                         │
-  候選熱詞 w ──▶ [發音/子詞塔] ──▶ e_h ──▶ [條件預測器 P]               │
-                    │              （輸入：z_ctx + 窗口遮罩 + e_h）    │
-                    │        │                                        │
-                    │        ▼ 預測潛在表ẑ （vs 真實 z）               │
-                    │   Mode A: r_A = d(ẑ, z)          在場分數        │
-                    │   Mode B: r_A − r_A'（近義詞 e_h'） 反事實差      │
-                    │        │                                        │
-                    │        ▼                                        │
-                    │   [校準層] isotonic/Platt → P(在場 | w, 音訊)     │
-                    └────────┬────────────────────────────────────────┘
-                             ▼  閾值化（目標 false-accept 率）
-                    已驗證熱詞 ──▶ [AFG-Bias 式 logits fusion / 動態詞表激活]
-                             ▼
-                    凍結的 base ASR（Whisper / Parakeet / SpeechLLM）
-</pre>
+<p>一句話：<b>驗證器是唯一的可訓練組件；base ASR 全程凍結</b>。音訊與候選熱詞各自進塔，條件預測器在窗口遮罩下產生殘差，殘差經正規化→校準→FPR 閘門，只有「已驗證」的熱詞被允許進入解碼整合層。</p>
+<p class="small"><b>圖 1：整體架構</b></p>
+<svg viewBox="0 0 900 920" role="img" aria-label="PreVer-Bias 整體架構（圖 1）" style="width:100%;height:auto;margin:10px 0">
+<defs><marker id="f1a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+<rect x="40" y="36" width="240" height="52" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="160" y="58" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">語音 x (16 kHz)</text>
+<text x="160" y="76" text-anchor="middle" font-size="11" fill="var(--muted)">log-mel 128 維、25/10 ms</text>
+<rect x="600" y="36" width="260" height="52" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="730" y="58" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">候選熱詞表 B</text>
+<text x="730" y="76" text-anchor="middle" font-size="11" fill="var(--muted)">＋近義詞 w′ (phoneme ED≤2)</text>
+<rect x="40" y="128" width="320" height="72" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="200" y="152" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">聲學編碼器 E (~57M)</text>
+<text x="200" y="172" text-anchor="middle" font-size="11" fill="var(--muted)">S-JEPA 軟接地 ＋ GMM 軟錨定</text>
+<text x="200" y="190" text-anchor="middle" font-size="11" fill="var(--muted)">預測遮罩潛在表徵（防坍縮）</text>
+<rect x="580" y="128" width="240" height="64" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="700" y="152" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">文本塔 T_text</text>
+<text x="700" y="172" text-anchor="middle" font-size="11" fill="var(--muted)">phoneme＋子詞 → e_h (L2)</text>
+<rect x="40" y="240" width="320" height="64" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="200" y="262" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">窗口遮罩</text>
+<text x="200" y="280" text-anchor="middle" font-size="11" fill="var(--muted)">目標 W ＋ K=8 控制窗口</text>
+<text x="200" y="296" text-anchor="middle" font-size="10.5" fill="var(--muted)">長度＝phoneme 時長估計、jitter ±30%</text>
+<rect x="290" y="344" width="360" height="72" rx="8" fill="rgba(45,212,191,0.07)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="470" y="368" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">條件預測器 P (cross-attention)</text>
+<text x="470" y="388" text-anchor="middle" font-size="12" fill="var(--ink)">ẑ_W = P(z∖W, m_W, e_h)</text>
+<text x="470" y="406" text-anchor="middle" font-size="10.5" fill="var(--muted)">預測遮罩區表徵</text>
+<rect x="290" y="456" width="360" height="52" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="470" y="478" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">Mode A: r_A = d(ẑ_W, z_W) / norm</text>
+<text x="470" y="496" text-anchor="middle" font-size="10.5" fill="var(--muted)">presence 分數</text>
+<rect x="290" y="548" width="360" height="64" rx="8" fill="rgba(45,212,191,0.07)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="470" y="572" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">Mode B: s(w) = r_A(w′) − r_A(w)</text>
+<text x="470" y="592" text-anchor="middle" font-size="10.5" fill="var(--muted)">反事實差——防預測器只靠 e_h 作弊</text>
+<rect x="290" y="652" width="360" height="64" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="470" y="674" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">殘差正規化 → 校準</text>
+<text x="470" y="694" text-anchor="middle" font-size="10.5" fill="var(--muted)">K 控制窗口 z-score；isotonic/Platt → p = P(在場 | w, x)</text>
+<rect x="290" y="756" width="360" height="56" rx="8" fill="var(--card)" stroke="var(--accent2)" stroke-width="1.5"/>
+<text x="470" y="778" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">FPR 閘門：p ≥ τ_α 才接受</text>
+<text x="470" y="796" text-anchor="middle" font-size="10.5" fill="var(--muted)">τ_α 由目標 false-accept 率 α 反推</text>
+<rect x="120" y="848" width="660" height="44" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="450" y="866" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">整合（base ASR 凍結、零重訓）</text>
+<text x="450" y="882" text-anchor="middle" font-size="10.5" fill="var(--muted)">(a) logits fusion：sparse mask 只給已驗證 token ＋α·b ｜ (b) CTC/AED 動態詞表／span boosting</text>
+<text x="450" y="912" text-anchor="middle" font-size="10.5" fill="var(--muted)">註：base ASR 全程凍結；只有 E／P／T_text／校準層被訓練（E 可從公開 ckpt 微調）</text>
+<line x1="160" y1="88" x2="160" y2="128" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/><line x1="730" y1="88" x2="700" y2="128" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/><line x1="200" y1="200" x2="200" y2="240" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/>
+<text x="212" y="224" font-size="10.5" fill="var(--muted)">z (T×d)</text>
+<path d="M360,272 L430,272 L430,344" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/>
+<path d="M700,192 L700,380 L650,380" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/>
+<text x="712" y="290" font-size="10.5" fill="var(--muted)">e_h</text>
+<line x1="470" y1="416" x2="470" y2="456" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/><line x1="470" y1="508" x2="470" y2="548" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/>
+<path d="M860,62 L876,62 L876,580 L650,580" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/>
+<text x="862" y="330" font-size="10.5" fill="var(--muted)">w′</text>
+<line x1="470" y1="612" x2="470" y2="652" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/><line x1="470" y1="716" x2="470" y2="756" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/><line x1="470" y1="812" x2="470" y2="848" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f1a)"/>
+<text x="482" y="834" font-size="10.5" fill="var(--muted)">已驗證熱詞</text>
+</svg>
+<table>
+<tr><th style="width:16%">符號</th><th style="width:42%">含義</th><th>初始值／範圍</th></tr>
+<tr><td>$x$</td><td>語音波形</td><td>16 kHz</td></tr>
+<tr><td>$z = E(x)$</td><td>聲學潛在表徵</td><td>$d=768$；$T$＝幀數（25 ms 窗／10 ms hop）</td></tr>
+<tr><td>$W$</td><td>候選熱詞窗口</td><td>長度＝phoneme 時長估計、jitter ±30%</td></tr>
+<tr><td>$e_h = T_{text}(w)$</td><td>熱詞文本塔嵌入</td><td>phoneme＋子詞、L2 正規化</td></tr>
+<tr><td>$r_A$</td><td>Mode A 在場殘差</td><td>正規化後（每語句 z-score）</td></tr>
+<tr><td>$w'$、$e_{h'}$</td><td>近義候選</td><td>phoneme ED ≤ 2</td></tr>
+<tr><td>$s(w)$</td><td>Mode B 反事實差</td><td>$r_A(w') - r_A(w)$</td></tr>
+<tr><td>$K$</td><td>控制窗口數</td><td>8（A7 掃描 {2, 4, 8, 16}）</td></tr>
+<tr><td>$p$</td><td>校準後在場機率</td><td>isotonic（≥5k occurrences）／Platt fallback</td></tr>
+<tr><td>$\tau_\alpha$</td><td>閘門閾值</td><td>由目標 FPR $\alpha$ 反推（0.1%–5%）</td></tr>
+<tr><td>$B$</td><td>推論熱詞表</td><td>500–2000 詞（資料集協議，§6.6.1）</td></tr>
+</table>
+<p class="small"><b>閱讀地圖</b>：4.1 編碼器（表徵層）→ 4.2 驗證器（決策層；4.2.1 訓練管線／圖 2、4.2.2 判別機制／圖 3）→ 4.3 校準閘門與整合（4.3.1 推論閘門演算法／圖 4）→ 4.4 訓練資料 → 4.5 殘差歸因理論 → 4.6 算力。附錄 A 有訓練／推論偽碼。</p>
 
 <h3>4.1 組件一：軟接地聲學編碼器（S-JEPA 式）</h3>
 <ul>
@@ -220,6 +265,104 @@ r_A = d( ẑ_W, z_W ) / norm</code></pre>
 <pre><code>L = L_pred + λ_m · L_margin + λ_k(t) · L_anchor
 L_margin = max( 0, m − s(w) )</code></pre>
 
+<h4>4.2.1 訓練管線與窗口遮罩（圖 2）</h4>
+<p class="small"><b>圖 2：訓練管線——窗口遮罩與損失分解</b></p>
+<svg viewBox="0 0 900 545" role="img" aria-label="訓練管線與窗口遮罩（圖 2）" style="width:100%;height:auto;margin:10px 0">
+<defs><marker id="f2a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+<rect x="60" y="80" width="780" height="26" rx="4" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<rect x="300" y="80" width="180" height="26" rx="4" fill="rgba(45,212,191,0.25)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="292" y="72" font-size="10.5" fill="var(--muted)">t0</text>
+<text x="470" y="72" font-size="10.5" fill="var(--muted)">t1</text>
+<text x="62" y="120" font-size="10" fill="var(--muted)">0s</text>
+<text x="838" y="120" font-size="10" fill="var(--muted)" text-anchor="end">3s</text>
+<text x="390" y="120" font-size="11" fill="var(--accent)" text-anchor="middle">目標窗口 W（遮罩、預測目標）</text>
+<rect x="90" y="140" width="34" height="16" rx="3" fill="rgba(139,152,171,0.25)" stroke="var(--muted)"/>
+<rect x="160" y="140" width="34" height="16" rx="3" fill="rgba(139,152,171,0.25)" stroke="var(--muted)"/>
+<rect x="230" y="140" width="34" height="16" rx="3" fill="rgba(139,152,171,0.25)" stroke="var(--muted)"/>
+<rect x="520" y="140" width="34" height="16" rx="3" fill="rgba(139,152,171,0.25)" stroke="var(--muted)"/>
+<rect x="590" y="140" width="34" height="16" rx="3" fill="rgba(139,152,171,0.25)" stroke="var(--muted)"/>
+<rect x="660" y="140" width="34" height="16" rx="3" fill="rgba(139,152,171,0.25)" stroke="var(--muted)"/>
+<rect x="730" y="140" width="34" height="16" rx="3" fill="rgba(139,152,171,0.25)" stroke="var(--muted)"/>
+<rect x="800" y="140" width="34" height="16" rx="3" fill="rgba(139,152,171,0.25)" stroke="var(--muted)"/>
+<text x="450" y="176" font-size="10.5" fill="var(--muted)" text-anchor="middle">K=8 控制窗口（隨機位置、同長度）→ 每語句 z-score 殘差正規化</text>
+<text x="450" y="196" font-size="10" fill="var(--muted)" text-anchor="middle">窗口長度＝phoneme 數 × 60–80 ms（中文：音節 × 150–250 ms）、jitter ±30%；起點隨機</text>
+<rect x="60" y="230" width="130" height="44" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="125" y="256" text-anchor="middle" font-size="12" fill="var(--ink)">訓練 batch</text>
+<rect x="230" y="230" width="170" height="44" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="315" y="256" text-anchor="middle" font-size="12" fill="var(--ink)">編碼器 E forward → z</text>
+<rect x="440" y="230" width="170" height="44" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="525" y="256" text-anchor="middle" font-size="12" fill="var(--ink)">窗口遮罩 m_W</text>
+<rect x="650" y="230" width="190" height="44" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="745" y="256" text-anchor="middle" font-size="12" fill="var(--ink)">預測器 P（條件 e_h）</text>
+<line x1="190" y1="252" x2="230" y2="252" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f2a)"/><line x1="400" y1="252" x2="440" y2="252" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f2a)"/><line x1="610" y1="252" x2="650" y2="252" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f2a)"/>
+<path d="M745,274 L745,298 L180,298 L180,320" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f2a)"/>
+<path d="M745,274 L745,298 L450,298 L450,320" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f2a)"/>
+<path d="M745,274 L745,298 L720,298 L720,320" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f2a)"/>
+<rect x="60" y="320" width="240" height="76" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="180" y="344" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">L_pred = ‖ẑ_W − sg[z_W]‖²</text>
+<text x="180" y="364" text-anchor="middle" font-size="10.5" fill="var(--muted)">預測殘差（遮罩區）</text>
+<text x="180" y="382" text-anchor="middle" font-size="10" fill="var(--muted)">JEPA 主體目標</text>
+<rect x="330" y="320" width="240" height="76" rx="8" fill="rgba(45,212,191,0.07)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="450" y="344" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">L_margin = max(0, m − s(w))</text>
+<text x="450" y="364" text-anchor="middle" font-size="10.5" fill="var(--muted)">真詞先驗勝過近義詞</text>
+<text x="450" y="382" text-anchor="middle" font-size="10" fill="var(--muted)">Mode B 決策信號</text>
+<rect x="600" y="320" width="240" height="76" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="720" y="344" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">L_anchor = KL(q_GMM ‖ p̂_θ)</text>
+<text x="720" y="364" text-anchor="middle" font-size="10.5" fill="var(--muted)">× λ_k(t) 軟接地錨定</text>
+<text x="720" y="382" text-anchor="middle" font-size="10" fill="var(--muted)">λ_k：1.0→0.1（前 30% 訓練衰減）</text>
+<path d="M180,396 L180,418 L360,418 L360,436" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f2a)"/>
+<line x1="450" y1="396" x2="450" y2="436" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f2a)"/>
+<path d="M720,396 L720,418 L540,418 L540,436" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f2a)"/>
+<rect x="280" y="436" width="340" height="44" rx="8" fill="rgba(251,191,36,0.08)" stroke="var(--accent2)" stroke-width="1.5"/>
+<text x="450" y="462" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">L = L_pred ＋ λ_m·L_margin ＋ λ_k(t)·L_anchor</text>
+<text x="450" y="502" text-anchor="middle" font-size="10.5" fill="var(--muted)">AdamW 分組 lr（文本塔／編碼器／預測器）＋ warmup ＋ cosine；bf16（僅 CUDA）；梯度裁剪；確定性：同種子兩次訓練 loss 曲線一致</text>
+<text x="450" y="524" text-anchor="middle" font-size="10.5" fill="var(--muted)">硬約束：base ASR 凍結｜train/val/test 熱詞詞表不相交｜負例＝合成近義 50% ＋真實挖礦 50%（P3）｜≥3 seeds/config</text>
+</svg>
+<p>訓練 batch＝（插入熱詞的語音、熱詞 <code>w</code>、近義詞 <code>w'</code>、窗口 span）。編碼器輸出 <code>z</code>；預測器以可見上下文、遮罩 <code>m_W</code>、<code>e_h</code> 為條件預測 <code>ẑ_W</code>。三項損失各司其職：<code>L_pred</code> 確保「表徵可預測」（JEPA 主體）、<code>L_margin</code> 確保「真詞先驗勝過近義詞」（Mode B 決策信號）、<code>L_anchor</code> 確保「表徵不坍縮」（GMM 軟接地）。殘差正規化用同句 <code>K=8</code> 個控制窗口（隨機位置、同長度、不含熱詞）做 z-score——對策「殘差尺度漂移」（§12.9 坑 1）。</p>
+
+<h4>4.2.2 Mode A/B 判別機制與數值示意（圖 3）</h4>
+<p class="small"><b>圖 3：Mode A vs Mode B——為什麼需要反事實差</b></p>
+<svg viewBox="0 0 900 465" role="img" aria-label="Mode A vs Mode B（圖 3）" style="width:100%;height:auto;margin:10px 0">
+<defs><marker id="f3a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+<rect x="30" y="44" width="400" height="300" rx="10" fill="none" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="5,4"/>
+<text x="230" y="36" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">Mode A（僅 presence）</text>
+<rect x="60" y="84" width="340" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="230" y="108" text-anchor="middle" font-size="11.5" fill="var(--ink)">窗口 W ＋ e_h（真詞 w）</text>
+<rect x="60" y="148" width="340" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="230" y="172" text-anchor="middle" font-size="11.5" fill="var(--ink)">P 預測 ẑ_W</text>
+<rect x="60" y="212" width="340" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="230" y="236" text-anchor="middle" font-size="11.5" fill="var(--ink)">r_A(w) = d(ẑ_W, z_W) / norm</text>
+<rect x="60" y="276" width="340" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="230" y="300" text-anchor="middle" font-size="11.5" fill="var(--ink)">小 r ⇒「在場」？</text>
+<line x1="230" y1="124" x2="230" y2="148" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f3a)"/><line x1="230" y1="188" x2="230" y2="212" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f3a)"/><line x1="230" y1="252" x2="230" y2="276" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f3a)"/>
+<text x="230" y="334" text-anchor="middle" font-size="10.5" fill="var(--accent2)">風險：預測器可能只靠 e_h 重構 ẑ——與音訊無關 → false accept</text>
+<rect x="470" y="44" width="400" height="300" rx="10" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="5,4"/>
+<text x="670" y="36" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">Mode B（反事實差——本文核心）</text>
+<rect x="500" y="84" width="160" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="580" y="108" text-anchor="middle" font-size="11.5" fill="var(--ink)">e_h（真詞 w）</text>
+<rect x="680" y="84" width="170" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="765" y="108" text-anchor="middle" font-size="11.5" fill="var(--ink)">e_h′（近義 w′）</text>
+<rect x="500" y="148" width="160" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="580" y="172" text-anchor="middle" font-size="11.5" fill="var(--ink)">r_A(w)</text>
+<rect x="680" y="148" width="170" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="765" y="172" text-anchor="middle" font-size="11.5" fill="var(--ink)">r_A(w′)</text>
+<path d="M580,124 L580,148" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f3a)"/>
+<path d="M765,124 L765,148" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f3a)"/>
+<rect x="560" y="212" width="240" height="44" rx="8" fill="rgba(45,212,191,0.07)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="680" y="238" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">s = r_A(w′) − r_A(w)</text>
+<path d="M580,188 L580,200 L620,200 L620,212" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f3a)"/>
+<path d="M765,188 L765,200 L740,200 L740,212" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f3a)"/>
+<rect x="560" y="280" width="240" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="680" y="304" text-anchor="middle" font-size="11.5" fill="var(--ink)">margin loss：max(0, m − s)</text>
+<path d="M680,256 L680,280" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f3a)"/>
+<text x="670" y="334" text-anchor="middle" font-size="10.5" fill="var(--accent)">s 大 ⇒ 正確先驗顯著勝過相似錯誤先驗 ⇒ 真在場（非背詞表）</text>
+<rect x="30" y="368" width="840" height="80" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="450" y="392" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">數值示意（非實測，僅直覺）</text>
+<text x="450" y="414" text-anchor="middle" font-size="11" fill="var(--muted)">w="cuda" 在場：r_A(w)=0.8、r_A(w′="cloud")=2.6 ⇒ s=+1.8 → 接受</text>
+<text x="450" y="434" text-anchor="middle" font-size="11" fill="var(--muted)">w="cuda" 不在場（幻覺）：r_A(w)=2.5、r_A(w′)=2.6 ⇒ s=+0.1 → 閘門擋下</text>
+</svg>
+<p>為什麼 Mode B 是必要的：Mode A 的 <code>r_A</code> 可以被「作弊」——預測器可能只靠 <code>e_h</code> 就重構出 <code>ẑ_W</code>（背詞表），與音訊裡有沒有那個詞無關。Mode B 強制在同一窗口做對比：真詞先驗與近義先驗各跑一次，只有差值 <code>s = r_A(w') − r_A(w)</code> 作為 presence 分數。真正在場 ⇒ 聲學證據對真詞表徵的解釋顯著優於近義詞 ⇒ <code>s</code> 大；幻覺／false-accept ⇒ 兩個先驗都同樣解釋不了 ⇒ <code>s ≈ 0</code>。這同時是 P6（相似短語區分）的直接訓練信號——near-miss 不是額外的負例技巧，而是判別機制的核心。</p>
+
 <h3>4.3 組件三：校準門控與解碼整合</h3>
 <ul>
 <li><b>校準：</b>在保留的 anti-context 驗證集上做 isotonic/Platt 校準，把殘差映射到 P(在場)：p_i = g(r_i)，閾值 τ 由目標 false-accept 率 α 反推。報告 ECE 與 ROC。運行點由產品目標決定：「目標 false-accept 率 ≤ x%」→ 自動選閾值——這就是 P3 要的「概率保證」的操作化。</li>
@@ -236,6 +379,53 @@ b_hotword = M ⊙ ReLU( W_vocab( p_gate · C ) + b_vocab )</code></pre>
 <li>(b) <b>CTC/AED：</b>驗證通過的詞激活動態詞表 / CTC-WS 式分數 boosting。</li>
 <li><b>串流備註：</b>窗口式殘差可沿 chunk 滑動（接 survey P5），但本論文聚焦 offline 驗證，串流列為 future work 以控 scope。</li>
 </ul>
+
+<h4>4.3.1 推論時閘門演算法（圖 4）</h4>
+<p class="small"><b>圖 4：推論時閘門與整合流程（每句）</b></p>
+<svg viewBox="0 0 900 600" role="img" aria-label="推論閘門流程（圖 4）" style="width:100%;height:auto;margin:10px 0">
+<defs><marker id="f4a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+<rect x="250" y="24" width="400" height="52" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="450" y="46" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">凍結 base ASR 第一遍（無 bias）</text>
+<text x="450" y="64" text-anchor="middle" font-size="10.5" fill="var(--muted)">→ 假設 ＋ token logits</text>
+<rect x="250" y="100" width="400" height="52" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="450" y="122" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">候選生成</text>
+<text x="450" y="140" text-anchor="middle" font-size="10.5" fill="var(--muted)">B ∩ 解碼 n-gram／檢索 top-K；每候選配近義 w′ (ED≤2)</text>
+<rect x="250" y="176" width="400" height="52" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="450" y="198" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">驗證器批次評分</text>
+<text x="450" y="216" text-anchor="middle" font-size="10.5" fill="var(--muted)">每候選窗口一次 forward（Mode A＋B）→ r_A、s</text>
+<rect x="250" y="252" width="400" height="52" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="450" y="274" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">正規化＋校準</text>
+<text x="450" y="292" text-anchor="middle" font-size="10.5" fill="var(--muted)">本句 K 控制窗口 z-score → isotonic/Platt → p_i</text>
+<rect x="250" y="328" width="400" height="52" rx="8" fill="rgba(251,191,36,0.08)" stroke="var(--accent2)" stroke-width="1.5"/>
+<text x="450" y="350" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">FPR 閘門</text>
+<text x="450" y="368" text-anchor="middle" font-size="10.5" fill="var(--muted)">verify_i = 1[p_i ≥ τ_α]；τ_α 由目標 FPR α 在 val 反推（凍結版本化）</text>
+<line x1="450" y1="76" x2="450" y2="100" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f4a)"/><line x1="450" y1="152" x2="450" y2="176" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f4a)"/><line x1="450" y1="228" x2="450" y2="252" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f4a)"/><line x1="450" y1="304" x2="450" y2="328" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f4a)"/>
+<path d="M450,380 L450,400 L190,400 L190,424" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f4a)"/>
+<text x="300" y="394" font-size="10.5" fill="var(--muted)">驗證集合為空</text>
+<path d="M450,380 L450,400 L670,400 L670,424" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f4a)"/>
+<text x="590" y="394" font-size="10.5" fill="var(--muted)">非空</text>
+<rect x="60" y="424" width="260" height="64" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="190" y="448" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">輸出 = 第一遍結果</text>
+<text x="190" y="468" text-anchor="middle" font-size="10.5" fill="var(--muted)">零傷害路徑：biasing 永不 hurting</text>
+<rect x="500" y="424" width="340" height="64" rx="8" fill="rgba(45,212,191,0.07)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="670" y="448" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">注入 → 最終解碼 → 轉寫</text>
+<text x="670" y="468" text-anchor="middle" font-size="10.5" fill="var(--muted)">(a) sparse-mask logits fusion (b) CTC 動態詞表／span boosting</text>
+<path d="M670,488 L670,516" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#f4a)"/>
+<rect x="500" y="516" width="340" height="52" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="670" y="538" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">審計（每句）</text>
+<text x="670" y="556" text-anchor="middle" font-size="10.5" fill="var(--muted)">anti-context FPR 監控 ≤ α；occurrence KER＋殘差歸因入 ledger</text>
+<text x="450" y="590" text-anchor="middle" font-size="10.5" fill="var(--muted)">延遲預算：每句一次 batched 驗證器 forward（~50–100M 參數）、top-K 先篩後融合 → RTF ≤ 1.5×（Gate 3）</text>
+</svg>
+<ol>
+<li><b>第一遍</b>：凍結 base ASR 無 bias 跑一遍，得假設與 token logits。</li>
+<li><b>候選生成</b>：熱詞表 B 與解碼 n-gram 交集，或檢索 top-K（BR-ASR 式）；每個候選配近義 w′（phoneme ED≤2）。</li>
+<li><b>批次評分</b>：驗證器對所有候選窗口一次 batched forward（Mode A＋B）。</li>
+<li><b>正規化＋校準</b>：本句 K 個控制窗口 z-score；校準層映射到 p_i。</li>
+<li><b>閘門</b>：verify_i = 1[p_i ≥ τ_α]；τ_α 在驗證集由目標 FPR α 反推（凍結並版本化——校準資料外洩＝實驗作廢，§12.9）。</li>
+<li><b>注入</b>：驗證集合為空 → 輸出＝第一遍結果（<b>零傷害路徑</b>）；非空 → (a) sparse-mask logits fusion 或 (b) 動態詞表／span boosting，再最終解碼。</li>
+<li><b>審計</b>：anti-context 集 FPR 監控（實測 ≤ α）；occurrence 級 KER 與殘差歸因入 ledger（§4.5、KeyASRBench 協議）。</li>
+</ol>
+<p class="small">延遲預算：每句一次 batched 驗證器 forward（~50–100M 參數）、top-K 先篩後融合 → RTF ≤ 1.5×（Gate 3 判據）；AFG-Bias 已驗證此整合路徑的 RTF 可接受（§4.6）。</p>
 
 <h3>4.4 訓練資料配方（成熟路線＋一個新成分）</h3>
 <ol class="steps">
@@ -802,7 +992,7 @@ b_hotword = M ⊙ ReLU( W_vocab( p_gate · C ) + b_vocab )</code></pre>
 </table>
 
 <footer>
-PreVer-Bias 論文提案（HTML 詳細版 v2.3）｜整理：Jarvis（Hermes Agent）｜2026-12-20｜與提案 Markdown 版同步｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP
+PreVer-Bias 論文提案（HTML 詳細版 v2.4）｜整理：Jarvis（Hermes Agent）｜2026-12-20｜與提案 Markdown 版同步｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP
 </footer>
 
 </div>

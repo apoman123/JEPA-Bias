@@ -1,6 +1,6 @@
 # 提案 ↔ 程式碼對照（Proposal Mapping）
 
-論文提案（[proposal.md](proposal.md) / [proposal.html](proposal.html)，v1.3/v2.3）§6.5/§6.6/§6.6.5/§12 的每個實作步驟、
+論文提案（[proposal.md](proposal.md) / [proposal.html](proposal.html)，v1.4/v2.4）§4（方法＋圖 1–4）/§6.5/§6.6/§6.6.5/§12 的每個實作步驟、
 Gate 判據、與本 repo 的對應位置及目前狀態。
 
 ## 步驟對照

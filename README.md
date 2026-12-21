@@ -92,8 +92,8 @@ tests/
 
 | Doc | Contents |
 |---|---|
-| [docs/proposal.md](docs/proposal.md) | 論文提案全文（Markdown v1.3，繁中）：問題定義、方法、§6.5 消融設計、§6.6 benchmark 對比、§6.6.5 條件對齊硬條款、§12 實作規劃與驗收標準 |
-| [docs/proposal.html](docs/proposal.html) | 同一提案的深色主題 HTML 版（v2.3），適合閱讀/列印 |
+| [docs/proposal.md](docs/proposal.md) | 論文提案全文（Markdown v1.4，繁中）：問題定義、方法、§6.5 消融設計、§6.6 benchmark 對比、§6.6.5 條件對齊硬條款、§12 實作規劃與驗收標準 |
+| [docs/proposal.html](docs/proposal.html) | 同一提案的深色主題 HTML 版（v2.4），適合閱讀/列印 |
 | [docs/ablations.md](docs/ablations.md) | 消融矩陣／統計協議／runner 使用方式（提案 §6.5） |
 | [docs/benchmarks.md](docs/benchmarks.md) | 資料集＋SOTA 基線 registry、tier 策略、M1 驗證清單（提案 §6.6） |
 | [docs/datasets.md](docs/datasets.md) | 資料集下載/轉換/對齊：manifest、HF arrow schema、別台機器操作（提案 §6.6.1） |
