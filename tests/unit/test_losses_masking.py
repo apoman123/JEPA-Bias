@@ -156,3 +156,14 @@ def test_residual_normalize_std_floor_fallback():
 def test_residual_normalize_shape_guard():
     with pytest.raises(ValueError):
         residual_normalize(torch.tensor([1.0]), torch.tensor([1.0, 2.0]))
+
+
+def test_residual_normalize_clip():
+    # tiny-but-above-floor control std must not explode the z-score
+    r_cand = torch.tensor([100.0])
+    r_ctrl = torch.tensor([[1.0, 1.001, 1.002, 1.003]])
+    out = residual_normalize(r_cand, r_ctrl, z_clip=3.0)
+    assert abs(float(out[0])) <= 3.0
+    # clipping disabled keeps the (huge) raw z
+    out_raw = residual_normalize(r_cand, r_ctrl, z_clip=None)
+    assert float(out_raw[0]) > 3.0

@@ -150,6 +150,7 @@ def residual_normalize(
     r_controls: torch.Tensor,
     std_floor: float = 1e-3,
     eps: float = 1e-6,
+    z_clip: float = 3.0,
 ) -> torch.Tensor:
     """Per-utterance z-score of a candidate residual against control windows.
 
@@ -159,6 +160,10 @@ def residual_normalize(
         std_floor: If the control std is below this, fall back to centering
             only (avoids amplifying noise on degenerate utterances).
         eps: Numerical epsilon.
+        z_clip: Robust-z clip. Utterances whose control std sits just above
+            the floor would otherwise produce |z| in the hundreds and drown
+            the batch statistics (observed on real insertions: present-class
+            score std 1.5 vs absent 0.7). ``None``/``<=0`` disables.
 
     Returns:
         (B,) normalized residual.
@@ -178,4 +183,6 @@ def residual_normalize(
     centered = r_cand - med
     low_std = std < std_floor
     out = torch.where(low_std, centered, centered / (std + eps))
+    if z_clip is not None and z_clip > 0:
+        out = torch.clamp(out, -float(z_clip), float(z_clip))
     return out
