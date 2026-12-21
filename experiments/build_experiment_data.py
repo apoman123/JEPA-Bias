@@ -565,7 +565,7 @@ def main() -> int:
                 stage_tts(vocab or common.read_json(VOCAB_PATH), args.quick)
             elif stage == "insert":
                 stage_insert(vocab or common.read_json(VOCAB_PATH), args.quick)
-            log(f"stage {stage}: done in {t.elapsed:.1f}s")
+        log(f"stage {stage}: done in {t.elapsed:.1f}s")
     return 0
 
 

@@ -339,6 +339,33 @@ def evaluate_method(
     }
 
 
+def merge_results(tags: list[str]) -> int:
+    """Merge tagged partial e2e results into e2e_results.json.
+
+    Args:
+        tags: Tag suffixes of partial runs (files ``e2e_results_<tag>.json``).
+
+    Returns:
+        Exit code (0 ok).
+    """
+    merged: dict = {"meta": {"merged_from": tags}, "methods": {}, "rtf": {}}
+    for tag in tags:
+        path = E2E_DIR / f"e2e_results_{tag}.json"
+        if not path.exists():
+            log(f"merge: missing {path}, skip")
+            continue
+        part = common.read_json(path)
+        merged["meta"].update({k: v for k, v in part.get("meta", {}).items() if k != "merged_from"})
+        for n, block in (part.get("methods") or {}).items():
+            merged["methods"].setdefault(n, {}).update(block)
+        merged["rtf"].update(part.get("rtf") or {})
+        if "alpha_gate" in part:
+            merged["alpha_gate"] = part["alpha_gate"]
+    common.write_json(E2E_DIR / "e2e_results.json", merged)
+    log(f"merge: {len(merged['methods'])} N-blocks -> {E2E_DIR / 'e2e_results.json'}")
+    return 0
+
+
 def main() -> int:
     """Run the E2E experiment suite and write results.
 
@@ -351,7 +378,17 @@ def main() -> int:
     parser.add_argument("--limit-pos", type=int, default=None)
     parser.add_argument("--limit-anti", type=int, default=None)
     parser.add_argument("--skip-alpha-grid", action="store_true")
+    parser.add_argument("--alpha-gate", type=float, default=None,
+                        help="fixed fusion bias (skips the val grid search)")
+    parser.add_argument("--only-n", type=int, default=None,
+                        help="run a single bias-list size (parallel splitting)")
+    parser.add_argument("--tag", default="", help="output file suffix for parallel runs")
+    parser.add_argument("--merge", default=None,
+                        help="comma-separated tags to merge into e2e_results.json")
     args = parser.parse_args()
+
+    if args.merge:
+        return merge_results([t for t in args.merge.split(",") if t])
 
     device, gpu_name = common.get_device()
     E2E_DIR.mkdir(parents=True, exist_ok=True)
@@ -407,14 +444,17 @@ def main() -> int:
     asr = WhisperASR(common.REPO_ROOT / "models" / "whisper-large-v3", device=device)
 
     n_sweep = (5,) if args.quick else N_SWEEP
+    if args.only_n is not None:
+        n_sweep = (args.only_n,)
+    tag_suffix = f"_{args.tag}" if args.tag else ""
     results: dict = {"meta": {"gpu": gpu_name, "alpha": args.alpha, "n_sweep": list(n_sweep),
                               "model": "whisper-large-v3 (frozen)"}, "methods": {}}
 
     # ---- alpha_gate grid on a small subset (B3 gate + fusion) --------------
-    alpha_gate = 0.5
-    if not args.skip_alpha_grid:
-        grid_items = pos_items[: min(60, len(pos_items))]
-        grid_waves = pos_waves[: min(60, len(pos_waves))]
+    alpha_gate = args.alpha_gate if args.alpha_gate is not None else 0.5
+    if args.alpha_gate is None and not args.skip_alpha_grid:
+        grid_items = pos_items[: min(30, len(pos_items))]
+        grid_waves = pos_waves[: min(30, len(pos_waves))]
         grid_bias = build_bias_lists(grid_items, vocab, 25, seed=31)
         grid_nm = make_nm_map(vocab, grid_bias)
         best = None
@@ -518,10 +558,10 @@ def main() -> int:
         block["b3_prever"]["gate_true_verified"] = round(float(true_verified3), 4)
         results["rtf"] = rtf
         results["methods"][str(n_bias)] = block
-        common.write_json(E2E_DIR / "e2e_results.json", results)
+        common.write_json(E2E_DIR / f"e2e_results{tag_suffix}.json", results)
         log(f"N={n_bias} block saved: { {k: (v['hotword_recall'], v['anti_false_accept']) for k, v in block.items()} }")
 
-    log(f"results -> {E2E_DIR / 'e2e_results.json'}")
+    log(f"results -> {E2E_DIR / f'e2e_results{tag_suffix}.json'}")
     return 0
 
 
