@@ -43,9 +43,9 @@ log "data build complete"
 
 # ---- 2. verifier v0 training (idempotent) ------------------------------------
 GATE2_JSON=outputs/experiments/verifier_v0/gate2_results.json
-if [ -f "$GATE2_JSON" ]; then
-    log "verifier v0 already trained ($GATE2_JSON exists)"
-elif pgrep -f "train_verifier_exp.py" > /dev/null 2>&1; then
+if pgrep -f "train_verifier_exp.py" > /dev/null 2>&1; then
+    # a training run is in flight (it will (re)write the artifacts — a stale
+    # gate2_results.json from an earlier smoke run does NOT count)
     log "training already running — waiting for it to finish..."
     for i in $(seq 1 180); do
         pgrep -f "train_verifier_exp.py" > /dev/null 2>&1 || break
@@ -53,6 +53,8 @@ elif pgrep -f "train_verifier_exp.py" > /dev/null 2>&1; then
     done
     [ -f "$GATE2_JSON" ] || fail "external training died (check logs/orchestrate_train.log)"
     log "training done (external run)"
+elif [ -f "$GATE2_JSON" ]; then
+    log "verifier v0 already trained ($GATE2_JSON exists)"
 else
     log "training verifier v0 (4000 steps)..."
     $PY experiments/train_verifier_exp.py --steps 4000 > logs/orchestrate_train.log 2>&1 \
