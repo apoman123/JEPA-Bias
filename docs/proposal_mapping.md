@@ -1,6 +1,6 @@
 # 提案 ↔ 程式碼對照（Proposal Mapping）
 
-論文提案（[proposal.md](proposal.md) / [proposal.html](proposal.html)，v1.1/v2.1）§12 的每個實作步驟、
+論文提案（[proposal.md](proposal.md) / [proposal.html](proposal.html)，v1.2/v2.2）§6.5/§6.6/§12 的每個實作步驟、
 Gate 判據、與本 repo 的對應位置及目前狀態。
 
 ## 步驟對照
@@ -20,6 +20,8 @@ Gate 判據、與本 repo 的對應位置及目前狀態。
 | §12.5 整合：CTC boosting | `integration/dyn_vocab.py` | ✅ 完成（span 靶向 boosting） |
 | §12.6 消融/歸因/寫作 | `eval/attribution.py`、`eval/cbias_harness.py`、`docs/` | ✅ 归因工具完成；cbias 真實 fork 待 M1 |
 | §6.4 評測協議 | `configs/eval_protocol.yaml` + `eval/e2e_eval.py` + `eval/verifier_eval.py` | ✅ 協議與指標完成 |
+| §6.5 消融矩陣＋統計協議 | `ablations/matrix.py` / `ablations/stats.py` / `ablations/runner.py` / `configs/ablations.yaml` / `scripts/run_ablations.py` | ✅ 完成（22 specs / 239 runs；demo 管線為 plumbing，`--real` 待 M1+） |
+| §6.6 Benchmarks 與 SOTA 對比 | `benchmarks/registry.py`（9 資料集 / 31 基線 / 3 tier）/ `docs/benchmarks.md` | ✅ registry＋一致性測試完成；M1 程式碼可用性驗證待做 |
 
 ## Gate 判據 ↔ 測試/腳本
 

@@ -4,7 +4,7 @@
 | | |
 |---|---|
 | **提案日期** | 2026-12-20 |
-| **版本** | v1.1（新增 §12 實作細節規劃與驗收標準、附錄 D 超參數速查；對應 HTML v2.1） |
+| **版本** | v1.2（新增 §6.5 完整消融設計 A1–A18＋壓力測試 S1–S4＋統計協議、§6.6 Benchmarks 與 SOTA 對比 registry＋pre-registration；對應 HTML v2.2） |
 | **基礎** | Contextual Biasing ASR Survey v3（2026-12-14）§7 開放問題 P2/P3/P6/P9/P11 ＋ 2025–2026 JEPA 語音表徵學習進展 |
 | **引用查證** | 所有文獻出處皆經 arXiv API / ISCA Archive / ACL Anthology 查證（2026-12-20） |
 | **狀態** | 提案待審；投稿前需確認各 venue CFP 截稿日 |
@@ -19,6 +19,7 @@
 - **核心 novelty**：首次把「預測式驗證（predictive verification）」引入 biasing——「何時該推、推多大力」從調 hyperparameter 變成可學習、可校準、可給出 false-accept 概率控制的決策問題；同時用 JEPA 的模糊性保留特性直接 attack 同音詞/相似短語混淆。
 - **可行性**：base model 完全凍結（AFG-Bias 式 plug-and-play 整合路徑已被文獻驗證）；驗證器僅 ~50–100M 參數；訓練資料用成熟的 TTS 插入配方＋真實 false-accept 挖礦；單一實驗室運算量級可完成。
 - **投稿主線**：ASRU 2027 → TASLP 期刊擴展；壓縮版可擲 ICASSP 2028；stretch 目標 NeurIPS 2027／ICLR 2028（survey 發現 NeurIPS/ICML/ICLR 主會至今零篇 biasing 論文，JEPA 敘事是切入 general AI 會的現成橋樑）。
+- **v1.2 新增**：§6.5 robustness-first 消融矩陣（核心 A1–A6/A15–A17＋魯棒性 A7–A14/A18＋壓力測試 S1–S4＋統計協議：paired bootstrap/McNemar/Holm-Bonferroni）；§6.6 SOTA benchmark 對比（9 資料集統一協议、12 路線基線三層 registry：Tier 1 重跑/Tier 2 重實作/Tier 3 僅引用、pre-registration 可證偽預測）。對應程式碼：`prever_bias.ablations`、`prever_bias.benchmarks`、`configs/ablations.yaml`。
 
 ---
 
@@ -296,16 +297,128 @@ LM shallow fusion（cbias 下唯一跨模型跨域穩定者，必須打）、CTC
 - **驗證器**：ROC-AUC、FPR@95%TPR、ECE、校準曲線。
 - **評測協議**：cbias 式固定 base model＋固定詞表構造；distractor 掃描 $N \in \{0, 500, 1000, 2000, 5000\}$；anti-context 集（Zhao 2019 式＋自建 near-miss）。
 
-### 6.5 消融
+### 6.5 消融研究設計（Robustness-First）
 
-| # | 消融 | 目的 |
-|---|---|---|
-| A1 | 目標函數：JEPA 軟接地 vs hard-cluster vs 對比 | RQ3 核心（與提案 E 的正面對決） |
-| A2 | Mode A vs Mode B | 反事實差是否必要（防作弊） |
-| A3 | 接地強度排程 | GMM anchor 權重衰減排程的敏感度 |
-| A4 | 訓練資料：純合成 vs ＋挖礦負例 vs 多 TTS | 偽影魯棒性（P10） |
-| A5 | 校準：無 vs Platt vs isotonic | 校準層貢獻 |
-| A6 | 整合：logits fusion vs 動態詞表 | 整合路徑選擇 |
+設計原則（開跑前寫死）：
+
+1. 每個消融都要能回答「這個設計選擇在什麼條件下會壞」，而不是只報「加了更好」。
+2. 每 config ≥3 seeds（Gate 4），報 mean ± std ＋ paired bootstrap 95% CI（統計協議見 §6.5.4）。
+3. Robustness 軸 ＝ 提案 §12.9「坑」× survey 的魯棒性缺口（P9：噪聲/遠場/長音頻無人評；P10：詞表漂移）。
+4. 消融矩陣以宣告性 YAML 定義（`configs/ablations.yaml`），runner／統計／聚合實作在 `prever_bias.ablations`（本 repo 已落地，見 `docs/ablations.md`）。
+
+#### 6.5.1 核心消融（設計選擇）
+
+| # | 消融 | 層級 | 回答什麼問題 | 關聯 |
+|---|---|---|---|---|
+| A1 | 訓練目標 | JEPA 軟接地 / hard-cluster（HuBERT 式 k-means）/ 對比（InfoNCE，BR-ASR 式） | H2（模糊性保留）是否成立？與提案 E 對比路線的正面對決 | RQ3、§5 |
+| A2 | 計分模式 | Mode A（僅 presence）/ Mode B（＋反事實差） | 防作弊設計是否必要？近義判別貢獻多大？ | §4.2 |
+| A3 | 錨定排程 | on（1.0→0.1@30%）/ off / 常數 1.0 / 常數 0.1 | GMM 接地是否必要？排程敏感度？ | §4.1、S-JEPA 配方 |
+| A4 | 訓練資料混合 | 純合成 / ＋挖礦負例 50:50 / 多 TTS / 偽影鲁棒訓練 | 合成偽影過擬合（P10） | §12.1、§12.9 |
+| A5 | 校準器 | 無（原始分數閾值）/ Platt / isotonic | 校準層貢獻；ECE 與 FPR 控制 | §12.4 |
+| A6 | 整合路徑 | logits fusion / 動態詞表激活 / CTC-WS 式 boosting | base model 依賴與延遲 | §4.3 |
+| A15 | GMM 組件數 | K ∈ {16, 64, 128} / 無錨定頭 | 錨定容量 vs 坍縮（報 entropy 雙峰診斷） | §4.1 |
+| A16 | 模型規模 | encoder ~10M / ~57M；predictor 層數 2 / 6 / 12 | 規模敏感度；附錄 D 初始值驗證 | 附錄 D |
+| A17 | 近義取樣策略 | 隨機 / 最難（phoneme ED=1）/ ASR 混淆挖礦 | Mode B 訓練信號品質 | §4.2 |
+
+#### 6.5.2 魯棒性消融（壓力軸）
+
+| # | 魯棒性軸 | 掃描層級 | 測什麼失效模式 |
+|---|---|---|---|
+| A7 | 控制窗口數 K | {2, 4, 8, 16} | 殘差正規化穩定性（§12.9 坑 1）；K=8 為初始值 |
+| A8 | 窗口時長錯配 | jitter ±{0, 15, 30, 50}%；ms/phoneme ×{0.8, 1.0, 1.25} | 快慢說話人分數崩（§12.9 坑 3） |
+| A9 | SNR 魯棒性 | 訓練 SNR 固定 {5–25} dB；測試 SNR {0, 5, 10, 15, 20, 25} dB＋未見 RIR | 低 SNR 驗證退化；未見混響泛化 |
+| A10 | 速度擾動錯配 | 訓練 0.9–1.1；測試 0.8–1.2 | 擾動分布偏移下的穩定性 |
+| A11 | 發聲人保留 | 訓練 V1–V3 / 測試 V4（不相交）＋跨 TTS backend | 音色偽影外洩（§12.9 坑 2）；cross-TTS ≥20% 判據 |
+| A12 | Distractor 規模與對抗性 | N ∈ {0, 500, 1k, 2k, 5k, 10k}；近義 phoneme ED ∈ {1, 2, 3} | 對抗性詞表下的門控精度（P3 false accept） |
+| A13 | 熱詞新穎性 | 見過詞表 / zero-shot 新詞（詞表不相交，模擬用戶新聯絡人） | 背誦 vs 泛化（P10 冷啟動） |
+| A14 | 閘門運行點 | α ∈ {0.1, 0.5, 1, 2, 5}% ＋校準漂移（val→test 分布移位） | B-WER/U-WER trade-off 曲線；閾值穩健性 |
+| A18 | Seed 變異 | 所有 config ≥3 seeds | 防止機運結論（Gate 4） |
+
+#### 6.5.3 壓力測試（超出消融矩陣）
+
+| # | 測試 | 協议 | 對應缺口 |
+|---|---|---|---|
+| S1 | 長音頻漂移 | 5–30 分鐘模擬聽打；per-segment B-WER 漂移＋一致性指標 | P9(2)：長音頻漂移無人測 |
+| S2 | 噪聲/遠場（未見） | 模擬噪聲混合（噪聲語料 mix）＋RIR 卷積；詞表鏡像主 benchmark | P9(3)：所有方法只在 clean/read speech 評 |
+| S3 | 詞表熱更新 | 推論時新增熱詞（零重訓）；舊詞干擾測試 | P10(3)：詞表版本管理 |
+| S4 | 多說話人預覽（extension） | 雙說話人混合，熱詞只屬說話人 2 | P7：說話人-詞表綁定（scope 註明：非本文主實驗） |
+
+#### 6.5.4 統計協議（開跑前寫死）
+
+- **WER 差異**：occurrence 級 paired bootstrap（1000 次重取樣、percentile 95% CI）；正文報點估計、附錄報 CI；無 CI 不做顯著性聲明。
+- **occurrence 級決策**：McNemar 檢定（gate verified/not × 方法對）；小樣本精確二項、大樣本常數近似＋連續性修正。
+- **驗證器指標**：AUC 報 bootstrap CI；ECE 報每 bin 計數（避免空 bin 誤讀）。
+- **多重比較**：A 矩陣家族內 p 值做 Holm-Bonferroni 校正（報調整後 α）。
+- **重現帳本**：每條結果綁定 config hash＋seed＋資料版本（`prever_bias.ablations.runner` 自動生成）。
+
+### 6.6 Benchmarks 與 SOTA 對比
+
+#### 6.6.1 資料集（統一協议）
+
+| 資料集 | 語言 | 角色 | 詞表構造 | 備註 |
+|---|---|---|---|---|
+| LibriSpeech-SEAMLESS | EN | 主benchmark | Rare Words 500/5k（對齊 cbias） | ＋ test-clean/other 作一般 WER guard |
+| Contextual Earnings-22 | EN | 真實域遷移 | Earnings 實體列表 | cbias 證明排名不遷移 → RQ2 遷移測試 |
+| AISHELL-1（＋熱詞集） | ZH | 國語主benchmark | 對齊 AFG-Bias 500–2000 詞 | 搭配 ST-CMDS |
+| SlideSpeech | ZH（CS） | 語碼切換場景 | 對齊 SAP² | 與 LLM-HB/XCB 可比 |
+| WenetSpeech（子集） | ZH | 大詞表 | 對齊 Dyn Vocab P&A | 短語級 WER |
+| KeyASRBench | EN（production） | occurrence 級 KER | production 短語集 | P9 協议 |
+| 自建：中文同音詞壓力集 | ZH | 同音判別 | 附錄 B 五步法 | 200–500 對人工確認 |
+| 自建：anti-context 集 | EN＋ZH | false accept | Zhao 2019 ＋ ED≤2 近義 | 所有方法都必須同報 |
+| 自建：噪聲/RIR 增廣 | EN＋ZH | 魯棒性（S2） | 鏡像主benchmark詞表 | 噪聲語料 mix ＋ RIR 卷積 |
+
+協议約束（cbias 教訓）：固定 base model、固定詞表構造、固定 distractor 取樣種子、固定指標集——否則排名不可比（survey 證據 1）。
+
+#### 6.6.2 SOTA 基線registry（12 條路線 → 對比策略）
+
+⚠ **誠實規則**（survey 證據 1 的直接後果）：**不同論文的數字互不可比**（base model/詞表/指標皆不同）。下節「論文自報數字」僅供定位參考，永不混入我們的結果表；任何聲稱比較的方法必須在統一 harness 下重跑。分三層：
+
+**Tier 1 — 重跑（程式碼公開）**
+
+| 方法 | Venue/年 | 路線 | 程式碼 | 論文自報關鍵數字（⚠ 不可比） |
+|---|---|---|---|---|
+| CTC-WS | IS 2024（NeMo 標配） | CTC word-spotting 後處理 | NeMo 公開 | 分數比對壓制 false accept、免重訓 |
+| LM shallow fusion / boosting | NGPU-LM IS 2025；KMP IS 2024；TurboBias | 解碼側 boosting | NeMo 生態 | cbias：唯一跨模型＋跨域穩定改善；NGPU-LM 消除 greedy/beam >50% 差距、overhead <7% |
+| CTC-Assisted LLM | X-LANCE 2024-11 | SpeechLLM＋CTC 過濾 | SLAM-LLM 組織公開（M1 驗證確切 repo） | LibriSpeech WER/B-WER 1.27/3.67（clean）、2.72/8.02（other）；2000 詞表仍穩 |
+| Base models | — | — | Whisper-large-v3、Parakeet-CTC-0.6B、FireRedASR 公開 | cbias 協议要求 ≥2 bases |
+
+**Tier 2 — 重實作（開放論文、spec 足夠）**
+
+| 方法 | Venue/年 | 路線 | 重實作依據 |
+|---|---|---|---|
+| AFG-Bias | IS 2026 | 聲學融合門控 | ISCA 開放取用；CAR＋gating＋sparse mask spec 完整；**最直接對手**（與我們的 fusion 路徑共享骨架，重實作成本可控） |
+| CBCB | IS 2024 | 國語同音詞檢測 | ISCA 開放取用；confidence 變異係數檢測＋級聯 SF spec 明確 |
+| Trie deep biasing ＋ SF | Le 2021（Meta） | Trie＋淺融合 | ISCA 開放取用；串流設計 |
+| 動態詞表激活 | Dyn Vocab P&A 2025 | 動態詞表 | 相對 WER -28.31%（LibriSpeech）/-23.49%（WenetSpeech）、短語 WER -72.04%/-75.69%（⚠ 他們的協议） |
+| PRISM | EMNLP 2023 | 推論時適應 | ACL Anthology 開放；免重訓、實體錯誤 -36% |
+
+**Tier 3 — 僅引用（程式碼未公開/工業內部）**
+
+NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12）、RLBR（ICASSP 2026）、DARAG（ACL 2025）、SAP²（AAAI 2026）、OWSM-Biasing（IS 2025）、DYNAC、WCTC（IS 2025）、串流 CTC-WS（2026）、IBM common-word cues（ICASSP 2026）、UGPCB（IS 2026）、PronCFT（2026）、多發音 trie（APSIPA 2025）、Gong IS 2024、Retrieve-and-Copy（EMNLP 2023）、VISH（2026-10，待驗證）、BR-ASR（IS 2025，待驗證）、EHRA（LREC-COLING 2026，待驗證）、CopyNE（ACL 2024，待驗證）。
+
+**關鍵引用數字**（僅定位用，⚠ 不可比）：BR-ASR 2000 詞表 B-WER SOTA 2.8%/7.1%（相對改善 45%）、200K 詞表僅退化 0.3/2.9%；GLCLAP top-2 最優（top-10 反傷：Media KER 11.99→15.21）、GRPO KER 8.29、句准 72.99→85.78；AFG-Bias FireRedASR 相對 CER -51.0%、OSUM -74.1%、AISHELL-1 F1 +5.4；EHRA B-CER 39.16→16.96 且 O-CER 2.09→1.88；VISH Best-F1 +11.7；NAM+ in-domain -12.6% 但 OOD +20%（域外代價）；CBCB 國語 CER -31.2%、B-CER -52%。
+
+**M1 任務**：逐一驗證 Tier 2/3 的程式碼可用性（arXiv 頁＋GitHub＋作者頁），據實升降層；registry 以 `prever_bias.benchmarks.registry`（程式碼）為準，文件只是快照。
+
+#### 6.6.3 對比協议
+
+1. **統一 harness**：cbias 式固定 base model × 固定詞表構造 × 固定 distractor 取樣種子 × 固定指標集（`configs/eval_protocol.yaml`）。
+2. **主表**：行＝方法（PreVer-Bias＋Tier 1＋Tier 2 重實作），列＝資料集 × {B-WER, U-WER, WER, anti-context, occurrence KER, hotword F1} ＋ RTF；cell＝mean ± std（3 seeds），bootstrap CI 進附錄。
+3. **魯棒性圖**：gate precision（FPR@固定 recall）vs N 曲線（A12）；SNR 掃描曲線（A9）；發聲人保留長條圖（A11）。
+4. **校準圖**：每個 α 運行點的 reliability diagram（A14）。
+5. **消融表**：A1–A18 全矩陣 × ≥3 seeds，Holm-Bonferroni 調整後 p 值。
+6. **所有表附 config hash 帳本**（重現性）。
+
+#### 6.6.4 預期排序與可證偽預測（pre-registration）
+
+為防止「事後圓 Story」，開跑前寫下預測（runner 會把這些預測與結果一併入帳本）：
+
+- **P-a**：統一 harness 下，PreVer-Bias 的 B-WER 改善 ≥ AFG-Bias 重實作（Mode B 反事實差＋校準門控 vs 其手工 CAR 門控）。
+- **P-b**：U-WER 退化 ≤ 0.2 絕對點（NAM+ 對照：其 OOD +20%）。
+- **P-c**：中文同音壓力集上，軟接地（A1-JEPA）≥ 對比路線（與提案 E 的正面對決）。
+- **P-d**：gate precision（FPR@95% recall）在 N 到 5000 前不退化（shallow fusion 對照：非單調）。
+
+任何一條被證偽 → 如實記錄、觸發 §8 對應備案，不改預測遷就結果。
 
 ---
 
@@ -714,4 +827,4 @@ def bias_with_verification(audio, hotword_list, base_asr, verifier,
 
 ---
 
-*PreVer-Bias 論文提案（Markdown 詳細版 v1.1）｜整理：Jarvis（Hermes Agent）｜2026-12-20｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP*
+*PreVer-Bias 論文提案（Markdown 詳細版 v1.2）｜整理：Jarvis（Hermes Agent）｜2026-12-20｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP*

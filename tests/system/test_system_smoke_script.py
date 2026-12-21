@@ -10,7 +10,7 @@ import sys
 
 REQUIRED_KEYS = (
     "meta", "data", "training", "gmm", "verifier_metrics", "gate",
-    "fusion_demo", "harness_plumbing", "checks", "status",
+    "fusion_demo", "harness_plumbing", "ablations_plumbing", "checks", "status",
 )
 
 
@@ -43,3 +43,12 @@ def test_run_smoke_script(repo_root):
     assert report["fusion_demo"]["ok"] is True
     assert 0.0 <= report["gate"]["threshold"] <= 1.0
     assert report["meta"]["elapsed_s"] >= 0
+    # ablation runner plumbing: 2 levels x 2 seeds, aggregated metrics finite
+    abl = report["ablations_plumbing"]
+    assert abl["n_runs"] == 4
+    agg = abl["aggregate"]["A7_control_windows"]
+    assert set(agg) == {"k2", "k4"}
+    for level in agg.values():
+        assert level["n_seeds"] == 2
+        for metric in level["metrics"].values():
+            assert metric is not None and metric["mean"] == metric["mean"]  # not NaN

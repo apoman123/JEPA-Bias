@@ -20,6 +20,8 @@ reproduction.
 - [x] Repo skeleton, configs, models, training, eval, integration modules
 - [x] Unit / integration / system tests (synthetic data, no downloads)
 - [x] `run_smoke.py` one-command Gate-0 run + JSON report contract
+- [x] Ablation matrix + stats + runner (proposal §6.5): 22 specs / 239 runs; `run_ablations.py --dry-run/--demo`
+- [x] Benchmark/SOTA baseline registry (proposal §6.6): 9 datasets / 31 baselines / 3-tier strategy
 - [ ] Real-data pipeline (LibriSpeech/AISHELL, real TTS/G2P, GPU training) — M1+
 - [ ] cbias toolkit fork for the unified evaluation protocol — M1+
 
@@ -59,9 +61,11 @@ bash scripts/reproduce.sh
 
 ```
 configs/            # smoke.yaml (CI), verifier_base.yaml (proposal §12 initial values),
-                    # eval_protocol.yaml (unified eval protocol)
-scripts/            # run_smoke.py, run_tests.sh, reproduce.sh
-docs/               # architecture / proposal mapping / config / testing / roadmap
+                    # eval_protocol.yaml (unified eval protocol),
+                    # ablations.yaml (proposal §6.5 matrix: 22 specs / 239 runs)
+scripts/            # run_smoke.py, run_ablations.py, run_tests.sh, reproduce.sh
+docs/               # proposal (md/html) / architecture / proposal mapping / ablations /
+                    # benchmarks / config / testing / roadmap
 src/prever_bias/
 ├── audio/          # log-mel frontend, resampling, energy VAD
 ├── data/           # GMM anchor, synthetic corpus, insertion pipeline, hotword
@@ -69,12 +73,15 @@ src/prever_bias/
 ├── models/         # JEPA encoder, conditional predictor, text tower,
 │                   # isotonic/Platt calibrators + FPR gate
 ├── training/       # losses, window masking/normalization, verifier trainer
+├── ablations/      # matrix loader, stats protocol (bootstrap/McNemar/Holm),
+│                   # run_matrix runner + config-hash ledger (§6.5)
+├── benchmarks/     # dataset + SOTA baseline registry, tier/strategy checks (§6.6)
 ├── eval/           # e2e metrics (WER/B-WER/U-WER/anti-context/KER), verifier
 │                   # metrics (AUC/FPR@TPR/ECE), attribution, cbias harness
 └── integration/    # sparse-mask logits fusion, CTC dynamic-vocab boosting
 tests/
 ├── unit/           # fast isolated tests
-├── integration/    # pipeline/training/fusion/harness cross-module tests
+├── integration/    # pipeline/training/fusion/harness/ablation-runner tests
 └── system/         # end-to-end + smoke-script contract
 ```
 
@@ -82,8 +89,10 @@ tests/
 
 | Doc | Contents |
 |---|---|
-| [docs/proposal.md](docs/proposal.md) | 論文提案全文（Markdown v1.1，繁中）：問題定義、方法、實驗設計、§12 實作規劃與驗收標準 |
-| [docs/proposal.html](docs/proposal.html) | 同一提案的深色主題 HTML 版（v2.1），適合閱讀/列印 |
+| [docs/proposal.md](docs/proposal.md) | 論文提案全文（Markdown v1.2，繁中）：問題定義、方法、§6.5 消融設計、§6.6 benchmark 對比、§12 實作規劃與驗收標準 |
+| [docs/proposal.html](docs/proposal.html) | 同一提案的深色主題 HTML 版（v2.2），適合閱讀/列印 |
+| [docs/ablations.md](docs/ablations.md) | 消融矩陣／統計協議／runner 使用方式（提案 §6.5） |
+| [docs/benchmarks.md](docs/benchmarks.md) | 資料集＋SOTA 基線 registry、tier 策略、M1 驗證清單（提案 §6.6） |
 | [docs/architecture.md](docs/architecture.md) | Module map, data flow, design decisions, stub-vs-real table |
 | [docs/proposal_mapping.md](docs/proposal_mapping.md) | Proposal §12 steps / Gates / pitfalls → code locations + status |
 | [docs/config.md](docs/config.md) | Config keys, section-mapping rules, starting values |

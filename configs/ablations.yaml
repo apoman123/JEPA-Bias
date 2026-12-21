@@ -1,0 +1,217 @@
+# =============================================================================
+# Ablation matrix (proposal §6.5, v1.2). Declarative: specs x levels x seeds.
+# Runner:  scripts/run_ablations.py  /  prever_bias.ablations.runner
+# Stats:   paired bootstrap CI / McNemar / Holm-Bonferroni (§6.5.4)
+#
+# Override keys are dot-paths into the run config. The Gate-0 demo pipeline
+# (scripts/run_smoke.py §ablations_plumbing, scripts/run_ablations.py --demo)
+# understands: training.*, gate.*, frontend.*. Everything else (data.*,
+# model.*, integration.*) is consumed by the real M1+ pipeline — keys are
+# declared here first so the experiment plan is executable documentation.
+#
+# Honesty: level values are STARTING POINTS calibrated on val (§12.9), not
+# results. Seeds >= 3 per config (Gate 4); A18 pins 5 seeds explicitly.
+# =============================================================================
+
+defaults:
+  seeds: [0, 1, 2]
+  dataset: null          # bind per-run in M1+ (see prever_bias.benchmarks.DATASETS)
+  base_model: null       # bind per-run in M1+ (cbias protocol requires >= 2 bases)
+
+specs:
+  # ---------------- core ablations (design choices) ----------------
+  - name: A1_objective
+    family: core
+    description: JEPA soft grounding vs hard-cluster vs contrastive (RQ3, proposal §5)
+    criteria: Gate 2 go/no-go — Mode B AUC >= CAR + 0.03 or separation >= 2 sigma
+    levels:
+      - {id: jepa_soft,     overrides: {training.objective: jepa_soft}}
+      - {id: hard_cluster,  overrides: {training.objective: hard_cluster}}
+      - {id: contrastive,   overrides: {training.objective: contrastive}}
+
+  - name: A2_scoring_mode
+    family: core
+    description: Mode A (presence only) vs Mode B (+ counterfactual residual difference)
+    levels:
+      - {id: mode_a_only, overrides: {scoring.mode_b: false}}
+      - {id: mode_b,      overrides: {scoring.mode_b: true}}
+
+  - name: A3_anchor_schedule
+    family: core
+    description: GMM anchor weight schedule (necessity + sensitivity, §4.1)
+    levels:
+      - {id: decay,         overrides: {training.anchor_weight_start: 1.0, training.anchor_weight_end: 0.1, training.anchor_decay_frac: 0.3}}
+      - {id: off,           overrides: {training.anchor_weight_start: 0.0, training.anchor_weight_end: 0.0}}
+      - {id: constant_high, overrides: {training.anchor_weight_start: 1.0, training.anchor_weight_end: 1.0, training.anchor_decay_frac: 1.0}}
+      - {id: constant_low,  overrides: {training.anchor_weight_start: 0.1, training.anchor_weight_end: 0.1, training.anchor_decay_frac: 1.0}}
+
+  - name: A4_data_mix
+    family: core
+    description: Training data mixture — synthetic artifact overfitting (P10, §12.9)
+    levels:
+      - {id: synthetic_only,  overrides: {data.mined_negatives: 0.0}}
+      - {id: mined_5050,      overrides: {data.mined_negatives: 0.5}}
+      - {id: multi_tts,       overrides: {data.n_tts_voices: 3}}
+      - {id: artifact_robust, overrides: {data.artifact_perturb: true}}
+
+  - name: A5_calibrator
+    family: core
+    description: Calibration layer contribution (ECE + FPR control, §12.4)
+    levels:
+      - {id: none,     overrides: {gate.calibrator: none}}
+      - {id: platt,    overrides: {gate.calibrator: platt}}
+      - {id: isotonic, overrides: {gate.calibrator: isotonic}}
+
+  - name: A6_integration
+    family: core
+    description: Integration path — base-model dependence and latency (§4.3)
+    levels:
+      - {id: logits_fusion, overrides: {integration.path: logits_fusion}}
+      - {id: dyn_vocab,     overrides: {integration.path: dyn_vocab}}
+      - {id: ctc_ws,        overrides: {integration.path: ctc_ws}}
+
+  - name: A15_gmm_components
+    family: core
+    description: Anchor capacity vs collapse — report entropy bimodality (§4.1)
+    levels:
+      - {id: k16,  overrides: {gmm.n_clusters: 16}}
+      - {id: k64,  overrides: {gmm.n_clusters: 64}}
+      - {id: k128, overrides: {gmm.n_clusters: 128}}
+      - {id: none, overrides: {gmm.n_clusters: 0}}
+
+  - name: A16_scale
+    family: core
+    description: Model scale sensitivity — validates Appendix D starting values
+    levels:
+      - {id: encoder_small,      overrides: {model.d_model: 256, model.n_layers: 4}}
+      - {id: encoder_base,       overrides: {model.d_model: 768, model.n_layers: 12}}
+      - {id: predictor_shallow,  overrides: {model.pred_n_layers: 2}}
+      - {id: predictor_deep,     overrides: {model.pred_n_layers: 12}}
+
+  - name: A17_near_miss_sampling
+    family: core
+    description: Mode B training signal quality — near-miss sampling strategy (§4.2)
+    levels:
+      - {id: random,  overrides: {data.nm_strategy: random}}
+      - {id: hardest, overrides: {data.nm_strategy: hardest}}
+      - {id: mined,   overrides: {data.nm_strategy: mined}}
+
+  # ---------------- robustness ablations (stress axes) ----------------
+  - name: A7_control_windows
+    family: robustness
+    description: Control-window count K — residual normalization stability (§12.9 pitfall 1)
+    criteria: K=8 starting point must not be a knife-edge (K in {4,8,16} within 1 sigma)
+    levels:
+      - {id: k2,  overrides: {training.control_windows: 2}}
+      - {id: k4,  overrides: {training.control_windows: 4}}
+      - {id: k8,  overrides: {training.control_windows: 8}}
+      - {id: k16, overrides: {training.control_windows: 16}}
+
+  - name: A8_window_misspecification
+    family: robustness
+    description: Window duration misspecification — fast/slow speaker score collapse (§12.9 pitfall 3)
+    levels:
+      - {id: jitter_0,   overrides: {data.jitter_pct: 0.0}}
+      - {id: jitter_15,  overrides: {data.jitter_pct: 0.15}}
+      - {id: jitter_30,  overrides: {data.jitter_pct: 0.30}}
+      - {id: jitter_50,  overrides: {data.jitter_pct: 0.50}}
+      - {id: ms_slow,    overrides: {data.ms_per_phoneme_scale: 0.8}}
+      - {id: ms_fast,    overrides: {data.ms_per_phoneme_scale: 1.25}}
+
+  - name: A9_snr_robustness
+    family: robustness
+    description: Train SNR fixed {5-25} dB; test-time SNR sweep + unseen RIR (P9 gap)
+    levels:
+      - {id: snr_0,   overrides: {data.test_snr_db: 0}}
+      - {id: snr_5,   overrides: {data.test_snr_db: 5}}
+      - {id: snr_10,  overrides: {data.test_snr_db: 10}}
+      - {id: snr_15,  overrides: {data.test_snr_db: 15}}
+      - {id: snr_20,  overrides: {data.test_snr_db: 20}}
+      - {id: snr_25,  overrides: {data.test_snr_db: 25}}
+      - {id: unseen_rir, overrides: {data.test_rir: true}}
+
+  - name: A10_speed_mismatch
+    family: robustness
+    description: Train 0.9-1.1 vs test 0.8-1.2 — perturbation distribution shift
+    levels:
+      - {id: matched,     overrides: {data.test_speed_range: [0.9, 1.1]}}
+      - {id: mismatched,  overrides: {data.test_speed_range: [0.8, 1.2]}}
+
+  - name: A11_voice_holdout
+    family: robustness
+    description: Disjoint test voices + cross-TTS backend — timbre artifact leakage (§12.9 pitfall 2)
+    criteria: cross-TTS B-WER degradation <= 20% (Gate 3)
+    levels:
+      - {id: same_voices,    overrides: {data.test_voices_disjoint: false}}
+      - {id: disjoint_voices, overrides: {data.test_voices_disjoint: true}}
+      - {id: cross_backend,  overrides: {data.test_backend: other}}
+
+  - name: A12_distractor_sweep
+    family: robustness
+    description: Distractor scale + adversariality — gate precision under adversarial vocab (P3)
+    criteria: P-d — FPR@95% recall must not degrade up to N=5000
+    levels:
+      - {id: n0,     overrides: {data.n_distractors: 0}}
+      - {id: n500,   overrides: {data.n_distractors: 500}}
+      - {id: n1000,  overrides: {data.n_distractors: 1000}}
+      - {id: n2000,  overrides: {data.n_distractors: 2000}}
+      - {id: n5000,  overrides: {data.n_distractors: 5000}}
+      - {id: n10000, overrides: {data.n_distractors: 10000}}
+      - {id: ed1,    overrides: {data.nm_edit_distance: 1}}
+      - {id: ed2,    overrides: {data.nm_edit_distance: 2}}
+      - {id: ed3,    overrides: {data.nm_edit_distance: 3}}
+
+  - name: A13_hotword_novelty
+    family: robustness
+    description: Seen vs zero-shot new hotwords — memorization vs generalization (P10 cold start)
+    levels:
+      - {id: seen_vocab,   overrides: {data.vocab_disjoint_test: false}}
+      - {id: zero_shot,    overrides: {data.vocab_disjoint_test: true}}
+
+  - name: A14_gate_operating_point
+    family: robustness
+    description: Target-FPR sweep + calibration drift — B-WER/U-WER trade-off curve
+    levels:
+      - {id: alpha_001,  overrides: {gate.target_fpr: 0.001}}
+      - {id: alpha_005,  overrides: {gate.target_fpr: 0.005}}
+      - {id: alpha_01,   overrides: {gate.target_fpr: 0.01}}
+      - {id: alpha_02,   overrides: {gate.target_fpr: 0.02}}
+      - {id: alpha_05,   overrides: {gate.target_fpr: 0.05}}
+      - {id: calib_drift, overrides: {gate.calib_drift: true}}
+
+  - name: A18_seed_variance
+    family: robustness
+    description: Seed variance — anti-luck baseline (Gate 4); pinned to 5 seeds
+    seeds: [0, 1, 2, 3, 4]
+    levels:
+      - {id: default_config, overrides: {}}
+
+  # ---------------- stress tests (beyond the matrix) ----------------
+  - name: S1_longform_drift
+    family: stress
+    description: Long-form drift — per-segment B-WER drift + consistency (P9 gap 2)
+    levels:
+      - {id: seg_5min,  overrides: {data.segment_seconds: 300}}
+      - {id: seg_15min, overrides: {data.segment_seconds: 900}}
+      - {id: seg_30min, overrides: {data.segment_seconds: 1800}}
+
+  - name: S2_noise_farfield
+    family: stress
+    description: Unseen noise + RIR — biasing has never been evaluated noisy (P9 gap 3)
+    levels:
+      - {id: noise_mix,  overrides: {data.test_noise: true}}
+      - {id: rir_conv,   overrides: {data.test_rir: true}}
+      - {id: both,       overrides: {data.test_noise: true, data.test_rir: true}}
+
+  - name: S3_vocab_hot_update
+    family: stress
+    description: Inference-time vocab hot-update (zero retrain) + old-word interference (P10 gap 3)
+    levels:
+      - {id: add_at_inference,   overrides: {data.hot_update: true}}
+      - {id: interference_check, overrides: {data.hot_update_interference: true}}
+
+  - name: S4_multitalker_preview
+    family: stress
+    description: Two-speaker mix, hotword belongs to speaker 2 only (P7; extension, not main)
+    levels:
+      - {id: two_speaker, overrides: {data.n_speakers: 2}}

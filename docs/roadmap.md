@@ -16,6 +16,9 @@
 - [ ] false-accept 挖礦量產：凍結 base ASR 跑 ~500 h，目標 ≥50k occurrences（Gate 1）
 - [ ] cbias toolkit fork：vendored 後替換 `eval/cbias_harness.py::run_protocol` 內部
 - [ ] 变長 batch：encoder/predictor 支援 key_padding_mask 传播（目前等長約束）
+- [ ] 基線程式碼可用性驗證（`benchmarks/registry.py` 的 `pending_verification` 項：
+      BR-ASR / EHRA / VISH / CopyNE / DARAG / FireRedASR / CTC-Assisted LLM repo）；
+      結果回写 registry（code 是 source of truth，tier 據實升降）
 
 ## M2（2027-02）：編碼器 + 驗證器 v0（Gate 2 go/no-go）
 
@@ -33,14 +36,18 @@
 - [ ] 整合：凍結 Whisper-large-v3 / Parakeet-CTC-0.6B；接真实 tokenizer 做
       subword 映射（`words_to_token_ids` 的真實版）；SpeechLLM logits hook
 - [ ] RQ2 主表：base model × 資料集 × N 掃描；基線重現（shallow fusion、CTC-WS、
-      AFG-Bias、BR-ASR、VISH、CLAS/NAM+、裸 prompt 负控）
+      AFG-Bias、BR-ASR、VISH、CLAS/NAM+、裸 prompt 负控）；統一 harness 用
+      `comparison_plan(tiers=(1,2))` ＋ `to_markdown_table()` 報表骨架；
+      pre-registration P-a/P-b 與結果一併入 ledger
 - [ ] RQ3 受控消融 A1：JEPA 軟接地 vs 對比 vs hard-cluster（同架構同資料）
 - [ ] 延遲量測：RTF overhead ≤1.5×（§12.5）
 - [ ] **Gate 3**：B-WER ≥ strongest baseline；U-WER 退化 ≤0.2；Earnings-22 迁移一致
 
 ## M5（2027-05）：分析（Gate 4）
 
-- [ ] 消融 A2–A6 全矩陣 × ≥3 seeds
+- [ ] 消融全矩陣：`configs/ablations.yaml` 22 specs × ≥3 seeds（239 runs，含
+      A7–A18 魯棒性軸與 S1–S4 壓力測試）；統計按 §6.5.4（paired bootstrap /
+      McNemar / Holm-Bonferroni）；config hash 入 ledger（`ablations/runner.py`）
 - [ ] RQ4：残差 × occurrence 成敗 Spearman；幻覺率-vs-詞表規模曲線（加/不加驗證器）
 - [ ] 中文同音詞压力集实验（對 CBCB 级联基準）
 - [ ] 校準曲線 + ECE + α 敏感度（{0.5%, 1%, 2%} 三段运行點）
@@ -61,3 +68,5 @@
 | DDP/多 GPU | 未実作 | M2 若需 10k h 預訓再加 |
 | 串流 scoring | 未実作（提案列為 future work） | 論文 scope 外 |
 | `run_protocol` 的 runner 介面 | in-memory words | M1 接真实 ASR 時換成 audio->hypothesis |
+| `run_ablations.py --real` | 未実作（demo 為 plumbing only） | M1–M2 真实語料＋TTS＋GPU |
+| stress spec 消費者 | S1–S4 的 `data.*` keys 尚無消費者 | M4+ 專門协议（長音頻/噪聲/熱更新/多說話人） |

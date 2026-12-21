@@ -227,6 +227,47 @@ def score_validation_set(model, corpus: dict, cfg: dict, frontend, batch_size: i
     }
 
 
+def build_smoke_batches(cfg: dict, corpus: dict, frontend) -> list:
+    """Build training batches from the synthetic corpus.
+
+    Args:
+        cfg: Smoke config dict.
+        corpus: build_corpus() output.
+        frontend: LogMelFrontend.
+
+    Returns:
+        List of training batch dicts.
+    """
+    seed = int(cfg["seed"])
+    hop = int(cfg["frontend"]["hop"])
+    sr = corpus["sr"]
+    control_k = int(cfg["training"]["control_windows"])
+    train_pairs = [
+        (res, w)
+        for res, w in corpus["train_items"]
+        if w is not None and any(o.kind == "pos" for o in res.occurrences) and w in corpus["nm_map"]
+    ]
+    batches = []
+    batch_size = 4
+    for i in range(0, len(train_pairs), batch_size):
+        chunk = train_pairs[i : i + batch_size]
+        batches.append(
+            build_training_batch(
+                results=[res for res, _w in chunk],
+                frontend=frontend,
+                words_pos=[w for _res, w in chunk],
+                words_nm=[corpus["nm_map"][w] for _res, w in chunk],
+                phoneme_vocab=corpus["phoneme_vocab"],
+                char_vocab=corpus["char_vocab"],
+                control_windows=control_k,
+                hop=hop,
+                sample_rate=sr,
+                rng=np.random.default_rng(seed + 500 + i),
+            )
+        )
+    return batches
+
+
 def fusion_demo() -> dict:
     """Run the fixed mock-ASR fusion mechanism checks (Gate 0 inject->decode).
 
@@ -279,6 +320,91 @@ def harness_plumbing(corpus: dict) -> dict:
     return run_protocol(runner, samples, [word], corpus["words"] + ["distractor-x"], config)
 
 
+def ablations_plumbing(cfg: dict, corpus: dict, frontend, batches: list, gmm) -> dict:
+    """Run a mini ablation matrix through the real tiny pipeline (plumbing).
+
+    Demonstrates matrix expansion, override merging, per-run training/scoring
+    and aggregation end to end (proposal §6.5). Metric values are sanity
+    values, not results.
+
+    Args:
+        cfg: Smoke config dict.
+        corpus: build_corpus() output.
+        frontend: LogMelFrontend.
+        batches: Training batches from build_smoke_batches().
+        gmm: Fitted DiagonalGMM for the anchor posterior function.
+
+    Returns:
+        Ledger dict from run_matrix (n_runs, runs, aggregate).
+    """
+    from prever_bias.ablations.matrix import (
+        AblationLevel,
+        AblationMatrix,
+        AblationSpec,
+        merge_overrides,
+    )
+    from prever_bias.ablations.runner import run_matrix
+
+    matrix = AblationMatrix(
+        source="<smoke-plumbing:A7 subset>",
+        defaults={"seeds": [0, 1]},
+        specs=(
+            AblationSpec(
+                name="A7_control_windows",
+                family="robustness",
+                description="Control-window count K sweep (demo subset: K in {2, 4})",
+                levels=(
+                    AblationLevel(
+                        id="k2",
+                        overrides={"training.control_windows": 2, "training.steps": 3},
+                    ),
+                    AblationLevel(
+                        id="k4",
+                        overrides={"training.control_windows": 4, "training.steps": 3},
+                    ),
+                ),
+                seeds=(0, 1),
+            ),
+        ),
+    )
+
+    def pipeline_fn(run: dict) -> dict:
+        """Train a tiny verifier and score val under one run config.
+
+        Args:
+            run: Expanded run dict from the matrix.
+
+        Returns:
+            Dict with metrics (train_loss_last, val_auc, val_separation).
+        """
+        run_cfg = merge_overrides(cfg, run["overrides"])
+        vcfg = VerifierConfig.from_dict(run_cfg)
+        vcfg.n_phonemes = len(corpus["phoneme_vocab"])
+        vcfg.n_chars = len(corpus["char_vocab"])
+        set_global_seed(run["seed"])
+        model = VerifierModel(vcfg)
+        hist = train_verifier(
+            model,
+            batches[:1],
+            vcfg,
+            device="cpu",
+            gmm_posteriors_fn=make_gmm_posterior_fn(gmm),
+        )
+        model.eval()
+        val = score_validation_set(model, corpus, run_cfg, frontend)
+        pos = val["scores"][val["labels"] == 1]
+        neg = val["scores"][val["labels"] == 0]
+        return {
+            "metrics": {
+                "train_loss_last": float(hist["history"]["total"][-1]),
+                "val_auc": float(roc_auc(val["scores"], val["labels"])),
+                "val_separation": float(score_separation(pos, neg)),
+            }
+        }
+
+    return run_matrix(matrix, pipeline_fn, n_boot=200)
+
+
 def main() -> int:
     """Run the full smoke pipeline and write the report.
 
@@ -315,32 +441,7 @@ def main() -> int:
     }
 
     # 2) training batches --------------------------------------------------
-    hop = int(cfg["frontend"]["hop"])
-    sr = corpus["sr"]
-    control_k = int(cfg["training"]["control_windows"])
-    train_pairs = [
-        (res, w)
-        for res, w in corpus["train_items"]
-        if w is not None and any(o.kind == "pos" for o in res.occurrences) and w in corpus["nm_map"]
-    ]
-    batches = []
-    batch_size = 4
-    for i in range(0, len(train_pairs), batch_size):
-        chunk = train_pairs[i : i + batch_size]
-        batches.append(
-            build_training_batch(
-                results=[res for res, _w in chunk],
-                frontend=frontend,
-                words_pos=[w for _res, w in chunk],
-                words_nm=[corpus["nm_map"][w] for _res, w in chunk],
-                phoneme_vocab=corpus["phoneme_vocab"],
-                char_vocab=corpus["char_vocab"],
-                control_windows=control_k,
-                hop=hop,
-                sample_rate=sr,
-                rng=np.random.default_rng(seed + 500 + i),
-            )
-        )
+    batches = build_smoke_batches(cfg, corpus, frontend)
     checks["batches_built"] = len(batches) > 0
 
     # 3) model + GMM anchor -------------------------------------------------
@@ -422,6 +523,17 @@ def main() -> int:
     report["fusion_demo"] = {**demo, "verified_words_in_mock_vocab": verified_mock_vocab}
     report["harness_plumbing"] = {"plumbing_only": True, "results": harness_plumbing(corpus)}
     checks["fusion_demo_ok"] = demo["ok"]
+
+    # 6.5) ablation runner plumbing (proposal §6.5) ---------------------------
+    abl = ablations_plumbing(cfg, corpus, frontend, batches, gmm)
+    report["ablations_plumbing"] = {"plumbing_only": True, **abl}
+    means = [
+        m["mean"]
+        for lv in abl["aggregate"].get("A7_control_windows", {}).values()
+        for m in lv["metrics"].values()
+        if m
+    ]
+    checks["ablations_plumbing_ok"] = abl["n_runs"] == 4 and len(means) == 6 and all(np.isfinite(means))
 
     # 7) verdict --------------------------------------------------------------
     report["checks"] = checks
