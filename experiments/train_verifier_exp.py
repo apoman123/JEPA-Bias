@@ -247,6 +247,10 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=None, help="Override seed")
     parser.add_argument("--skip-train", action="store_true", help="Load checkpoint, eval only")
     parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument(
+        "--pretrained-encoder", type=str, default=None,
+        help="Initialize the encoder from an S-JEPA pretraining checkpoint (Phase 2)",
+    )
     args = parser.parse_args()
 
     device, gpu_name = common.get_device()
@@ -275,6 +279,10 @@ def main() -> int:
     vcfg.n_phonemes = len(phoneme_vocab)
     vcfg.n_chars = len(char_vocab)
     model = VerifierModel(vcfg)
+    if args.pretrained_encoder:
+        pt = torch.load(args.pretrained_encoder, map_location="cpu", weights_only=False)
+        model.encoder.load_state_dict(pt["encoder"])
+        log(f"loaded pretrained encoder (step {pt.get('step')}) from {args.pretrained_encoder}")
     n_params = sum(p.numel() for p in model.parameters())
     log(f"model params: {n_params/1e6:.2f}M")
 

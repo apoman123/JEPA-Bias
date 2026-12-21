@@ -55,18 +55,18 @@
 
 ### Phase 1 — Encoder 預訓練（核心，~1.5–3h，可中斷）
 寫 `experiments/pretrain_encoder.py`，實作 S-JEPA 配方（重用現有 building blocks）：
-- [ ] **S1.1** 資料加載：rare5k 語音 → 4s crop → log-mel（重用 `scoring.make_frontend()`）
-- [ ] **S1.2** GMM 拟合：重用 `fit_gmm` / `make_gmm_posterior_fn` 模式（mel frames → 軟後驗錨定目標）
-- [ ] **S1.3** Masking：random span masking（重用 `apply_window_mask` / `window_key_mask` / `window_offsets`）
-- [ ] **S1.4** 前向：masked mel → `JEPAEncoder` → `ctx_states` + `anchor_logits`
-- [ ] **S1.5** Masked latent prediction：`MaskedLatentPredictor` 從可見上下文預測 masked 位置的 latents
-- [ ] **S1.6** Target encoder：EMA（或 stop-gradient）提供預測目標 latents
-- [ ] **S1.7** Loss：`prediction_loss(pred, target)` + `anchor_kl_loss(anchor_logits, gmm_posteriors)`（防坍縮）+ `anchor_weight_schedule`
-- [ ] **S1.8** Optimizer / scheduler / grad clip / bf16（重用 `build_param_groups` / `lr_lambda` 模式）
-- [ ] **S1.9** Checkpoint：每 N steps 存 encoder 權重（時間不夠也有部分成果）
-- [ ] **S1.10** 監控指標：prediction loss ↓、anchor 集群 utilization entropy（防坍膠；GMM entropy 應維持 high，參考 S-JEPA 98%）
-- [ ] **S1.11** Smoke test（50 steps，抓 shape/device bug——之前吃過 CPU/GPU tensor 的亏）
-- [ ] **S1.12** 正式預訓練（116h rare5k），背景執行 + 週期性監控
+- [x] **S1.1** 資料加載：rare5k 語音 → 4s crop → log-mel（重用 `scoring.make_frontend()`）
+- [x] **S1.2** GMM 拟合：重用 `fit_gmm` / `make_gmm_posterior_fn` 模式（mel frames → 軟後驗錨定目標）
+- [x] **S1.3** Masking：random span masking（重用 `apply_window_mask` / `window_key_mask` / `window_offsets`）
+- [x] **S1.4** 前向：masked mel → `JEPAEncoder` → `ctx_states` + `anchor_logits`
+- [x] **S1.5** Masked latent prediction：`MaskedLatentPredictor` 從可見上下文預測 masked 位置的 latents
+- [x] **S1.6** Target encoder：EMA（或 stop-gradient）提供預測目標 latents
+- [x] **S1.7** Loss：`prediction_loss(pred, target)` + `anchor_kl_loss(anchor_logits, GMM 軟後驗)`（防坍縮）+ `anchor_weight_schedule`
+- [x] **S1.8** Optimizer / scheduler / grad clip / bf16（重用 `build_param_groups` / `lr_lambda` 模式）
+- [x] **S1.9** Checkpoint：每 N steps 存 encoder 權重（時間不夠也有部分成果）
+- [x] **S1.10** 監控指標：prediction loss ↓、anchor 集群 utilization entropy（防坍膠；GMM entropy 應維持 high，參考 S-JEPA 98%）
+- [x] **S1.11** Smoke test（50 steps，抓 shape/device bug）：**通過**——修 `apply_window_mask` span 結構（per-item list）；l_pred 44.8→4.0、l_anchor 8.5→3.6、anchor_ent 35%→98%（無坍縮，符合 S-JEPA 預期）
+- [ ] **S1.12** 正式預訓練（**運行中**：PID 403687；train split 8775 crops ≈9.75h；3000 steps；checkpoint/500；`logs/pretrain.log`）
 
 ### Phase 2 — Verifier 重訓 + Gate 2（~30min，接 Phase 1）
 - [ ] **S2.1** 用預訓練 encoder checkpoint 初始化 verifier encoder
