@@ -94,7 +94,17 @@
 - [ ] **S5.1** Mining / attribution（RQ4）：false-accept mining + 殘差歸因（gate-on-mined FPR 段）
 - [ ] **S5.2** matplotlib 圖表：Gate 2 ROC / 校準曲線 / 消融 bar / E2E trade-off / N-scaling（**修 CJK 字体或改英文標籤**，避免 DejaVu Sans glyph 缺失）
 - [ ] **S5.3** HTML report：所有 gates + RQ + 圖表 + 表格（`make_report.py`）
-- [ ] **S5.4** **給使用者的完整分析**：各 Gate/RQ 成敗、優勢劣勢、與 CAR/benchmark 比較、reviewer 視角優缺點、什麼條件會改變結論
+- [ ] **S5.4** **給使用者的完整分析（HTML 報告 + 口語回報）**：逐條回答 §5.3 的 5 個問題（有 work 嗎 / 達成 proposal 目標嗎 / 幹掉 SOTA 嗎 / 優勢 / 劣勢）+ 各 Gate/RQ 成敗 + 與 CAR/benchmark 比較 + SOTA 定位表（§5.1 引用數字誠實標明不可比）+ 什麼條件會改變結論
+
+### Phase 6 — 數據驅動的問題識別 + proposal 更新（實驗做完後）
+- [ ] **S6.1** 彙整所有實驗數據：每個 Gate（2/3）、RQ（1–4）、消融（A1/A2/A3/A7）、E2E（N=10/25/50）、mining/attribution、校準結果。
+- [ ] **S6.2** 根據數據（不是憑感觉）找出當前問題，每條 tied to 具體結果：
+  - 哪裡不 work：verifier 縮放規模近隨機？E2E hotword 被掩蔽？哪些消融無信息量？校準/FPR 控制是否有效？
+  - 限制：116h scaled 預訓練 vs 1k–10k h；單一資料集（rare5k）；只有 CAR-style 基線；E2E TTS 合成。
+  - 與 proposal 假设的 gap：軟接地優勢（同音詞/near-miss）有實現嗎？precision-gating 優於無差別 biasing 嗎？
+  - §8 風險實現狀態：預測的風險（R1 殘差信號不足等）是否實現？
+- [ ] **S6.3** 更新 `docs/proposal.md`（依實驗證據）：修訂 RQ1–RQ4 結論、§8 風險狀態、§6.6 benchmark 定位（P-a~P-d 驗證結果）、§5 受控比較設計（依消融數據）、M2/M3 範疇調整。
+- [ ] **S6.4** 變更 log：更新了什麼 + 為什麼（tied to 具體數據/結果），reviewer/使用者可追溯；與 HTML 報告結論一致。
 
 ---
 
@@ -117,7 +127,38 @@
 
 ---
 
-## 5. Reviewer 關注點映射（投稿視角）
+## 5. SOTA 比較 + 評估問題 + Reviewer 關注點（投稿視角）
+
+### 5.1 Proposal 的 SOTA 比較框架（docs/benchmarks.md §6.6；`registry.py` 為 source of truth）
+
+- **9 資料集、統一協議**（固定 base model / 詞表構造 / distractor 取樣種子 / 指標集）：主 benchmark **LibriSpeech-SEAMLESS Rare Words 500/5k**（對齊 cbias）；另有 Earnings-22（真實域遷移 RQ2）、AISHELL-1（國語，對齊 AFG-Bias）、SlideSpeech（語碼切換）、WenetSpeech（大詞表）、KeyASRBench（occurrence 級 KER）、中文同音詞壓力集、anti_context（false accept）、噪聲/RIR 增廣（魯棒性）。
+- **12 路線基線 registry、三層**：
+  - **Tier 1（rerun，6）**：CTC-WS（NeMo）、LM shallow fusion/boosting、CTC-Assisted LLM（X-LANCE）、base models（Whisper-large-v3 / Parakeet-CTC-0.6B / FireRedASR）。
+  - **Tier 2（reimplement，5）**：**AFG-Bias（最直接對手**，ISCA OA）、CBCB、Trie deep biasing＋SF（Le 2021）、動態詞表激活、PRISM。
+  - **Tier 3（cite_only，20）**：NAM+、CALM、GLCLAP＋GRPO、RLBR、DARAG、SAP²、OWSM-Biasing、DYNAC、WCTC、串流 CTC-WS、IBM cues、UGPCB、PronCFT、多發音 trie、Gong prompt injection、Retrieve-and-Copy、VISH、BR-ASR、EHRA、CopyNE。
+- **誠實紅線（proposal 硬規則）**：對手自報數字**永不進我們的結果表**（base model/詞表/指標不同，互不可比）；任何聲稱比較必須是**統一 harness 下的重跑數字** + 條件逐維對齊（§6.6.5 硬條款，`prever_bias.eval.conditions` 機械化檢查）。
+- **Pre-registration（可證偽預測，開跑前寫死）**：
+  - **P-a**：統一 harness 下 PreVer-Bias B-WER 改善 ≥ AFG-Bias 重實作。
+  - **P-b**：U-WER（域外）退化 ≤ 0.2 絕對點（NAM+ 對照 OOD +20%）。
+  - **P-c**：中文同音壓力集：軟接地 ≥ 對比路線。
+  - **P-d**：FPR@95% recall 在 N ≤ 5000 前不退化。
+- **關鍵引用數字（僅定位用，⚠ 不可比）**：BR-ASR 2000 詞表 B-WER SOTA 2.8%/7.1%（相對改善 45%）；AFG-Bias FireRedASR 相對 CER -51.0%、OSUM -74.1%、AISHELL-1 F1 +5.4；EHRA B-CER 39.16→16.96；VISH Best-F1 +11.7；NAM+ in-domain -12.6% 但 OOD +20%；CBCB 國語 CER -31.2%、B-CER -52%。
+
+### 5.2 目前縮放實驗能比較的範圍（誠實定位，報告必须白紙黑字講清楚）
+
+- **資料**：只有 **LibriSpeech rare5k**（9 選 1，主 benchmark）；基線：只有 **CAR 式聲學基線重實作**（`car_baseline.py`，相同視窗 cosine，AFG-Bias-style）。
+- **完整 12 路線 registry 比較是 proposal M3+ 範疇**（需統一 harness + 9 資料集 + 條件逐維對齊 + 多 seed 統計），**超出目前縮放實驗**——報告會**誠實標註這個邊界**，不假裝打敗所有 SOTA。
+- **能回答的**：統一視窗/條件對齊下 verifier gating 是否 ≥ CAR 基線（Gate 2/3）；**pre-registration P-a / P-d 的方向性驗證**（rare5k + CAR 基線）；P-b/P-c 需中文/Earnings-22 資料（縮放實驗未做，誠實標註）。
+
+### 5.3 使用者要回答了 5 個問題（報告必须逐條_cover）
+
+1. **方法有 work 嗎？** → Gate 2/3 GO/NO-GO + 機制驗證（diag_easy 高 SNR AUC 0.77）+ 預訓練效果（預訓練後 verifier 是否改善）。
+2. **是否有達到 proposal 的目標？** → 對照 proposal RQ1–RQ4 + 目標「**B-WER 改善 ≥ strongest baseline**（shallow fusion 或 AFG-Bias）」+ U-WER 退化 ≤ 0.2，逐條核對。
+3. **是否有幹掉 SOTA？** → **誠實回答**：縮放實驗只與 CAR/AFG-Bias-style 基線比較（統一視窗）；完整 SOTA 比較是 M3+ 範疇。報告最直接對手（AFG-Bias-style）比較結果 + P-a 預測驗證 + 定位（引用數字，標明不可比）。
+4. **我們的優勢在哪？** → ① 軟接地保留聲學模糊性（同音詞/near-miss fine-grained 辨別，§5 受控比較設計）；② 機率保證（校準、target-FPR 運算點、false-accept 控制）；③ JEPA 聲學表徵抑制幻覺（JELAR 先例）；④ 單實驗室算力可行（Glas-JEPA 960h/57M）；⑤ precision-gated（vs 無差別 biasing）。
+5. **我們的劣勢在哪？** → ① 縮放預訓練（116h vs 1k–10k h）可能不足以閉合 gap；② E2E TTS 合成限制（hotword 被掩蔽）；③ 只有 1 個資料集（rare5k）；④ verifier 縮放規模近隨機（若預訓練未閉合，誠實 NO-GO）；⑤ 比較基線限於 CAR-style（完整 registry 未做）。
+
+### 5.4 Reviewer 關注點映射
 
 | Reviewer 可能質疑 | 本計畫如何回應 |
 |-------------------|----------------|
@@ -143,8 +184,9 @@
 
 ## 7. 交付物
 
-- [ ] `outputs/experiments/report.html`——完整報告（matplotlib 圖表 base64 embed）
-- [ ] 給使用者的口語化完整分析（成敗、優劣勢、benchmark 比較、reviewer 視角）
+- [ ] `outputs/experiments/report.html`——完整 HTML 報告（matplotlib 圖表 base64 embed），**必须逐條_cover §5.3 的 5 個評估問題**（有 work 嗎 / 達成 proposal 目標嗎 / 幹掉 SOTA 嗎 / 優勢 / 劣勢）+ SOTA 定位表（§5.1 引用數字，誠實標明不可比）。
+- [ ] **給使用者的口語化回報**：逐條回答 5 個問題 + 各 Gate/RQ 成敗 + 與 CAR/benchmark 比較 + reviewer 視角優劣勢 + 什麼條件會改變結論。
+- [ ] **更新后的 `docs/proposal.md`**（Phase 6）：根據所有實驗數據識別當前問題 + 修訂 proposal（RQ 結論 / §8 風險狀態 / P-a~P-d 驗證 / 範疇調整）+ 變更 log
 - [ ] 所有結果 JSON + npz + 圖表（`outputs/experiments/{verifier_v0, ablations_real, e2e, attribution}/`）
 
 ---
