@@ -66,7 +66,7 @@ BASE_CFG = {
     "gmm": {"n_clusters": 64},
     "frontend": {"n_mels": 128},
     "training": {
-        "steps": 2500,
+        "steps": 2000,
         "lr_predictor": 5e-4,
         "lr_tower": 5e-4,
         "lr_encoder": 1e-4,
