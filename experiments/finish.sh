@@ -41,7 +41,13 @@ fi
 ALPHA_GATE=$($PY -c "import json; print(json.load(open('outputs/experiments/e2e/e2e_results_grid.json'))['alpha_gate'])" 2>/dev/null || echo 2.0)
 log "alpha_gate=$ALPHA_GATE"
 
-# ---- n25/n50 in parallel ------------------------------------------------------
+# ---- n25/n50 in parallel (optional) -------------------------------------------
+# Skipped by default: E2E hotword recall is ~0 at this reduced scale (the
+# TTS-overlay insertion is masked by the natural speech, so Whisper never
+# transcribes the hotword regardless of biasing). N-scaling would only add
+# RTF/FA data points on a degenerate recall curve. Set RUN_NSCALING=1 to
+# include the N=25/50 blocks.
+if [ "${RUN_NSCALING:-0}" = "1" ]; then
 PIDS=()
 for n in 25 50; do
     tag="n$n"
@@ -58,6 +64,9 @@ for pid in "${PIDS[@]:-}"; do
     [ -n "$pid" ] || continue
     wait "$pid" || log "e2e process $pid failed (continuing)"
 done
+else
+    log "RUN_NSCALING off — skipping n25/n50 (E2E recall degenerate at this scale)"
+fi
 
 # ---- wait for ablation ledgers (<= 4 h) ----------------------------------------
 log "waiting for ablation ledgers..."
