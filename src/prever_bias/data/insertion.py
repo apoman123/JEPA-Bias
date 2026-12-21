@@ -227,7 +227,12 @@ class InsertionPipeline:
         p_word = float(np.mean(word_audio.astype(np.float64) ** 2))
         if p_word <= 1e-12:
             return 1.0
-        target_p_word = p_bg / (10.0 ** (snr_db / 10.0))
+        # SNR_dB = 10*log10(P_word/P_bg) => P_word = P_bg * 10^(snr_db/10).
+        # BUG FIX: this divided (giving actual SNR = -snr_db, i.e. the hotword
+        # 5-25 dB QUIETER than the background -> inaudible -> E2E recall=0 and a
+        # weak present-class signal for the verifier). Multiply instead so the
+        # hotword sits snr_db ABOVE the local background, as the protocol intends.
+        target_p_word = p_bg * (10.0 ** (snr_db / 10.0))
         return float(np.sqrt(target_p_word / p_word))
 
     def insert(
