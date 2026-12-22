@@ -97,6 +97,10 @@ ALPHA_GATE_DEFAULT = 4.0  # pivot s3 grid selection; re-verified in --stage veri
 DEPLOY_FPR = 0.01  # single deployment operating point for the e2e decode passes
 HYBRID_SEED = 777  # tune_hybrid distractor-sampling seed (calibration candidates)
 HYBRID_N_CAND = 21  # pivot hybrid calibration: query + 20 distractors
+# Pivot cache filenames count DISTRACTORS only (run_pivot_e2e.py naming
+# ``hybrid_cand_v1_n{n_distract}_s{seed}_cal{n}.json``); the total candidate
+# count is HYBRID_N_CAND = n_distract + 1.
+HYBRID_N_DISTRACT = HYBRID_N_CAND - 1
 BOOT_N = 10000
 K_GRID = (5, 10, 20, 50)  # CAR top-K retrieval-recall diagnostic grid
 
@@ -487,7 +491,7 @@ def hybrid_blob(ctx: dict) -> dict:
     Raises:
         RuntimeError: When the pivot hybrid disc cache is missing.
     """
-    disc_path = PIVOT_CACHE / f"hybrid_cand_v1_n{HYBRID_N_CAND}_s{HYBRID_SEED}_cal800.json"
+    disc_path = PIVOT_CACHE / f"hybrid_cand_v1_n{HYBRID_N_DISTRACT}_s{HYBRID_SEED}_cal800.json"
     if not disc_path.exists():
         raise RuntimeError(f"pivot hybrid cache missing: {disc_path}")
     blob = load_json(disc_path)
@@ -718,7 +722,7 @@ def compute_gate_thresholds(tag: str, deploy_fpr: float = DEPLOY_FPR,
     # raw target-FPR quantile (the heuristic). The s3-convention pivot_cal
     # single-query quantile is reported as a diagnostic only. The hybrid CAR
     # pass is cached by --stage calscore (hybrid_blob); require it here.
-    hyb_path = PIVOT_CACHE / f"hybrid_cand_v1_n{HYBRID_N_CAND}_s{HYBRID_SEED}_cal800.json"
+    hyb_path = PIVOT_CACHE / f"hybrid_cand_v1_n{HYBRID_N_DISTRACT}_s{HYBRID_SEED}_cal800.json"
     car_path = _cache_path(f"hybrid_car_v1_n{HYBRID_N_CAND}__{tag}.json")
     if not car_path.exists():
         raise RuntimeError(
@@ -754,7 +758,7 @@ def compute_gate_thresholds(tag: str, deploy_fpr: float = DEPLOY_FPR,
             t, _tpr, _fpr = pp.threshold_at_fpr(stat[fin], labels[fin], deploy_fpr)
             thr["utt"][(gate, n_cand)] = float(t)
     # word-level JEPA: CalibratedGate fit on the hybrid candidate-level scores
-    hyb_path = PIVOT_CACHE / f"hybrid_cand_v1_n{HYBRID_N_CAND}_s{HYBRID_SEED}_cal800.json"
+    hyb_path = PIVOT_CACHE / f"hybrid_cand_v1_n{HYBRID_N_DISTRACT}_s{HYBRID_SEED}_cal800.json"
     hyb = load_json(hyb_path)
     classes = hyb.get("classes") or [
         "present" if c == "present" else "absent" for c in _pivot_cal_classes(tag)

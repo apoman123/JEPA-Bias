@@ -184,3 +184,31 @@ def test_retrieval_recall_at_k():
     assert out["2"] == 0.5
     assert out["3"] == 1.0
     assert out["n_pos"] == 2
+
+
+def test_pivot_hybrid_filename_convention():
+    """Pivot hybrid caches are named by DISTRACTOR count (n20), not total cands."""
+    assert v2.HYBRID_N_DISTRACT == v2.HYBRID_N_CAND - 1 == 20
+    assert v2.HYBRID_SEED == 777
+
+
+def test_hybrid_blob_finds_pivot_naming(tmp_path, monkeypatch):
+    """hybrid_blob must locate the pivot cache named ``..._n20_..._cal800.json``.
+
+    Regression guard: the wave-1 calscore stage crashed because the path was
+    built with the TOTAL candidate count (n21) instead of the pivot's
+    distractor-count naming (n20).
+    """
+    import json
+    (tmp_path / "hybrid_cand_v1_n20_s777_cal800.json").write_text(
+        json.dumps({"cand_words": [["w"]], "disc": [[0.5]], "conf": [[1.0]]}))
+    monkeypatch.setattr(v2, "PIVOT_CACHE", tmp_path)
+    ctx = {"tag": "v2", "model": None, "cal_items": [], "cal_waves": []}
+    try:
+        v2.hybrid_blob(ctx)
+    except RuntimeError as exc:
+        # disc blob WAS found; the only acceptable failure is the separate
+        # (v2-scoped) CAR cache, never "pivot hybrid cache missing".
+        assert "hybrid CAR cache missing" in str(exc), str(exc)
+    else:
+        raise AssertionError("expected the CAR-cache RuntimeError")
