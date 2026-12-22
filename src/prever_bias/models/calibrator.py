@@ -21,22 +21,30 @@ def _pava(values: np.ndarray, weights: np.ndarray) -> np.ndarray:
         weights: Non-negative weights, same shape as values.
 
     Returns:
-        Non-decreasing fitted values, same length as input.
+        Non-decreasing fitted values, same length as input (each pooled
+        block's value is expanded back onto its member positions -- the
+        caller pairs the result element-wise with the sorted input).
     """
     vals = [float(v) for v in values]
     wts = [float(w) for w in weights]
+    cnt = [1] * len(vals)  # member count per block (for expansion)
     i = 0
     while i < len(vals) - 1:
         if vals[i] > vals[i + 1] + 1e-12:
             total = wts[i] + wts[i + 1]
             vals[i] = (vals[i] * wts[i] + vals[i + 1] * wts[i + 1]) / total
             wts[i] = total
+            cnt[i] += cnt[i + 1]
             del vals[i + 1]
             del wts[i + 1]
+            del cnt[i + 1]
             i = max(i - 1, 0)
         else:
             i += 1
-    return np.asarray(vals, dtype=np.float64)
+    expanded: list[float] = []
+    for v, c in zip(vals, cnt):
+        expanded.extend([v] * c)
+    return np.asarray(expanded, dtype=np.float64)
 
 
 class IsotonicCalibrator:

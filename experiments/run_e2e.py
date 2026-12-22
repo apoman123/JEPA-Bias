@@ -452,7 +452,7 @@ def main() -> int:
     seg_durations = pp.load_seg_durations(common.DATA_DIR, "test")
     for it, w in zip(pos_items, pos_waves):
         it["text_ref_full"] = pp.build_spoken_reference(
-            it, seg_durations, audio_dur=float(len(w)) / 16000.0
+            it, seg_durations, audio_dur_s=float(len(w)) / 16000.0
         )
     if args.limit_pos:
         pos_waves, pos_items = pos_waves[: args.limit_pos], pos_items[: args.limit_pos]

@@ -1104,6 +1104,24 @@ def run_e2e_config(
         "b0_no_bias", pos_refs, hyps_pos0, pos_items, bias_pos, None,
         anti_refs, hyps_anti0, anti_items, bias_anti, None,
     )
+    # protocol diagnostic: position offset between the mapped reference slot
+    # and the first-pass hypothesis slot of the hotword (uniform-speech-rate
+    # approximation noise floor for word-level B-WER; occurrence-level
+    # recall/KER are position-robust counterparts).
+    offsets = []
+    for ref, hyp, it in zip(pos_refs, hyps_pos0, pos_items):
+        w = (it.get("word") or "").lower()
+        if not w or w not in ref:
+            continue
+        ref_idx = ref.index(w)
+        hyp_idx = next((i for i, t in enumerate(hyp) if t.casefold() == w), None)
+        if hyp_idx is not None:
+            offsets.append(hyp_idx - ref_idx)
+    blocks["b0_no_bias"]["pos_offset_diag"] = {
+        "n_recalled": len(offsets),
+        "mean_abs_offset": round(float(np.mean(np.abs(offsets))), 3) if offsets else None,
+        "frac_zero_offset": round(float(np.mean(np.asarray(offsets) == 0)), 3) if offsets else None,
+    }
     # b1: always boost
     hyps_pos1 = _hyps("b1", pos_waves, bias_pos, "pos", alpha_gate)
     hyps_anti1 = _hyps("b1", anti_waves, bias_anti, "anti", alpha_gate)
@@ -1243,7 +1261,7 @@ def main() -> int:
     # ---- protocol fix: corrected references (base text + spoken hotword) ---
     seg_durations = pp.load_seg_durations(common.DATA_DIR, "test")
     pos_refs = [
-        pp.build_spoken_reference(it, seg_durations, audio_dur=float(len(w)) / 16000.0)
+        pp.build_spoken_reference(it, seg_durations, audio_dur_s=float(len(w)) / 16000.0)
         for it, w in zip(pos_items, pos_waves)
     ]
     anti_refs = [tokenize_words(it["text"]) for it in anti_items]

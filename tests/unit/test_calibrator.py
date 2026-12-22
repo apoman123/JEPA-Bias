@@ -19,6 +19,35 @@ def test_pava_monotone_and_weighted():
     assert all(out[i] <= out[i + 1] + 1e-12 for i in range(len(out) - 1))
 
 
+def test_pava_expands_blocks_to_input_length():
+    """Pooled block values expand back onto member positions (same length)."""
+    y = np.array([0.0, 1.0, 0.0, 1.0])
+    out = _pava(y, np.ones(4))
+    assert len(out) == 4
+    # PAVA pools the middle violator: [0, 0.5, 0.5, 1]
+    assert np.allclose(out, [0.0, 0.5, 0.5, 1.0])
+
+
+def test_isotonic_knots_align_with_pooled_scores():
+    """Regression: fit() must pair fitted values with the SORTED scores.
+
+    With the historical compressed-sequence bug, the pooled block values
+    were zipped against a truncated score prefix, corrupting the knots
+    (e.g. a 0.5 block mean landing on the 0.9 score knot).
+    """
+    scores = np.array([0.1, 0.4, 0.5, 0.6, 0.9] * 4)
+    labels = np.array([0, 0, 1, 0, 1] * 4).astype(np.float64)
+    cal = IsotonicCalibrator().fit(scores, labels)
+    # sorted-label sequence [0x8, 1x4, 0x4, 1x4] pools the 1-run and 0-run
+    # into a single 0.5 block covering the 0.5/0.6 score groups
+    assert cal.predict(np.array([0.35]))[0] == 0.0
+    assert abs(cal.predict(np.array([0.5]))[0] - 0.5) < 1e-9
+    assert abs(cal.predict(np.array([0.6]))[0] - 0.5) < 1e-9
+    assert cal.predict(np.array([0.9]))[0] == 1.0
+    # knots stay within the fitted score range and are non-decreasing
+    assert (np.diff(cal.knots_val_) >= -1e-12).all()
+
+
 def test_isotonic_predictions_monotone_in_score():
     rng = np.random.default_rng(0)
     scores = np.concatenate([rng.normal(-2, 1, 50), rng.normal(2, 1, 50)])
