@@ -1,12 +1,13 @@
 # PreVer-Bias 完整實驗計畫（Experiment Plan）
 
 > **Status**: 🔄 進行中（會隨执行進度更新 checkbox）
-> **Last updated**: 2026-12-22（Mode B 根因诊断 + Phase 1 改进 plan）
+> **Last updated**: 2026-12-22（pivot 定案：Mode A presence 闸 + LM/上下文消歧 + hybrid biasing；当前主線，实验 plan 见 `docs/PIVOT_EXPERIMENT_PLAN.md`）
 > **算力**: RTX PRO 6000 Blackwell Workstation Edition（97887 MiB），**只用 GPU1**（`CUDA_VISIBLE_DEVICES=1`）；GPU0 被其他程序占用，勿動
 > **工作流**: 本地 develop → `git push` → server（551a-t, apoman@192.168.39.233）`git pull` → 跑實驗
 > **資料位置**: `/data/apoman/PreVer-Bias/`（symlink 回 `~/PreVer-Bias/{data, experiments/data, models}`，代码路徑不變）
 > **圖表**: 一律用 Python matplotlib（base64 embed 進 HTML report）
 > **Mode B 改进（Phase 1, 2026-12-22）**: 根因诊断见 `docs/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md`｜详细实验协议见 `docs/PHASE1_MODEB_EXPERIMENT_PLAN.md`（4 改进：负例纳入+label-aware margin、判别式验证头、音素对齐残差、CED-to-score；验证/ablation/多seed/成功准则/决策树）
+> **Pivot 定案（2026-12-22，当前主線）**：Mode B 声学近错词判别确定走死（expB 决定性诊断：真 w′-inserted 音訊訓練下 pv-nearmiss 仅 0.525、l_disc 平台 0.56，RC1 根本限制）→ pivot 到 **Mode A presence 闸（校準、utt-gate AUC 0.9877、TPR 0.815–0.90 @ 1% FPR）+ LM/上下文消歧 + hybrid biasing**；E2E Whisper biasing vs SOTA-style baselines（同协议、修 b_tokens=0 协议 bug），results 以 tables+figures 呈现；详细实验 plan 见 `docs/PIVOT_EXPERIMENT_PLAN.md`
 
 ---
 
