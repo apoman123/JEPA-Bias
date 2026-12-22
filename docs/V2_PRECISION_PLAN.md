@@ -61,10 +61,10 @@ bias 詞表 B ──► [SOTA 骨架] CAR retrieval（候選選擇，AFG-Bias-st
 ## 3. 執行階段（全部 checkpoint 化、可中斷重啟；做完打勾）
 
 ### Phase 0 — 資產驗證（groundwork）
-- [ ] **P0.1** CAR 基線在修復後 E2E 協議上跑通（`car_baseline.py`，b_tokens>0 確認）
-- [ ] **P0.2** Mode A 闸（disc head + utt-gate）checkpoint 载入 + 打分验证
-- [ ] **P0.3** 校準基建验证（isotonic/Platt fit + target-FPR 阈值 + ECE）
-- [ ] **P0.4** E2E 協議回归（b_tokens>0、anti-context U-side  intact）
+- [x] **P0.1** CAR 基線在修復後 E2E 協議上跑通（`car_baseline.py`，b_tokens>0 確認）
+- [x] **P0.2** Mode A 闸（disc head + utt-gate）checkpoint 载入 + 打分验证
+- [x] **P0.3** 校準基建验证（isotonic/Platt fit + target-FPR 阈值 + ECE）
+- [x] **P0.4** E2E 協議回归（b_tokens>0、anti-context U-side  intact）
 
 ### Phase 1 — SOTA 骨架整合（AFG-Bias-style plug-in）
 - [ ] **P1.1** CAR retrieval（候選选择）接入 biasing pipeline（top-K 候选 + 分数）
