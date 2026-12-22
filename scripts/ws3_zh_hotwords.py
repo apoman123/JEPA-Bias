@@ -73,8 +73,8 @@ VOCAB_ZH_PATH = REPO_ROOT / "experiments" / "data" / "vocab" / "vocab_zh.json"
 # SeACo-Paraformer paper/repo figures (verified 2026-12-22 against the repo
 # files downloaded from github.com/R1ckShi/SeACo-Paraformer).
 SEACO_EXPECTED = {
-    "dev": {"uttid": 1334, "hotword": 600, "r1-hotword": 371},
-    "test": {"uttid": 808, "hotword": 400, "r1-hotword": 226},
+    "dev": {"uttid": 1334, "hotword.txt": 600, "r1-hotword.txt": 371},
+    "test": {"uttid": 808, "hotword.txt": 400, "r1-hotword.txt": 226},
 }
 
 # jieba POS tags treated as named entities (SeACo-style NE extraction).
