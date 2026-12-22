@@ -256,15 +256,17 @@ def main() -> int:
         )
     for n, table in analysis["tables"].items():
         lines += ["", f"## Headline table (N={n}, mean+-std over seeds)", ""]
-        header = "| method | " + " | ".join(m for m in METRIC_ORDER if m in next(iter(table.values()), {})) + " |"
-        lines.append(header)
-        lines.append("|" + "---|" * (header.count("|") - 1))
+        cols = [m for m in METRIC_ORDER if any(m in table[meth] for meth in table)]
+        lines.append("| method | " + " | ".join(cols) + " |")
+        lines.append("|" + "---|" * (len(cols) + 1))
         for method in table:
             row = [method]
-            for m in METRIC_ORDER:
+            for m in cols:
                 if m in table[method]:
                     v = table[method][m]
                     row.append(f"{v['mean']:.3f}±{v['std']:.3f}" if v["n_seeds"] > 1 else f"{v['mean']:.3f}")
+                else:
+                    row.append("—")
             lines.append("| " + " | ".join(row) + " |")
     if analysis["saturation"]:
         n_k, sat = next(iter(analysis["saturation"].items()))
