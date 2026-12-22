@@ -147,6 +147,50 @@ def make_gmm_posterior_fn(gmm: DiagonalGMM):
     return fn
 
 
+def make_gmm_posterior_fn_gpu(gmm: DiagonalGMM, device: str):
+    """GPU soft-posterior callable (torch matmul; avoids the CPU (N,K,D) tensor).
+
+    Mathematically identical to :meth:`DiagonalGMM.soft_posteriors` (float64),
+    but expands the Mahalanobis quad as
+    ``sum_d (x-mean)^2/var = (x^2)@inv_var.T - 2*x@(mean*inv_var).T + const``
+    so it runs as two ``(N,D) @ (D,K)`` matmuls without materialising
+    ``(N,K,D)``. The CPU numpy path is the pretrain bottleneck at scale
+    (~31M frames at 116h -> ~15 min single-core, GPU idle; ~10x that at
+    960h), so this moves the anchor-target precompute to the GPU.
+
+    Args:
+        gmm: Fitted DiagonalGMM (``means``/``vars`` (K,D), ``weights`` (K,)).
+        device: torch device string to run on (e.g. ``"cuda"``).
+
+    Returns:
+        Callable ``(B, M, T)`` CPU tensor -> ``(B, T, K)`` float32 tensor on
+        ``device``.
+    """
+    means = torch.as_tensor(gmm.means, dtype=torch.float64, device=device)
+    var = torch.as_tensor(gmm.vars, dtype=torch.float64, device=device)
+    weights = torch.as_tensor(gmm.weights, dtype=torch.float64, device=device)
+    inv_var = 1.0 / var                                  # (K, D)
+    inv_var_t = inv_var.t().contiguous()                 # (D, K)
+    mean_inv_var_t = (means * inv_var).t().contiguous()  # (D, K)
+    const_k = (means * means * inv_var).sum(dim=1)       # (K,)
+    log_det = torch.log(var).sum(dim=1)                  # (K,)
+    log_w = torch.log(weights + 1e-12)                   # (K,)
+    log_2pi = float(np.log(2.0 * np.pi))
+
+    def fn(mel: torch.Tensor) -> torch.Tensor:
+        b, m, t = mel.shape
+        x = mel.to(device=device, dtype=torch.float64).transpose(1, 2).reshape(-1, m)
+        d = x.shape[1]
+        quad = (x * x) @ inv_var_t - 2.0 * (x @ mean_inv_var_t) + const_k[None, :]
+        log_resp = -0.5 * (d * log_2pi + log_det[None, :] + quad) + log_w[None, :]
+        log_resp = log_resp - log_resp.max(dim=1, keepdim=True).values
+        resp = torch.exp(log_resp)
+        post = resp / resp.sum(dim=1, keepdim=True)
+        return post.reshape(b, t, -1).to(torch.float32)
+
+    return fn
+
+
 def anchor_utilization_entropy(anchor_logits: torch.Tensor) -> float:
     """Batch-mean anchor-head cluster entropy (collapse monitor).
 
@@ -204,8 +248,8 @@ def main() -> int:
         raise ValueError(f"win_len {args.win_len} >= T {T}")
 
     gmm = fit_gmm_mels(mels, ENC["n_clusters"], args.seed)
-    gmm_fn = make_gmm_posterior_fn(gmm)
-    log(f"gmm fitted (K={ENC['n_clusters']})")
+    gmm_fn = make_gmm_posterior_fn_gpu(gmm, device)
+    log(f"gmm fitted (K={ENC['n_clusters']}); posterior on {device}")
     # Precompute anchor targets: GMM posteriors depend only on the (fixed)
     # clean mel, so compute once for all chunks instead of per-step numpy on
     # CPU -- the per-step posterior was the bottleneck leaving the GPU idle.
