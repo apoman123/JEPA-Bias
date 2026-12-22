@@ -45,7 +45,13 @@ BASELINE_METHODS = (
 )
 CTX_METHODS = (
     "b6_ctx_topk", "b7_ctx_thresh", "b8_pstopk", "b9_lmtopk", "b10_randtopk",
+    "b11_ctx_compare", "b12_ctx_cmpnm", "b13_ctx_both",
 )
+COMPARISON_ABLATION_FAMILIES = {
+    "(a) independent scoring only": ["b7_ctx_thresh"],
+    "(b) comparison / counterfactual": ["b11_ctx_compare", "b12_ctx_cmpnm"],
+    "(c) both (independent + counterfactual)": ["b13_ctx_both"],
+}
 VARIANT_METHODS = (
     "b6_ctx_topk5", "b6_ctx_topk20", "b6_ctx_w_psim70", "b6_ctx_w_lm70",
     "b9_lmtopk_w2", "b9_lmtopk_w5",
@@ -228,6 +234,29 @@ def check_criteria(analysis: dict) -> dict:
         "detail": f"b9_lmtopk recall={b9} vs random control b10={b10} (pilot AUC cloze="
                   f"{analysis.get('calibration', {}).get('auc', {}).get('cloze')})",
     }
+    # S5: comparison-based (Mode B structure in the linguistic domain) vs
+    # independent scoring -- user directive 2026-12-22
+    a2 = analysis.get("nm_tables", {}).get("A2", {})
+
+    def _disamb(method: str) -> float | None:
+        d = a2.get(method, {}).get("inject_disambig_accuracy", {})
+        return d.get("mean")
+
+    indep = _disamb("nm_fused_thresh") or _disamb("b7_ctx_thresh")
+    cmp_best = max(
+        (_disamb(m) for m in ("nm_b11_compare", "nm_b12_cmpnm", "nm_b13_both")
+         if _disamb(m) is not None),
+        default=None,
+    )
+    pw = analysis.get("nm_pairwise", {})
+    checks["S5_comparison_vs_independent"] = {
+        "status": ("PASS" if (cmp_best is not None and indep is not None
+                              and cmp_best > indep) else
+                   ("INFO" if cmp_best is None or indep is None else "FAIL")),
+        "detail": (f"NM-A2 injection disambiguation: independent={indep} "
+                   f"comparison-best={cmp_best}; pairwise spoken-winner "
+                   f"(cloze/psim/fused)={pw.get('A2', {})}"),
+    }
     return checks
 
 
@@ -300,6 +329,19 @@ def render_md(analysis: dict) -> str:
             lines.append(f"| {m} | {g('spoken_recall')} | {g('leak_query')} | {g('b_wer')} | "
                          f"{g('u_wer')} | {g('inject_disambig_accuracy')} | {g('inject_no_leak')} | {g('utt_detect_rate')} |")
         lines.append("")
+        pw = analysis.get("nm_pairwise", {}).get(cond, {})
+        if pw:
+            lines.append(f"### NM-{cond} pairwise counterfactual comparison (spoken w′ vs query w)")
+            lines.append("")
+            lines.append("Accuracy of the linguistic comparison picking the SPOKEN member "
+                         "(chance = 0.5; Mode B's structure in the linguistic domain):")
+            lines.append("")
+            lines.append("| seed | cloze | psim | fused |")
+            lines.append("|---|---|---|---|")
+            for seed_s in sorted(pw):
+                d = pw[seed_s]
+                lines.append(f"| {seed_s} | {d.get('cloze', 0):.3f} | {d.get('psim', 0):.3f} | {d.get('fused', 0):.3f} |")
+            lines.append("")
     nb = analysis.get("nm_b", {})
     if nb:
         lines.append("## NM-B (semantically-informative controlled probe)")
@@ -334,6 +376,16 @@ def render_md(analysis: dict) -> str:
                 v = d.get(met)
                 cells.append(f"{v:.3f}" if isinstance(v, (int, float)) else "--")
             lines.append(f"| {m} | " + " | ".join(cells) + " |")
+        lines.append("")
+        lines.append("### Comparison-based disambiguation families (user directive 2026-12-22)")
+        lines.append("")
+        lines.append("Mode B's counterfactual STRUCTURE (relative comparison, not absolute "
+                     "scores) moved from the acoustic domain (RC1-dead) to the linguistic "
+                     "domain. Family mapping: (a) independent = b7_ctx_thresh; "
+                     "(b) comparison/counterfactual = b11_ctx_compare (band winner-take-all "
+                     "by linguistic fit) + b12_ctx_cmpnm (ctx(w) vs ctx(twin(w))); "
+                     "(c) both = b13_ctx_both. NM analogues: nm_b11_compare / nm_b12_cmpnm / "
+                     "nm_b13_both (NM tables above).")
         lines.append("")
     checks = analysis.get("criteria_checks", {})
     if checks:
@@ -393,6 +445,7 @@ def main() -> int:
         "main_tables": {},
         "contrasts": {},
         "nm_tables": {},
+        "nm_pairwise": nm.get("pairwise", {}),
         "nm_b": nm.get("B", {}),
         "ablations": {},
         "literature_table": LITERATURE_TABLE,

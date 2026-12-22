@@ -82,7 +82,15 @@ BASELINE_METHODS = (
     "b0_no_bias", "b1_always_boost", "b2_car_gate", "b3_modea_gate",
     "b3u_modea_utt", "b4_gate_lm", "b5_utt_lm",
 )
-CTX_METHODS = ("b6_ctx_topk", "b7_ctx_thresh", "b8_pstopk", "b9_lmtopk", "b10_randtopk")
+CTX_METHODS = (
+    "b6_ctx_topk", "b7_ctx_thresh", "b8_pstopk", "b9_lmtopk", "b10_randtopk",
+    "b11_ctx_compare", "b12_ctx_cmpnm", "b13_ctx_both",
+)
+# ablation families (user directive 2026-12-22: Mode B's counterfactual
+# insight moved from the acoustic domain (RC1-dead) to the linguistic one):
+#   (a) independent scoring only      -> b7_ctx_thresh
+#   (b) comparison / counterfactual   -> b11_ctx_compare, b12_ctx_cmpnm
+#   (c) both                          -> b13_ctx_both
 FUSION_WEIGHTS = {"cloze": 0.5, "psim": 0.5}
 TIDY_SKIP = {"method", "per_item", "band_stats", "utt_detect", "pos_offset_diag",
              "n_pos", "n_anti", "source", "rule", "condition", "n_items",
@@ -396,6 +404,127 @@ def select_inject(
     return [w for w, m in zip(words, mask) if m]
 
 
+def compute_twin_scores(
+    ctx: dict,
+    hyps: list[list[str]],
+    bias_lists: list[list[str]],
+    nm_map: dict[str, str],
+    g2p_fn,
+    cache_name: str,
+    no_cache: bool = False,
+) -> list[dict]:
+    """Context scores for each candidate's phonological near-miss twin.
+
+    The counterfactual comparison rules (b12/b13) need ctx(twin(w)) for
+    every candidate w; twins are (by the fix_nm_map convention) NOT in the
+    bias lists, so they are missing from the union score caches and scored
+    here on the fly (cached per set/seed/N).
+
+    Args:
+        ctx: Shared context (``cloze`` scorer).
+        hyps: First-pass hypotheses per item.
+        bias_lists: Per-item candidate word lists.
+        nm_map: Word -> near-miss twin (fix_nm_map convention).
+        g2p_fn: Grapheme-to-phoneme function (phonesim for twins).
+        cache_name: Cache file name under CTX_CACHE.
+        no_cache: Force recomputation.
+
+    Returns:
+        Per-item dicts: ``twins`` (word list), ``cloze`` (max-aggregated),
+        ``psim`` arrays aligned with the bias lists.
+    """
+    path = _ctx_cache_path(cache_name)
+    if path.exists() and not no_cache:
+        return _load_json(path)
+    psim_cache: dict = {}
+    out: list[dict] = []
+    for i, (hyp, bl) in enumerate(zip(hyps, bias_lists)):
+        ht = [str(t).lower() for t in hyp]
+        twins = [nm_map.get(w, w) for w in bl]
+        per = ctx["cloze"].per_position_scores(ht, twins)
+        cloze = (per.max(axis=1) if per.shape[1] else np.zeros(len(twins))).tolist()
+        psim = [float(pp.first_pass_confirmation(ht, t, g2p_fn, psim_cache)) for t in twins]
+        out.append({"twins": twins, "cloze": cloze, "psim": psim})
+        if (i + 1) % 100 == 0:
+            log(f"twin scores {cache_name}: {i + 1}/{len(hyps)}")
+    _save_json(path, out)
+    log(f"twin scores: cached -> {cache_name}")
+    return out
+
+
+def compare_inject(
+    detected: bool,
+    bl: list[str],
+    disc: np.ndarray,
+    fused: np.ndarray,
+    twin_fused: np.ndarray,
+    rule: str,
+    base_seed: int,
+    item_idx: int,
+    tau_lo: float,
+    tau_hi: float,
+    theta: float | None = None,
+) -> list[str]:
+    """Comparison-based (counterfactual-linguistic) injection rule.
+
+    Mode B's counterfactual STRUCTURE (relative comparison, not absolute
+    scores) moved from the acoustic domain (RC1-dead: w/w' are acoustically
+    equivalent) to the linguistic domain:
+
+    - ``compare`` (b11): gate fired -> inject clear acoustic accepts
+      (word disc >= tau_hi) PLUS the winner of a relative linguistic-fit
+      comparison among the borderline band candidates (tau_lo <= disc <
+      tau_hi): winner-take-all argmax of the fused context score, seeded
+      tie-breaking, no absolute threshold.
+    - ``cmpnm`` (b12): gate fired -> inject w iff the context prefers w
+      over its phonological twin: ctx(w) >= ctx(twin(w)) (seeded coin on
+      ties) -- the linguistic-domain counterfactual s = ctx(w') - ctx(w).
+    - ``both`` (b13): gate fired -> inject w iff the independent threshold
+      passes (ctx(w) >= theta) AND the twin counterfactual passes.
+
+    Args:
+        detected: Whether the acoustic utt-gate fired.
+        bl: Candidate word list.
+        disc: Word-level disc scores aligned with ``bl``.
+        fused: Fused context scores aligned with ``bl``.
+        twin_fused: Fused context scores of the twins, aligned with ``bl``.
+        rule: ``compare`` / ``cmpnm`` / ``both``.
+        base_seed: Run seed (tie-breaking).
+        item_idx: Item index.
+        tau_lo: Band-entry raw disc threshold.
+        tau_hi: Clear-accept raw disc threshold.
+        theta: Fused-score threshold (``both`` rule).
+
+    Returns:
+        Injected word list (empty when the gate did not fire).
+    """
+    if not detected or not bl:
+        return []
+    rng = np.random.default_rng(seeded_item_seed(base_seed, item_idx))
+    s = np.asarray(disc, dtype=np.float64)
+    if rule == "compare":
+        clear = s >= tau_hi
+        band = (s >= tau_lo) & (~clear)
+        keep = clear.copy()
+        if band.any():
+            idx_band = np.where(band)[0]
+            keys = fused[idx_band] + rng.uniform(0.0, 1e-9, size=len(idx_band))
+            keep[idx_band[int(np.argmax(keys))]] = True
+        return [w for w, k in zip(bl, keep) if k]
+    if rule in ("cmpnm", "both"):
+        keep = []
+        f = np.asarray(fused, dtype=np.float64)
+        t = np.asarray(twin_fused, dtype=np.float64)
+        for j, w in enumerate(bl):
+            if rule == "both" and theta is not None and f[j] < float(theta):
+                continue
+            win = f[j] > t[j] or (f[j] == t[j] and rng.uniform() < 0.5)
+            if win:
+                keep.append(w)
+        return keep
+    raise ValueError(f"unknown comparison rule {rule!r}")
+
+
 # ---------------------------------------------------------------------------
 # gate scores (pivot cache reuse, read-only) + fallback computation
 # ---------------------------------------------------------------------------
@@ -483,15 +612,19 @@ def load_baseline(tag: str = "s3") -> dict:
 
     Returns:
         Dict with ``blocks`` (seed -> n -> method -> metrics), ``tau_utt``,
-        ``theta5``, ``alpha_gate``.
+        ``theta5``, ``tau_hi_raw``/``tau_lo_raw`` (word-level band edges at
+        the target FPR), ``alpha_gate``.
     """
     suffix = f"__{tag}" if tag else ""
     res = _load_json(OUT_DIR / "pivot_e2e" / f"pivot_results{suffix}.json")
     hyb = _load_json(OUT_DIR / "pivot_e2e" / f"hybrid_summary{suffix}.json")
+    pa = hyb["per_alpha"][str(GATE_FPR)]
     return {
         "blocks": res["seeds"],
         "tau_utt": hyb["utt_gate"]["operating_points"][str(GATE_FPR)]["tau_utt_raw"],
         "theta5": hyb["utt_lm_select"]["theta_best"],
+        "tau_hi_raw": pa["tau_hi_raw"],
+        "tau_lo_raw": pa["tau_lo_raw"],
         "alpha_gate": res.get("alpha_gate") or ALPHA_GATE,
     }
 
@@ -717,6 +850,59 @@ def run_e2e_block(
             return p
         return fused_from_item(c, p, stats, weights or FUSION_WEIGHTS)
 
+    # ---- comparison-based (counterfactual-linguistic) injection (b11/b12/b13)
+    # Mode B's counterfactual STRUCTURE moved to the linguistic domain
+    # (user directive 2026-12-22): relative comparison instead of absolute
+    # scores. Families: (a) independent = b7, (b) comparison = b11/b12,
+    # (c) both = b13.
+    tau_lo, tau_hi = baseline["tau_lo_raw"], baseline["tau_hi_raw"]
+    # twin map WITHOUT the in-list fix-up: the counterfactual comparison must
+    # use the phonological near-miss of w even when that twin is itself a
+    # list member (the A2 w-vs-w' case is exactly what we compare).
+    nm_map_t = make_nm_map(vocab, bias_pos + bias_anti)
+    twin_pos = compute_twin_scores(
+        ctx, hyps_pos, bias_pos, nm_map_t, ctx["g2p"],
+        f"ctx_twin_pos_s{seed}_n{n_bias}{tag}.json", no_cache)
+    twin_anti = compute_twin_scores(
+        ctx, hyps_anti, bias_anti, nm_map_t, ctx["g2p"],
+        f"ctx_twin_anti_s{seed}_n{n_bias}{tag}.json", no_cache)
+
+    def _cmp_injections(rule: str):
+        """Per-set injection lists for one comparison rule."""
+        inj_pos, inj_anti = [], []
+        for i in range(len(pos_items)):
+            bl = bias_pos[i]
+            c, p = _item_scores(i, full_pos, idx_pos, bl)
+            f = fused_from_item(c, p, stats, FUSION_WEIGHTS)
+            tf = fused_from_item(np.asarray(twin_pos[i]["cloze"]),
+                                 np.asarray(twin_pos[i]["psim"]),
+                                 stats, FUSION_WEIGHTS)
+            inj_pos.append(compare_inject(det_pos[i], bl, disc_pos[i], f, tf,
+                                          rule, seed, i, tau_lo, tau_hi, theta))
+        for i in range(len(anti_items)):
+            bl = bias_anti[i]
+            c, p = _item_scores(i, full_anti, idx_anti, bl)
+            f = fused_from_item(c, p, stats, FUSION_WEIGHTS)
+            tf = fused_from_item(np.asarray(twin_anti[i]["cloze"]),
+                                 np.asarray(twin_anti[i]["psim"]),
+                                 stats, FUSION_WEIGHTS)
+            inj_anti.append(compare_inject(det_anti[i], bl, disc_anti[i], f, tf,
+                                           rule, seed, i, tau_lo, tau_hi, theta))
+        return inj_pos, inj_anti
+
+    COMPARISON_FAMILIES = {
+        "b11_ctx_compare": ("compare", "(b) comparison: band winner-take-all by linguistic fit"),
+        "b12_ctx_cmpnm": ("cmpnm", "(b) counterfactual: ctx(w) vs ctx(twin(w))"),
+        "b13_ctx_both": ("both", "(c) both: independent threshold AND twin counterfactual"),
+    }
+
+    def _emit_comparisons():
+        for name, (rule, fam) in COMPARISON_FAMILIES.items():
+            inj_pos, inj_anti = _cmp_injections(rule)
+            _emit(name, inj_pos, inj_anti,
+                  {"rule": f"comparison:{rule}", "family": fam,
+                   "tau_lo_raw": tau_lo, "tau_hi_raw": tau_hi, "theta": theta})
+
     # N=0 shortcut: every top-k rule == inject-on-detect (single candidate),
     # which is EXACTLY the baseline b3u injection -> alias its block (no
     # redundant decodes); only the threshold rule differs and is decoded.
@@ -744,6 +930,7 @@ def run_e2e_block(
             for i in range(len(anti_items))
         ]
         _emit("b7_ctx_thresh", inj_pos7, inj_anti7, {"rule": f"thresh theta={theta}"})
+        _emit_comparisons()
         log(f"N={n_bias} seed={seed}: recall " + " ".join(f"{m}={blocks[m]['hotword_recall']}" for m in blocks))
         return blocks
 
@@ -779,6 +966,9 @@ def run_e2e_block(
         if weights:
             extra["rule"] += f" weights={weights}"
         _emit(name, inj_pos, inj_anti, extra)
+
+    # ---- comparison-based families (b) compare / (b) counterfactual / (c) both
+    _emit_comparisons()
 
     # ---- ablation variants ---------------------------------------------------
     for v in (variants or []):
@@ -1104,6 +1294,10 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
         no_cache=no_cache,
     )
     nm_map = fix_nm_map(vocab, union)
+    # twin map for the counterfactual comparison: raw near-miss (no in-list
+    # fix-up -- twin(w) must stay the phonological near-miss even when it is
+    # itself a list member, i.e. the A2 w-vs-w' case).
+    nm_map_twin = make_nm_map(vocab, union)
     disc_path = _ctx_cache_path("nm_a_disc_union.json")
     if disc_path.exists() and not no_cache:
         disc_all = [np.asarray(x) for x in _load_json(disc_path)]
@@ -1114,6 +1308,41 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
             ctx["phoneme_vocab"], ctx["char_vocab"], ctx["g2p"], seed_base=9100,
         )
         _save_json(disc_path, [x.tolist() for x in disc_all])
+    tau_lo, tau_hi = baseline["tau_lo_raw"], baseline["tau_hi_raw"]
+    results.setdefault("pairwise", {})
+
+    def _pairwise_nm(i: int, jmap: dict, spoken: str, query: str) -> dict:
+        """Spoken-vs-query linguistic comparison outcome (w' vs w).
+
+        Args:
+            i: Item index.
+            jmap: Union word -> index map.
+            spoken: Spoken near-miss word (w').
+            query: Unspoken query hotword (w).
+
+        Returns:
+            Dict scorer -> winner accuracy contribution (1.0 = comparison
+            picks the spoken word; seeded coin on ties).
+        """
+        row = nm_scores[i]
+        j_sp, j_q = jmap.get(spoken.lower()), jmap.get(query.lower())
+        out = {}
+        if j_sp is None or j_q is None:
+            return {"cloze": 0.0, "psim": 0.0, "fused": 0.0}
+        c_sp, c_q = row["cloze"][j_sp], row["cloze"][j_q]
+        p_sp, p_q = row["psim"][j_sp], row["psim"][j_q]
+        f_sp = float(fused_from_item(np.asarray([c_sp]), np.asarray([p_sp]), stats, FUSION_WEIGHTS)[0])
+        f_q = float(fused_from_item(np.asarray([c_q]), np.asarray([p_q]), stats, FUSION_WEIGHTS)[0])
+        coin = np.random.default_rng(seeded_item_seed(i, 7)).uniform()
+        for comp, (a, b) in (("cloze", (c_sp, c_q)), ("psim", (p_sp, p_q)),
+                             ("fused", (f_sp, f_q))):
+            if a > b:
+                out[comp] = 1.0
+            elif b > a:
+                out[comp] = 0.0
+            else:
+                out[comp] = 1.0 if coin < 0.5 else 0.0
+        return out
 
     for cond in ("A1", "A2"):
         results[cond] = {}
@@ -1154,6 +1383,48 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
                         p if comp == "psim" else fused_from_item(c, p, stats, FUSION_WEIGHTS))
                     inj.append(select_inject(d, sc, x, rule, seed, i,
                                              k=K_TOPK, theta=theta))
+                hyps_c = get_hyps(asr, nm_waves, None,
+                                  f"hyps_nm_{name}_{cond}_s{seed}_a{ALPHA_GATE}",
+                                  bias_lists=inj, alpha=ALPHA_GATE, no_cache=no_cache)
+                blk = evaluate_nm_block(name, nm_items, nm_refs, hyps_c, bl, inj, cond)
+                blk["utt_detect_rate"] = _mean([1.0 if d else 0.0 for d in det])
+                results[cond][str(seed)][name] = blk
+
+            # ---- pairwise counterfactual comparison metric (w' vs w) --------
+            # Direct test of Mode B's structure in the linguistic domain:
+            # does the context comparison pick the SPOKEN near-miss over the
+            # unspoken query? (score-only; no decoding)
+            pw: dict[str, list[float]] = {"cloze": [], "psim": [], "fused": []}
+            for i, it in enumerate(nm_items):
+                out = _pairwise_nm(i, idx_map[i],
+                                   it.get("spoken_word") or "", it["word"])
+                for k2, v in out.items():
+                    pw[k2].append(v)
+            results.setdefault("pairwise", {}).setdefault(cond, {})[str(seed)] = {
+                k2: _mean(v) for k2, v in pw.items()}
+
+            # ---- comparison-based injection methods (b11/b12/b13 analogues) --
+            twin_rows = compute_twin_scores(
+                ctx, nm_hyps, bl, nm_map_twin, ctx["g2p"],
+                f"ctx_twin_nm_{cond}_s{seed}.json", no_cache)
+            for name, crule in (
+                ("nm_b11_compare", "compare"),
+                ("nm_b12_cmpnm", "cmpnm"),
+                ("nm_b13_both", "both"),
+            ):
+                inj = []
+                for i, (x, d) in enumerate(zip(bl, det)):
+                    row = nm_scores[i]
+                    jmap = idx_map[i]
+                    c = np.asarray([row["cloze"][jmap[w]] for w in x])
+                    p = np.asarray([row["psim"][jmap[w]] for w in x])
+                    f = fused_from_item(c, p, stats, FUSION_WEIGHTS)
+                    tf = fused_from_item(np.asarray(twin_rows[i]["cloze"]),
+                                         np.asarray(twin_rows[i]["psim"]),
+                                         stats, FUSION_WEIGHTS)
+                    disc_i = np.asarray([disc_all[i][jmap[w]] for w in x])
+                    inj.append(compare_inject(d, x, disc_i, f, tf, crule, seed, i,
+                                              tau_lo, tau_hi, theta))
                 hyps_c = get_hyps(asr, nm_waves, None,
                                   f"hyps_nm_{name}_{cond}_s{seed}_a{ALPHA_GATE}",
                                   bias_lists=inj, alpha=ALPHA_GATE, no_cache=no_cache)

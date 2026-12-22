@@ -111,9 +111,37 @@ same bias-list builder, same alpha_gate=4.0, same tau_utt @ 1% FPR, same seeds)
 |---|---|---|---|
 | b0_no_bias … b5_utt_lm | — | — | REUSED from `pivot_results__s3.json` (identical protocol; not re-run) |
 | **b6_ctx_topk** | utt | top-10 fused (LM+phonesim) | context-enhanced headline |
-| **b7_ctx_thresh** | utt | score ≥ θ_ctx (calibrated) | context-enhanced, precision-controlled |
+| **b7_ctx_thresh** | utt | score ≥ θ_ctx (calibrated) | context-enhanced, precision-controlled — **(a) independent scoring** |
 | **b8_pstopk** | utt | top-10 phonesim only | ablation: LM off (trace-only) |
 | **b9_lmtopk** | utt | top-10 LM cloze only | ablation: LM-only (expected ≈ chance per pilot) |
+| **b10_randtopk** | utt | top-10 seeded random | negative control |
+| **b11_ctx_compare** | utt | clear accepts (disc ≥ τ_hi) + **band winner-take-all by linguistic fit** (τ_lo ≤ disc < τ_hi; argmax fused ctx score) | **(b) comparison-based disambiguation** |
+| **b12_ctx_cmpnm** | utt | inject w iff ctx(w) ≥ ctx(twin(w)) (phonological near-miss twin; seeded coin on ties) | **(b) counterfactual comparison** — Mode B's structure in the linguistic domain |
+| **b13_ctx_both** | utt | inject w iff ctx(w) ≥ θ AND ctx(w) ≥ ctx(twin(w)) | **(c) both** (independent + counterfactual) |
+
+### 1.5 Comparison-based disambiguation (user directive 2026-12-22)
+
+Mode B's (failed) core idea was the **counterfactual comparison**: compare
+hypotheses w vs w′ rather than absolute scores. That idea is sound — it was
+applied in the WRONG domain (acoustic residuals, where RC1 kills it because
+w/w′ are acoustically equivalent). It is re-applied here in the **LINGUISTIC
+domain**: when the acoustic gate is uncertain (borderline band / per-candidate
+counterfactual), candidates are compared by their linguistic fit in context
+(relative: which candidate yields higher P(candidate|context)) and the winner
+is picked. Ablation families (reported explicitly in the results tables):
+
+- **(a) independent scoring only** — b7_ctx_thresh (absolute θ on fused ctx).
+- **(b) comparison / counterfactual** — b11_ctx_compare (band winner-take-all)
+  and b12_ctx_cmpnm (ctx(w) vs ctx(twin(w)); the direct w-vs-w′ linguistic
+  counterfactual, s = ctx(w′) − ctx(w) in Mode B's form).
+- **(c) both** — b13_ctx_both (independent threshold ∧ twin counterfactual).
+
+NM analogues (nm_b11_compare / nm_b12_cmpnm / nm_b13_both) run on NM-A1/A2,
+plus a score-only **pairwise counterfactual metric**: accuracy of the
+linguistic comparison picking the SPOKEN w′ over the unspoken query w
+(chance = 0.5). Twin maps use the RAW near-miss (no in-list fix-up) so
+twin(w) stays the phonological near-miss even when it is itself a list member
+(the A2 w-vs-w′ case).
 
 ## 2. Experiments
 
@@ -167,6 +195,7 @@ Measures:
 | k (selection size) | 5 / 10 / 20 |
 | context window K | all positions / ±2 / ±5 around insertion |
 | λ fusion weight | LM-only / 0.5-0.5 / trace-only |
+| **decision structure** | **(a) independent (b7) / (b) comparison (b11, b12) / (c) both (b13)** — §1.5 |
 
 ### 2.4 SOTA comparison (two layers, strictly separated)
 
@@ -193,6 +222,12 @@ Measures:
 - **S4 (honest boundary)**: LM-only selection (b9) ≈ chance in random-background
   protocol (pilot AUC 0.53) — reported as the protocol's structural boundary,
   with the NM-B contrast as evidence that the LM mechanism itself works.
+- **S5 (comparison vs independent; user directive 2026-12-22)**: the
+  comparison-based family (b) beats independent scoring (a) on near-miss
+  disambiguation (NM-A2 injection accuracy and/or the pairwise spoken-winner
+  metric > 0.5); if neither exceeds chance, report plainly that in-protocol
+  w-vs-w′ linguistic comparison is at chance (random background carries no
+  disambiguating information) while NM-B shows where it does work.
 
 **Pre-registered predictions** (anti post-hoc): P1 b9/b6 ≈ dominated by trace
 component; P2 b8 keeps recall ~0.20–0.28 at u_wer ≪ 0.73; P3 NM-B LM ≫ phonesim;
