@@ -1120,6 +1120,7 @@ def stage_verify(args: argparse.Namespace) -> int:
     report: dict = {"meta": {"gpu": ctx["gpu_name"], "checkpoint": ctx["ckpt_dir"]},
                     "checks": {}}
     checks = report["checks"]
+    log("verify: protocol regression (b_tokens>0, anti U-side)")
 
     # P0.4 / P0.1: fixed protocol regression (b_tokens > 0) + anti U-side intact
     proto: dict = {"fixed_protocol": {}, "anti_side": {}}
@@ -1140,6 +1141,7 @@ def stage_verify(args: argparse.Namespace) -> int:
         ),
     }
     checks["p0_protocol_regression"] = proto
+    log("verify: CAR baseline AUCs + smoke scoring")
 
     # P0.1: CAR baseline -- AUCs on the cached pivot_cal split + smoke scoring
     cal_blob = load_json(PIVOT_CACHE / "cal_scores_v1_n800.json")
@@ -1153,12 +1155,14 @@ def stage_verify(args: argparse.Namespace) -> int:
         "disc_auc_pivot_cal_word": disc_auc,
         "reproduces_s3": {"disc": disc_auc == 0.9761, "car": car_auc == 0.5973},
     }
+    log(f"verify: CAR AUCs disc={disc_auc} car={car_auc} -> smoke scoring")
     smoke_lists = build_bias_lists(ctx["pos_items"][:5], ctx["vocab"], 20,
                                    seed=SEEDS_DEFAULT[0])
     smoke_car = rpe.car_scores_sliding(
         ctx["pos_waves"][:5], smoke_lists, ctx["templates"], ctx["frontend"], ctx["g2p"])
     checks["p0_car_baseline"]["car_smoke_scores_ok"] = bool(
         len(smoke_car) == 5 and all(len(r) == len(bl) for r, bl in zip(smoke_car, smoke_lists)))
+    log("verify: Mode A checkpoint smoke scoring vs s3 cache")
 
     # P0.2: Mode A checkpoint load + deterministic scoring vs the s3 cache
     # (identical nm_map construction as s3: bias lists of the full seed run)
