@@ -172,6 +172,63 @@ def ws4_table_html(csv_path: Path) -> str:
     return f"<div class='tblwrap'><table><tr>{head}</tr>{body}</table></div>"
 
 
+def load_ws4(art: Path) -> dict:
+    """Load the WS4 scaling summary CSV keyed by scale.
+
+    Args:
+        art: Artifact directory containing ``ws4_gate_scaling_summary.csv``.
+
+    Returns:
+        Dict mapping scale name (e.g. ``9h``) to its row dict.
+    """
+    with open(art / "ws4_gate_scaling_summary.csv", newline="") as fh:
+        return {r["scale"]: r for r in csv.DictReader(fh)}
+
+
+def ws4_interp_html(art: Path) -> str:
+    """Build the WS4 interpretation paragraph from real summary-CSV numbers.
+
+    Args:
+        art: Artifact directory containing ``ws4_gate_scaling_summary.csv``.
+
+    Returns:
+        HTML paragraph; every metric value is parsed from the CSV (no hand
+        transcription). Random-init reference values (0.9914 / 0.744) are
+        documented constants from the ``verifier_p1_improved`` reference run
+        (see V2_FULL_EXPERIMENT_PROGRAM.md WS4 note), not CSV columns.
+    """
+    ws4 = load_ws4(art)
+    g = lambda sc, k: float(ws4[sc][k])  # noqa: E731
+    pva = [g(s, "auc_disc_pva_mean") for s in ("9h", "116h", "960h")]
+    pvr = [g(s, "auc_disc_pvr_mean") for s in ("9h", "116h", "960h")]
+    pvn = [g(s, "auc_disc_pvn_mean") for s in ("9h", "116h", "960h")]
+    ece = [g(s, "ece_isotonic_pva_mean") for s in ("9h", "116h", "960h")]
+    tpr = [g(s, "gate_iso_pva_a01_tpr_mean") for s in ("9h", "116h", "960h")]
+    tpr_sd = [g(s, "gate_iso_pva_a01_tpr_std") for s in ("9h", "116h", "960h")]
+    s_pvr = [g(s, "auc_s_pvr_mean") for s in ("9h", "116h", "960h")]
+    return (
+        "<p><b>解读（诚实，三点齐全）</b>：① presence-vs-absent 判别在 9.75h 已在 ceiling"
+        f"（{pva[0]:.4f} ≈ random-init 参考 0.9914），116h +{pva[1]-pva[0]:.4f}、"
+        f"960h flat（{pva[2]:.4f} ≈ 116h {pva[1]:.4f}，Δ{pva[2]-pva[1]:+.4f} 在 seed 噪声内）"
+        "——ceiling 由第三点确认。② <b>RC1 边界 scale-invariant（最终最大规模点确认）</b>："
+        f"near-miss p-v-nearmiss AUC {pvn[0]:.4f}→{pvn[1]:.4f}→{pvn[2]:.4f} ≈ chance——"
+        "97× 数据（9.75→949.7h）救不了声学近错词消歧（与 Mode B 证据一致；Mode-B s AUC(p-v-r) "
+        f"{s_pvr[0]:.3f}→{s_pvr[1]:.3f}→{s_pvr[2]:.3f}，不升反微降）。③ 校准三点皆保持校准"
+        f"（ECE(iso) {ece[0]:.4f}/{ece[1]:.4f}/{ece[2]:.4f}，皆 &lt;0.05），但<b>无单调趋势</b>"
+        "（「随规模改善」在第三点不成立——照实报）。④ scaling 的可见信号在 <b>gate 操作点</b>："
+        f"TPR@1%FPR {tpr[0]:.4f}→{tpr[1]:.4f}→{tpr[2]:.4f}——9.75h→116h 的 mild gain"
+        f"（+{tpr[1]-tpr[0]:.3f}）在 960h 保持（vs 9h +{tpr[2]-tpr[0]:.3f}），116h≈960h"
+        f"（plateau；Δ{tpr[2]-tpr[1]:+.4f} 在 116h seed 变异 ±{tpr_sd[1]:.3f} 内）；"
+        f"另 960h seed 变异显著更紧（±{tpr_sd[2]:.3f} vs ±{tpr_sd[0]:.3f}/±{tpr_sd[1]:.3f}）"
+        "——更大规模预训练让闸操作点更稳定。⑤ present-vs-rest "
+        f"{pvr[0]:.4f}→{pvr[1]:.4f}→{pvr[2]:.4f}（mild drift，≈ random-init 参考 0.744，"
+        "被 near-miss floor 主导）。Honest scaling result =「flat-at-ceiling + mild "
+        "operating-point gain（其后 plateau）+ 操作点稳定性随规模提升 + RC1 scale-invariant」，"
+        "非「scale rescues」非「scale hurts」。此前问题「960h 延续还是 plateau」的答案：<b>plateau</b>"
+        "（116h≈960h），对小规模点的 mild gain 保持。</p>"
+    )
+
+
 def build_html(art: Path, generated: str) -> str:
     """Assemble the full interim HTML report from the artifact directory.
 
@@ -217,9 +274,9 @@ def build_html(art: Path, generated: str) -> str:
         "plug-in 注入凍結 Whisper）— precision/false-accept。"
         f"生成時間：{generated}（overnight backstop tick）。</p>",
         "<div class='banner'><b>⚠️ INTERIM 狀態（照實）</b>：本報告只含<b>實際跑完</b>的結果——"
-        "WS1 wave-1（N∈{0,100}×3 seeds）+ WS4 scaling（9.75h/116h 兩點，3 seeds）。"
-        "<b>PENDING</b>：wave-2（N=500/1000，ETA ~04:30-12:00 CST）、960h scaling 點"
-        "（ETA ~03:00-03:30 CST，chain 自動接續）、WS2 多 SOTA、WS5 完整 suite。"
+        "WS1 wave-1（N∈{0,100}×3 seeds）+ WS4 scaling（9.75h/116h/960h 三點，各 3 seeds；"
+        "960h 於 18:52 UTC 落地）。"
+        "<b>PENDING</b>：wave-2（N=500/1000，ETA ~12:00-14:00 CST）、WS2 多 SOTA、WS5 完整 suite。"
         "所有數字直接解析自 server 實際產物（<code>v2_summary__v2.md</code> / "
         "<code>gate_metrics__v2.csv</code> / <code>ws4_gate_scaling_summary.csv</code>）——"
         "無手工轉錄、無造假。</div>",
@@ -264,35 +321,33 @@ def build_html(art: Path, generated: str) -> str:
         "差異表現在 gate-level + candidate-level（candidate 級 anti-fire：car_word 0.260±0.009 "
         "vs jepa_utt 0.019±0.006 ≈ target）。</li>"
         "<li><b>CAR 骨架檢索瓶頸</b>：N=100 top-K R@5=0.0775 —— recall 上限由檢索決定。</li>"
-        "<li><b>RC1 邊界</b>：near-miss 聲學消歧不可行（p-v-nearmiss AUC 0.496→0.493 ≈ chance，"
-        "scale-invariant）——rigorous 負面/邊界結果。</li>"
+        f"<li><b>RC1 邊界</b>：near-miss 聲學消歧不可行（p-v-nearmiss AUC "
+        f"{float(load_ws4(art)['9h']['auc_disc_pvn_mean']):.3f}→"
+        f"{float(load_ws4(art)['116h']['auc_disc_pvn_mean']):.3f}→"
+        f"{float(load_ws4(art)['960h']['auc_disc_pvn_mean']):.3f} ≈ chance，三點 scale-invariant）"
+        "——rigorous 負面/邊界結果。</li>"
         "</ul>",
-        "<h2>3. WS4 Scaling laws（9.75h → 116h → 960h；两点完成，960h PENDING）</h2>",
+        "<h2>3. WS4 Scaling laws（9.75h → 116h → 960h；三點完成）</h2>",
         ws4_table_html(art / "ws4_gate_scaling_summary.csv"),
         "<figure><img src='"
         + img_data_uri(art / "scaling_curves.png")
         + "'><figcaption>Fig 4 — WS4 scaling curves（4-panel：AUC p-v-a/p-v-r、near-miss RC1、"
-        "ECE、target-FPR gate；random-init+CAR+Mode-B 參考線）。目前 2/3 點；960h 點由 server "
-        "chain 自動接續（ETA ~03:00-03:30 CST），落地後重新生成。</figcaption></figure>",
-        "<p><b>解读（诚实，provisional 2/3 点）</b>：presence-vs-absent 判別在 9.75h 已在 "
-        "ceiling（0.992 ≈ random-init 0.991）——scaling 的可見信号在 <b>gate 操作點</b>"
-        "（TPR@1%FPR 0.838→0.881，+0.042）與<b>校準品質</b>（ECE(iso) 0.021→0.015）。"
-        "RC1 邊界 scale-invariant（near-miss ≈ chance）。 Honest scaling result = "
-        "「flat-at-ceiling + mild operating-point gain」，非「scale rescues」非「scale hurts」。"
-        "960h 點測試是否延續。</p>",
+        "ECE、target-FPR gate；random-init+CAR+Mode-B 參考線）。3/3 點完成"
+        "（960h 於 18:52 UTC 落地，chain 自動接續；圖 footer v1.5 Mode-B 参考 = 9h 0.527 / 116h 0.515）。</figcaption></figure>",
+        ws4_interp_html(art),
         "<h2>4. PENDING（照實——未完成的工作 + ETA）</h2>",
         "<div class='pending'><ul>"
-        "<li><b>Wave-2（N=500/1000，3 seeds）</b>：wave-2a 校準打分 + 3 per-seed score workers "
-        "+ race-safe watcher 自動化跑中（server PID 858401）。ETA ~04:30-12:00 CST"
-        "（估計分歧照實呈現）。產出「N=1000 不消失」判據。</li>"
-        "<li><b>960h scaling 點</b>：预训练 87.9%（step 24599/28000 @01:25），chain 自動接 "
-        "960h gate ladder + analysis。ETA ~03:00-03:30 CST。</li>"
+        "<li><b>Wave-2（N=500/1000，3 seeds）</b>：跑中（截至 02:55 CST）——calscore N=500 已缓存"
+        "（18:52 UTC），N=1000（300 items × 1000 cands）打分中；3 个 per-seed score workers 已落地 "
+        "N=500 pos 缓存（18:27 UTC），anti + N=1000 待续；race-safe watcher（server PID 858401，活）"
+        "自动化就位。score batch 为 critical path（ETA ~10:30-11:30 CST），wave-2 全部数字 "
+        "ETA ~12:00-14:00 CST。产出「N=1000 不消失」判据。</li>",
         "<li><b>WS2 多 SOTA 同基準</b>：harness 已驗證；dispatch 暂缓（GPU 飽合 + 待使用者"
         "审阅 wave-1 結果後定 Tier 1 範圍）。</li>"
         "<li><b>WS3 S3.3 双语实验</b>：數據 prep 完成（S3.2，backstop 复验通过）；实验待 "
         "harness 集成 + 中文插入音頻 zh TTS voice gap。</li>"
-        "<li><b>WS5 完整評測 suite / WS6 最終 report</b>：待 wave-2 + 960h 落地後生成最終版"
-        "（本 interim 版将重新生成）。</li>"
+        "<li><b>WS5 完整評測 suite / WS6 最終 report</b>：待 wave-2 落地後生成最終版"
+        "（本 interim 版已含 960h 三點，2026-12-23 02:55 CST 重新生成）。</li>"
         "</ul></div>",
         "<h2>5. Artifacts 與重現</h2>",
         "<p class='small'>Server <code>~/PreVer-Bias/outputs/experiments/</code>："

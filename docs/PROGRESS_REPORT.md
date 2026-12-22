@@ -1,7 +1,7 @@
 # PreVer-Bias v2.0 — 進展報告（living report）
 
 > **用途**：使用者就寢期間的自動進展報告。醒來讀這個就知道所有實驗進展 + 結果 + 诚实状态。
-> **Last updated**: 2026-12-23 01:55 CST（overnight backstop tick：wave-1 结果独立复验并确认落地；WS3 S3.2 独立复验通过；960h 预训练 87.9%；wave-2/960h chain server 自动化中；interim HTML report `docs/REPORT_v2_INTERIM.html` 已生成）
+> **Last updated**: 2026-12-23 03:00 CST（overnight backstop tick：**960h chain 完成——WS4 三点全部落地并独立复验 ✓**；wave-2 进展（calscore N=500 已缓存 + N=1000 跑中；score workers N=500 pos 已缓存）；interim HTML 已含 960h 重新生成）
 > **原則**：實驗照實做、照 plan 做（`docs/V2_FULL_EXPERIMENT_PROGRAM.md` + `docs/V2_PRECISION_PLAN.md`），**不偷懶、不造假**。所有數字來自實際 run（server GPU1）。
 
 ---
@@ -19,16 +19,16 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 
 ---
 
-## 当前状态（2026-12-23 01:55 CST 更新）
+## 当前状态（2026-12-23 03:00 CST 更新）
 
 ### 跑中的工作（server 進程，GPU1）
 | 工作流 | 状态 |
 |--------|------|
-| **WS1 核心 wave-1**（校準闸 vs heuristic 闸，N∈{0,100}×3 seeds）| **完成 16:54 UTC**（calscore→score→b0→calibrate→gate-eval→smoke→e2e×3→analyze 全 exit=0；结果已填入下方 WS1 结果节 + `V2_FULL_EXPERIMENT_PROGRAM.md`；产物 `outputs/experiments/v2_core/`；**backstop 已对照实际产物独立复验全部数字 ✓**）|
-| **WS1 wave-2a**（N=500/1000 校準打分）| 跑中（15:56 UTC 重启；N=500 400×500 打分中，100% CPU；快取依 (N) 塊落地）|
-| **WS1 wave-2 score batch**（3 per-seed workers，N=500/1000 e2e 打分）| 跑中（16:24 UTC 由先前 automation 先行启动；N=500 pos 250×500 打分中；快取依 (seed,N,set) 塊落地，首塊預期 ~17:30-18:30 UTC）|
-| **WS1 wave-2 watcher**（race-safe，`v2_wave2_cont.sh`，server PID 858401）| step 2（等 WAVE2A DONE）→ step 3 等 score batch 結束 → step 4 idempotent top-up → step 5 验证 12 个大 N 快取 → wave-2 主链（b0→e2e×3→gate-eval→analyze 全 N 合并）。**wave-2 全部数字 ETA ~04:30-12:00 CST**（两个 subagent 估计分歧：原始 WS1 ~04:30-05:30 / continuation ~09:00-12:00；GPU 共享 + 960h 预训练 contention 是主变量；watcher 自动化就位）|
-| **WS4 scaling**（960h 预训练）| 跑中（PID 808843，step 24599/28000 = 87.9% @01:25，~1.0 s/step 受共享减速；ETA ~02:20-02:40 CST；勿动）+ WS4 chain（PID 810172，勿动）自动接 960h gate ladder + analysis → **960h 数字 ~03:00-03:30 CST** |
+| **WS1 核心 wave-1**（校準闸 vs heuristic 闸，N∈{0,100}×3 seeds）| **完成 16:54 UTC**（结果已填入下方 WS1 结果节 + `V2_FULL_EXPERIMENT_PROGRAM.md`；产物 `outputs/experiments/v2_core/`；**backstop 已对照实际产物独立复验全部数字 ✓**）|
+| **WS4 scaling（960h）** | **完成（18:52:09 UTC / 02:52 CST）**：960h 预训练 done（28000 steps / 258.3 min，无坍缩）→ chain 自动接 gate ladder 3 seeds（18:16:38→18:52:07，全 exit=0）+ analysis（9 runs → 最终 CSV+PNG，18:52:09，chain log 以 "done" 结束）。**三点数字落地 + backstop 独立复验 ✓，见 WS4 结果节** |
+| **WS1 wave-2a**（N=500/1000 校準打分）| **N=500 完成**（18:52:56 UTC 缓存 `cal_scores_v2_n500__v2.json` 13.2MB，~3h run）；**N=1000 跑中**（300 items × 1000 cands，18:52:56 UTC 启动；ETA ~06:30-07:30 CST）|
+| **WS1 wave-2 score batch**（3 per-seed workers，N=500/1000 e2e 打分）| **N=500 pos 缓存落地**（18:27 UTC，~9MB/seed；首块实跑 ~2h03m）；**anti 打分中**（200×500，ETA ~04:00 CST）；N=1000 pos+anti 待续（**batch critical-path ETA ~10:30-11:30 CST**）|
+| **WS1 wave-2 watcher**（race-safe，`v2_wave2_cont.sh`，server PID 858401，**活 @02:56 CST 确认**）| step 2（等 WAVE2A DONE）→ step 3 等 score batch 結束 → step 4 idempotent top-up → step 5 验证 12 个大 N 快取 → wave-2 主链（b0→e2e×3→gate-eval→analyze 全 N 合并）。**wave-2 全部数字 ETA ~12:00-14:00 CST**（按实测每块速度精化；score batch 为 critical path；960h contention 已于 18:52 解除）|
 
 > **WS3 S3.2 已完成 + backstop 独立复验通过（01:40 CST）**：原始 WS3 subagent 退出前（00:17）已跑完全链路（下载 → 嵌套解压 `432cec7` → verify → convert → segments → 热词 → SeACo 对齐；完成 commit `deee6ab`）。Backstop 将全部声称数字对照 server 实际产物逐一核验（arrow 回读 / 热词 / SeACo / segments / 背景池 / EN 池——见 WS3 结果节）。
 > **协调说明（照实）**：三个原始 subagent（WS1/WS3/WS4）为跨会话启动——本会话 delegate list 不显示它们；transcript mtime 证实 WS3/WS4/WS1 分别于 00:17/00:55/01:06 干净完成（各自向父会话交付了 final report）。本 tick 的 WS1 orchestration continuation（wave-1 收尾 + wave-2 自动化）由本会话 dispatch 完成（deleg_b5a158c5，01:24 done）。
@@ -42,12 +42,12 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 
 ## 计划 + 状态（checkbox 详见 `V2_FULL_EXPERIMENT_PROGRAM.md` / `V2_PRECISION_PLAN.md`）
 
-- [~] **WS1 核心实验**（校準闸 vs heuristic 闸，precision/false-accept）— **wave-1 完成（16:54 UTC；主判據 GO——见结果节）**；wave-2（N=500/1000）跑中（wave-2a + score workers + watcher 自动化；ETA ~04:30-12:00 CST）；harness 完成、288 tests green
+- [~] **WS1 核心实验**（校準闸 vs heuristic 闸，precision/false-accept）— **wave-1 完成（16:54 UTC；主判據 GO——见结果节）**；wave-2（N=500/1000）跑中（calscore N=500 已缓存 + N=1000 跑中；score workers N=500 pos 已缓存、anti+N=1000 待续；watcher 自动化就位；**全部数字 ETA ~12:00-14:00 CST**，按实测每块速度精化）；harness 完成、288 tests green
 - [ ] **WS2 多 SOTA 同基准**（Tier 1/2/3 可比性）— harness 已经 wave-1 验证；dispatch 暂缓（GPU 被 wave-2 + 960h 饱和；multi-SOTA 范围待使用者晨间审阅 wave-1 结果后定）
 - [~] **WS3 Bilingual**（EN rare5k + zh AISHELL-1）— **S3.1/S3.2 数据 prep 完成 + backstop 独立复验**（全量实测见 `docs/WS3_BILINGUAL_DATA_PREP.md`）；S3.3 实验待 harness（+ zh TTS voice gap）
-- [~] **WS4 Scaling laws**（9.75h → 116h → 960h=1k hr 最终最大点）— **9.75h/116h 完成（3 seeds，flat-at-ceiling + mild operating-point gain，RC1 scale-invariant）**；960h 预训练 87.9%（ETA ~02:20-02:40 CST）+ chain 自动接后续（960h 数字 ~03:00-03:30 CST 落地）
+- [x] **WS4 Scaling laws**（9.75h → 116h → 960h=1k hr 最终最大点）— **三点全部完成（18:52 UTC / 02:52 CST；3 scales × 3 seeds 全实跑；flat-at-ceiling + mild operating-point gain（其后 plateau）+ 操作点稳定性随规模提升 + RC1 scale-invariant 960h 确认——见结果节）**；S4.5 stretch（N/model-size scaling）未做；per-scale B-WER deferred to WS1 e2e integration（by design）
 - [ ] **WS5 完整评测 suite**（WER/B-WER/U-WER/anti-context/recall/F1/KER + precision false-accept/FPR@95%TPR/ECE）
-- [ ] **WS6 Tables + figures + report**（matplotlib base64 HTML）— **interim 版已生成：`docs/REPORT_v2_INTERIM.html`**（wave-1 + WS4 两点 tables+figures；wave-2/960h 标注 PENDING）；最终版待结果齐全重新生成
+- [ ] **WS6 Tables + figures + report**（matplotlib base64 HTML）— **interim 版已重新生成（02:55 CST）：`docs/REPORT_v2_INTERIM.html`**（wave-1 + WS4 **三点** tables+figures；wave-2 标注 PENDING + ETA）；最终版（REPORT_V2_FINAL.html）待 wave-2 落地后生成
 
 ---
 
@@ -69,24 +69,26 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 > **事故（照實）**：wave-1 calscore 曾於 15:51 UTC crash（pivot hybrid 快取名稱慣實 n21 vs n20 不匹配）——修复 `7a0f549` + 回归测试，重启后全链 61 min 完成（全 stage exit=0）。
 
 ### WS4 Scaling：9.75h → 116h → 960h（1k hr 最终最大点）
-> **9.75h/116h 两点完成（3 seeds {20261221,22,23}，全實跑，同一 gate 协议：disc-head 4000 steps、lam_m 0.5、只变 encoder）；960h 预训练 87.9%（step 24599/28000 @01:25，ETA ~02:20-02:40 CST）+ chain 自动接后续（960h gate ladder 3 seeds + analysis，数字 ~03:00-03:30 CST 落地）。**
+> **三点全部完成（3 seeds {20261221,22,23}，全實跑，同一 gate 协议：disc-head 4000 steps、lam_m 0.5、只变 encoder）。960h：预训练 done 18:16 UTC（28000 steps / 258.3 min，无坍缩）→ chain 自动接 gate ladder（18:16:38→18:52:07，3 seeds 全 exit=0）+ analysis（18:52:09，9 runs → 最终 CSV+PNG）。chain log `logs/ws4_chain_960h.log` 以 "done" 结束。**
 >
-> **核心问题答案（provisional，2/3 点；960h pending）**：校準闸 precision/false-accept 效能随 encoder 预训练规模是 **「flat-at-ceiling + mild operating-point gain」**——不是上升判别曲线，也不是 scale 有害。
+> **核心问题答案（final，3/3 点）**：校準闸 precision/false-accept 效能随 encoder 预训练规模是 **「flat-at-ceiling + mild operating-point gain（其后 plateau）+ 操作点稳定性随规模提升 + RC1 scale-invariant（960h 确认）」**——不是上升判别曲线，也不是 scale 有害。
 >
-> | 指标（3 seeds mean±std）| 9.75h | 116h | Δ | 参考 |
-> |---|---|---|---|---|
-> | disc AUC present-vs-absent（主）| 0.9921±0.0016 | 0.9965±0.0008 | +0.004 | random-init 0.9914 |
-> | disc AUC present-vs-rest | 0.7441±0.0036 | 0.7448±0.0013 | +0.001 | random-init 0.744；CAR 0.5994 |
-> | disc AUC present-vs-nearmiss（RC1）| 0.4962±0.0059 | 0.4931±0.0030 | −0.003 | chance 0.5；random-init 0.4967 |
-> | FPR@95%TPR（p-v-a，raw logit）| 0.0155 | 0.0139 | −0.002 | — |
-> | ECE isotonic（P(present)，p-v-a）| 0.0206 | 0.0151 | −0.005 | 判據 <0.05 ✓ both |
-> | ECE platt（p-v-a）| 0.0225 | 0.0186 | −0.004 | ✓ both |
-> | **校準闸 TPR @ 1% target-FPR** | 0.8384±0.041 | 0.8807±0.027 | **+0.042** | achieved FPR 0.000/0.001 |
-> | Mode B s AUC（v1.5 曲线，context）| 0.527 | 0.515 | −0.012 | RC1 边界 |
+> | 指标（3 seeds mean±std）| 9.75h | 116h | 960h | Δ(960−116) | 参考 |
+> |---|---|---|---|---|---|
+> | disc AUC present-vs-absent（主）| 0.9921±0.0016 | 0.9965±0.0008 | 0.9961±0.0003 | −0.0004 | random-init 0.9914 |
+> | disc AUC present-vs-rest | 0.7441±0.0036 | 0.7448±0.0013 | 0.7474±0.0015 | +0.0026 | random-init 0.744；CAR 0.5994 |
+> | disc AUC present-vs-nearmiss（RC1）| 0.4962±0.0059 | 0.4931±0.0030 | 0.4986±0.0029 | +0.0055 | chance 0.5；random-init 0.4967 |
+> | FPR@95%TPR（p-v-a，raw logit）| 0.0155 | 0.0139 | 0.0167 | +0.0028 | — |
+> | ECE isotonic（P(present)，p-v-a）| 0.0206 | 0.0151 | 0.0215 | +0.0064 | 判據 <0.05 ✓ 三点 |
+> | ECE platt（p-v-a）| 0.0225 | 0.0186 | 0.0214 | +0.0028 | ✓ 三点 |
+> | **校準闸 TPR @ 1% target-FPR** | 0.8384±0.041 | 0.8807±0.027 | 0.8729±0.003 | −0.0078 | achieved FPR 0.000/0.001/0.000 |
+> | Mode B s AUC（v1.5 曲线，context）| 0.527 | 0.515 | —（v1.5 无 960h 点）| — | RC1 边界；见下方 source note |
 >
-> **解读（诚实）**：① presence-vs-absent 判别在 9.75h **already at ceiling**（0.992 ≈ random-init 0.991）——无 headroom 给 scale 提升；116h +0.004 real-but-tiny（ceiling effect）。② present-vs-rest flat（0.744 = random-init），被 near-miss floor 主导。③ **RC1 边界 scale-invariant**：near-miss 判别 stays at chance（0.496→0.493）——encoder 规模救不了声学近错词消歧（consistent with Mode B 五重证据）。④ 随 10.7× data mild 移动的：校准 ECE（−27% rel.）+ **校準闸 TPR @ fixed 1% false-accept（0.838→0.881）**——same precision guarantee 下 slightly better recall。960h 点测试这是否继续或 plateau。⑤ 对比 Mode B：scale 救不了不可行机制（s-AUC 0.527→0.515）；Mode A/校準闸 already feasible at small scale → honest scaling result = 「flat at ceiling + mild operating-point gain」，非「scale rescues」非「scale hurts」。
+> **解读（诚实，三点齐全）**：① presence-vs-absent 判别在 9.75h **already at ceiling**（0.9921 ≈ random-init 0.9914）——无 headroom 给 scale 提升；116h +0.004 real-but-tiny（ceiling effect）；**960h flat（0.9961 ≈ 116h 0.9965，Δ−0.0004 在 seed 噪声内）——ceiling 由第三点确认**。② present-vs-rest：0.7441→0.7448→0.7474（mild drift，≈ random-init 0.744，被 near-miss floor 主导）。③ **RC1 边界 scale-invariant——最终最大规模点确认**：near-miss 判别三点皆 chance（0.4962→0.4931→0.4986；9.75→949.7h 共 97× 数据救不了声学近错词消歧；consistent with Mode B 五重证据）。④ 校准三点皆保持校准（ECE(iso) 0.0206/0.0151/0.0215，皆 <0.05），但**无单调趋势**——此前「随规模改善」的说法在第三点不成立，照实更正。⑤ scaling 的可见信号在 **gate 操作点**：TPR@1%FPR 0.8384→0.8807→0.8729——9.75h→116h 的 mild gain（+0.042）在 960h 保持（vs 9h +0.035），**116h≈960h（plateau；Δ−0.0078 在 116h seed 变异 ±0.027 内）**；新观察：960h seed 变异显著更紧（±0.003 vs ±0.041/±0.027）——更大规模预训练让闸操作点更稳定。⑥ 对比 Mode B：scale 救不了不可行机制（v1.5 s AUC 0.527→0.515；ws4 gate-set Mode-B 式 s AUC(p-v-r) 0.526→0.518→0.511，不升反微降）；Mode A/校準闸 already feasible at small scale → honest scaling result =「flat at ceiling + mild operating-point gain（其后 plateau）」，非「scale rescues」非「scale hurts」。**此前问题「960h 延续还是 plateau」的答案：plateau**（116h≈960h）。
 >
-> **Artifacts**（server `~/PreVer-Bias`，outputs/ gitignored by convention）：`outputs/experiments/ws4_scaling/ws4_gate_scaling_runs.csv`（6 runs 全指标）+ `ws4_gate_scaling_summary.csv`（per-scale mean±std）+ `scaling_curves.png`（4-panel：AUC p-v-a/p-v-r、near-miss RC1、ECE、target-FPR gate；random-init+CAR+Mode-B 参考线；3-point final via chain ~03:00-03:30 CST）。**Backstop 复验（01:40 CST）**：summary CSV 已拉回本地——上表数字与 CSV 一致 ✓。
+> **Mode B 行 source note（诚实更正）**：表中 0.527/0.515 来自 **v1.5 Mode-B 学习曲线**（scaling_curves.png footer 参考值），非 ws4 CSV；v1.5 曲线无 960h 点。三点可比的 Mode-B 式 s AUC 见 ws4 CSV `auc_s_pvr_mean`：0.526→0.518→0.511（≈ chance，RC1 边界不随规模改善）。
+>
+> **Artifacts**（server `~/PreVer-Bias`，outputs/ gitignored by convention）：`outputs/experiments/ws4_scaling/ws4_gate_scaling_runs.csv`（**9 runs** 全指标）+ `ws4_gate_scaling_summary.csv`（**3 行** per-scale mean±std）+ `scaling_curves.png`（4-panel：AUC p-v-a/p-v-r、near-miss RC1、ECE、target-FPR gate；random-init+CAR+Mode-B 参考线；**三点 final 版**，18:52 UTC）+ `logs/ws4_chain_960h.log`（鏈 log 含最終 summary）。Server 一句話重算：`cd ~/PreVer-Bias && .venv-gpu/bin/python experiments/ws4_scaling_analysis.py`。**Backstop 复验（03:00 CST）**：CSV 拉回本地、per-scale 重算 mean/std（ddof=0 惯例）对照 summary + chain 输出一致 ✓（960h raw：pva [0.9960, 0.9958, 0.9966]、gate TPR@1% [0.8696, 0.8763, 0.8729]、pvn [0.5022, 0.4952, 0.4983]）；新 scaling_curves.png 目检确认 4 panel × 3 点渲染完整。
 >
 > **B-WER**：deferred to WS1 core E2E integration（by design）；compatibility verified（`run_v2_core.py --stage verify` accepts ws4 gate checkpoints）。per-scale B-WER = swap `--checkpoint-dir` per scale when e2e stage stable。
 
@@ -109,18 +111,18 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 - WS1 Phase 0 资产验证（词表隔离 0 overlap、缓存验证）
 - WS1 v2 harness（`run_v2_core.py`：verify/calscore/score/b0/calibrate/gate-eval/smoke/e2e/analyze 全 stage 链 + core-verdict + paired bootstrap + 图；288 unit tests green）
 - **WS1 wave-1（N∈{0,100}×3 seeds）全链完成（16:54 UTC）——主判據 GO（结果见上节；15:51 UTC crash → 修复 `7a0f549` + 回归测试照實记录；backstop 对照产物复验 ✓）**
-- WS4 基建（gate ladder runner + scaling-curve analysis + chain script，tests 206 green）+ **9.75h/116h gate ladder 完成（结果见 WS4 Scaling 节；backstop 对照 CSV 复验 ✓）** + 960h 预训练跑中（87.9%）
+- WS4 基建（gate ladder runner + scaling-curve analysis + chain script，tests 206 green）+ **9.75h/116h gate ladder 完成（backstop 对照 CSV 复验 ✓）** + **960h 预训练 + chain 完成（18:52 UTC；三点全部落地；backstop 独立复验 ✓——见 WS4 Scaling 节）**
 - **WS3 S3.2 中文数据 prep 完成 + backstop 独立复验通过**（2026-12-22 夜：下载/嵌套解压/验证/转换/背景池/热词表/SeACo 对齐，详见 WS3 Bilingual 节）
-- **WS6 interim report**（`docs/REPORT_v2_INTERIM.html`：wave-1 + WS4 两点 tables + 4 figures base64 内嵌；PENDING 节标注 ETA）
+- **WS6 interim report**（`docs/REPORT_v2_INTERIM.html`：wave-1 + WS4 **三点** tables + 4 figures base64 内嵌；PENDING 节标注 ETA；**02:55 CST 已含 960h 重新生成**）
 
-**进行中**：WS1 wave-2（N=500/1000：wave-2a 校準打分 + 3 per-seed score workers + race-safe watcher 自动化；ETA ~04:30-12:00 CST，估计分歧照實呈现）、WS4 960h 预训练（87.9%，step 24599/28000，ETA ~02:20-02:40 CST）+ chain 自动接后续（960h gate ladder + analysis，数字 ~03:00-03:30 CST）。
+**进行中**：WS1 wave-2（N=500/1000）——calscore N=500 已缓存（18:52 UTC）、N=1000 打分中（300×1000，ETA ~06:30-07:30 CST）；3 个 score workers N=500 pos 已缓存（18:27 UTC）、anti 打分中（~04:00 CST）、N=1000 pos+anti 待续（batch ETA ~10:30-11:30 CST）；watcher（PID 858401，活）自动化就位，两者完成后自动接 wave-2 主链 → **wave-2 全部数字 ETA ~12:00-14:00 CST**（按实测每块速度精化；960h contention 已解除）。
 
-**待办**：wave-2（N=500/1000）结果（watcher 自动化接续；ETA ~04:30-12:00 CST）、960h scaling 点（chain 接续；~03:00-03:30 CST）、WS2 多 SOTA（harness 已验证——dispatch 暂缓：GPU 饱和 + 待使用者晨间审阅 wave-1 结果后定范围）、WS5 完整 suite、WS6 最终 report（interim 版已生成；最终版待 wave-2 + 960h 落地后重新生成）、server git 发散 reconcile（server 本地有 duplicate-content commits 3df644c≈f014371／12da606≈b6402bc／7a0f549≈66b5f25——功能等价无损失，server pull 前需 reconcile；watcher + chain 跑中暂不动 server git）。**推送**：origin/main 在 `bb6c9d7`；本地 `89f40a2` + 本 tick commits（docs + interim report）待推——cron `git push` 被审批策略拦截（本 tick 再确认），等使用者/父会话推送。
+**待办**：wave-2（N=500/1000）结果（watcher 自动化接续；**ETA ~12:00-14:00 CST**——score batch 为 critical path）、WS2 多 SOTA（harness 已验证——dispatch 暂缓：GPU 饱和 + 待使用者晨间审阅 wave-1 结果后定范围）、WS5 完整 suite、WS6 最终 report（interim 版已含 960h；**最终版 REPORT_V2_FINAL.html 待 wave-2 落地后生成**）、server git 发散 reconcile（server 本地有 duplicate-content commits 3df644c≈f014371／12da606≈b6402bc／7a0f549≈66b5f25——功能等价无损失，server pull 前需 reconcile；wave-2 watcher 跑中暂不动 server git）。**推送**：origin/main 在 `bb6c9d7`；本地领先 3 commits（含本 tick 960h 三点结果 commit；`git log --oneline origin/main..main` 可查）待推——cron `git push` 被审批策略拦截（本 tick 再确认），等使用者/父会话推送。
 
 ---
 
 ## 醒来后怎么读
-1. **这个文件**（`docs/PROGRESS_REPORT.md`）= 进展 + 结果 + 诚实状态。
-2. **Interim report（本 tick 已生成）**：`docs/REPORT_v2_INTERIM.html`——wave-1 + WS4（9.75h/116h）tables + 4 张 figures（base64 内嵌，浏览器直接打开）；wave-2/960h/WS2-6 节标注 PENDING + ETA。**最终 report**（WS6 完整版，全 tables+figures）待 wave-2 + 960h 落地后重新生成；路径将更新于此。
+1. **这个文件**（`docs/PROGRESS_REPORT.md`）= 进展 + 结果 + 诚实状态。**本 tick 头条：WS4 三点全部落地（960h 02:52 CST）+ backstop 独立复验 ✓。**
+2. **Interim report（02:55 CST 已含 960h 重新生成）**：`docs/REPORT_v2_INTERIM.html`——wave-1 + WS4（9.75h/116h/960h 三点）tables + 4 张 figures（base64 内嵌，浏览器直接打开）；wave-2/WS2-6 节标注 PENDING + ETA。**最终 report**（WS6 完整版，`docs/REPORT_V2_FINAL.html`）待 wave-2（ETA ~12:00-14:00 CST）落地后生成；路径将更新于此。
 3. 所有实验照实做、照 plan 做；negative/plateau 结果诚实呈现（不造假）。
-4. 有 blocker（如 wave-2 超时、960h 预训练失败）会诚实记录在「诚实状态」+ 此文件。
+4. 有 blocker（如 wave-2 超时）会诚实记录在「诚实状态」+ 此文件。
