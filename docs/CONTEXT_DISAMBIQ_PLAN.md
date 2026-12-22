@@ -263,8 +263,25 @@ recorded as-is.
   `--stage e2e` (3 seeds × N∈{0,100} × b6–b13 + k/weights/K-window ablations)
   and `--stage nearmiss` (NM-A 240 × A1/A2 × 3 seeds × 9 methods; NM-B 60).
   Logs: `logs/ctx_full_e2e.log`, `logs/ctx_full_nm.log`.
-- ⏭️ **Pending**: run completion → `analyze_context.py` → tables/figures handoff
-  (tidy CSVs + `context_summary.md` under `outputs/experiments/context_e2e/`).
+- ✅ **Full runs COMPLETE** (2026-12-22 ~13:10 server time). Headline numbers
+  (3-seed mean, N=100): b3u gate-only recall 0.309 / u_wer 0.730 / overall
+  0.367; context-filtered: b12_ctx_cmpnm 0.199/0.485/0.246 (best context
+  recall), b8_pstopk 0.165/0.344/0.184, b10_randtopk 0.140/0.231/0.141,
+  b6 0.144/0.297/0.168, b9_lmtopk 0.129/0.272/0.155 (≈ random control →
+  LM-only selection at chance, as piloted). NM-A: gate fires on w′ audio
+  (detect 0.929, RC1 confirmed); A2 injection-level disambiguation: b12
+  0.454 vs independent ≤0.129 vs inject-all 0.0; pairwise spoken-winner
+  (score-level counterfactual): cloze 0.554 / psim 0.621 / fused 0.667
+  (chance 0.5). NM-B (informative context): head-to-head cloze 0.917,
+  psim 0.983 (clean transcripts make verbatim trace decisive — pre-registered
+  P3 falsified, reported as-is); masked-probe semantic ability 12/16.
+  Criteria: S1 FAIL, S2 FAIL (0.454 < 0.5 injection-level), S3 FAIL as
+  written (top-1 cloze 0.20 < psim 0.98; pairwise cloze 0.917 < psim 0.983),
+  S4 INFO (confirmed), S5 PASS (comparison ≫ independent).
+- ✅ **Artifacts**: `outputs/experiments/context_e2e/` — context_e2e_results
+  .json (+tidy CSV), nearmiss_results.json (+tidy CSV), context_analysis.json
+  (tables + paired bootstrap CIs + criteria), context_cal_summary.json,
+  context_summary.md. Full run logs + caches remain on the server.
 
 ## 7. Honest boundaries (what this can and cannot claim)
 
