@@ -104,6 +104,27 @@ if [ ! -d data_aishell ]; then
     tar -xzf "$ARCHIVE" -C "$DEST" || { log "FAIL: extract"; exit 1; }
 fi
 tar -xzf resource_aishell.tgz -C "$DEST" || true
+
+# ---- nested per-speaker tarballs --------------------------------------------
+# The official data_aishell.tgz ships data_aishell/wav/Sxxxx.tar.gz (one tarball
+# per speaker, each containing "<split>/Sxxxx/BAC009SxxxxWxxxx.wav"); the HF
+# mirror re-hosts these same tarballs. Expand them next to the tarballs.
+shopt -s nullglob
+nested=(data_aishell/wav/S*.tar.gz)
+if [ ${#nested[@]} -gt 0 ]; then
+    log "expanding ${#nested[@]} nested speaker tarballs"
+    for f in "${nested[@]}"; do
+        tar -xzf "$f" -C data_aishell/wav/ || { log "FAIL: nested extract $f"; exit 1; }
+    done
+    n_wavs=$(find data_aishell/wav -iname '*.wav' | wc -l)
+    if [ "$n_wavs" -lt 141000 ]; then
+        log "FAIL: only $n_wavs wavs after nested extraction (expected ~141,925)"
+        exit 1
+    fi
+    log "nested extraction OK: $n_wavs wavs; removing speaker tarballs"
+    rm -f data_aishell/wav/S*.tar.gz
+fi
+
 n_disk=$(find data_aishell/wav -iname '*.wav' 2>/dev/null | wc -l)
 log "extracted: $n_disk wav files on disk"
 log "DONE"
