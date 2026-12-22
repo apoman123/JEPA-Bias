@@ -94,13 +94,19 @@ def load_chunk_mels(
             if max_chunks is not None and len(chunks) >= max_chunks:
                 break
     fe = frontend.to(device)
-    arr = np.stack(chunks)  # (N, crop_samples)
-    mels: list[torch.Tensor] = []
+    n = len(chunks)
+    # Preallocate the mel output and fill it in place. The naive
+    # np.stack(chunks) + torch.cat(mels) peaks at ~3x the mel tensor (stacked
+    # audio + mel list + cat copy) -- ~500GB at 960h scale, which OOMs a
+    # 499GB host; prealloc+fill stays at ~1x (the output) plus one 512-chunk
+    # batch (~130MB), so the same code path scales from 116h to 960h.
     with torch.no_grad():
-        for b in range(0, len(arr), 512):
-            w = torch.from_numpy(arr[b : b + 512]).to(device)
-            mels.append(fe(w).detach().cpu())
-    out = torch.cat(mels, dim=0)  # (N, n_mels, T)
+        probe = fe(torch.from_numpy(np.stack(chunks[:1])).to(device))  # (1, M, T)
+    out = torch.empty(n, probe.shape[1], probe.shape[2], dtype=torch.float32)
+    with torch.no_grad():
+        for b in range(0, n, 512):
+            w = torch.from_numpy(np.stack(chunks[b : b + 512])).to(device)
+            out[b : b + w.shape[0]] = fe(w).detach().cpu()
     log(f"pretrain mels: {tuple(out.shape)} ({crop_sec}s crops from {splits})")
     return out
 
