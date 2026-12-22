@@ -275,6 +275,11 @@ def main() -> int:
         help="Residual pooling: phoneme-aligned max (Phase-1 improvement 1a)",
     )
     parser.add_argument("--output-dir", type=str, default=None, help="Override output dir (default outputs/experiments/verifier_v0)")
+    parser.add_argument(
+        "--train-set", type=str, default="train",
+        help="Insertion train-set name under experiments/data/inserted/ "
+             "(default 'train'; experiment B uses 'train_nm' / 'train_nm_abs')",
+    )
     args = parser.parse_args()
 
     global VERIFIER_DIR
@@ -315,9 +320,9 @@ def main() -> int:
     log(f"vocab: phonemes={len(phoneme_vocab)} chars={len(char_vocab)}")
 
     frontend = scoring.make_frontend()
-    train_waves, train_items = scoring.load_set("train")
+    train_waves, train_items = scoring.load_set(args.train_set)
     gate_waves, gate_items = scoring.load_set("gate")
-    log(f"train items={len(train_items)} gate items={len(gate_items)}")
+    log(f"train set={args.train_set} items={len(train_items)} gate items={len(gate_items)}")
 
     vcfg = VerifierConfig.from_dict(cfg)
     vcfg.n_phonemes = len(phoneme_vocab)
@@ -484,6 +489,7 @@ def main() -> int:
         "meta": {
             "seed": int(cfg["seed"]), "config": cfg, "gpu": gpu_name,
             "n_params_M": round(n_params / 1e6, 2),
+            "train_set": args.train_set,
             "n_train_items": len(train_items), "n_gate_items": len(gate_items),
             "gmm_entropy": round(float(entropy), 4) if entropy is not None else None,
         },

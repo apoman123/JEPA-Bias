@@ -121,6 +121,18 @@ def build_training_batches(
     within each batch (stable BCE/margin statistics), and every batch
     carries a ``presence_label`` float tensor (B,).
 
+    Items may ALSO carry an explicit ``presence_label`` field (experiment-B
+    ``train_nm`` / ``train_nm_abs`` sets): the label then comes from the
+    data rather than being derived from ``inserted``. Label-1 items use
+    their recorded ``pos_span_s``; label-0 items with a recorded span use
+    it as the real candidate anchor (near-miss items: the span is the
+    w'-insertion occurrence, mirroring the gate near-miss construction),
+    while label-0 items without a span fall back to the synthetic negative
+    window above (absent-type negatives). Batches are shuffled whenever
+    explicit labels are present (label mixing is required for BCE), so
+    ``include_negatives`` is not needed for that. Items without the field
+    keep the historical behaviour byte-for-byte.
+
     Default ``include_negatives=False`` keeps the historical present-only
     behaviour byte-for-byte (same order, same RNG streams, no
     ``presence_label`` key).
@@ -145,12 +157,26 @@ def build_training_batches(
     from prever_bias.data.insertion import build_training_batch, sample_negative_span_s
 
     records: list[tuple[int, int]] = []  # (item index, presence label)
+    explicit_labels = False  # any item carries an explicit presence_label?
     for i, it in enumerate(items):
-        if it.get("inserted") and it.get("pos_span_s") and it.get("word"):
+        pl = it.get("presence_label")
+        if pl is not None and it.get("word"):
+            # Explicit per-item presence labels (experiment-B train_nm sets):
+            # the label comes from the data, not from `inserted`. Label-1
+            # items must carry a recorded pos span; label-0 items keep their
+            # recorded span when present (real near-miss anchor) and fall
+            # back to the synthetic negative window otherwise.
+            explicit_labels = True
+            if int(pl) == 1:
+                if it.get("pos_span_s"):
+                    records.append((i, 1))
+            else:
+                records.append((i, 0))
+        elif it.get("inserted") and it.get("pos_span_s") and it.get("word"):
             records.append((i, 1))
         elif include_negatives and not it.get("inserted") and it.get("word"):
             records.append((i, 0))
-    if include_negatives:
+    if include_negatives or explicit_labels:
         # deterministic shuffle so each batch mixes labels
         order = np.random.default_rng(seed).permutation(len(records))
         records = [records[int(k)] for k in order]
@@ -173,6 +199,13 @@ def build_training_batches(
             words_nm.append(nm)
             labels.append(float(label))
             if label == 1:
+                results.append(rebuild_result(waveforms[i], it))
+            elif it.get("pos_span_s"):
+                # Recorded real span (experiment-B near-miss items): the
+                # candidate window anchors at the w'-insertion occurrence --
+                # exactly how the gate near-miss class is scored (span_s =
+                # the decoy occurrence) -- so train-time and eval-time
+                # constructions match.
                 results.append(rebuild_result(waveforms[i], it))
             else:
                 s_s, e_s = sample_negative_span_s(
@@ -198,7 +231,7 @@ def build_training_batches(
             rng=np.random.default_rng(seed + 500 + b),
             g2p_fn=g2p_fn,
         )
-        if include_negatives:
+        if include_negatives or explicit_labels:
             batch["presence_label"] = torch.tensor(labels, dtype=torch.float32)
         batches.append(batch)
     return batches
