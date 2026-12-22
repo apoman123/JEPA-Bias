@@ -94,7 +94,7 @@ CTX_METHODS = (
 FUSION_WEIGHTS = {"cloze": 0.5, "psim": 0.5}
 TIDY_SKIP = {"method", "per_item", "band_stats", "utt_detect", "pos_offset_diag",
              "n_pos", "n_anti", "source", "rule", "condition", "n_items",
-             "alias_of", "utt_detect_rate"}
+             "alias_of", "family", "note", "theta", "tau_lo_raw", "tau_hi_raw"}
 
 
 # ---------------------------------------------------------------------------
