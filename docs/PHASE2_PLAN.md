@@ -90,10 +90,10 @@
 - 量測：Mode B AUC、present-vs-nearmiss sep、l_margin/l_ced 曲線、ed-1 子集 AUC。
 - 判據：S-a（AUC ≥ CAR+0.03）、S-b（ed-1 sep ≥ 2σ）。
 
-- [ ] §2 losses.py 加 `contrastive_entity_loss` + `verifier_loss` 整合 + docstring 更新
-- [ ] §2 train_verifier.py 训练 loop 计算 e_h(pos/neg) + 传 CED
-- [ ] §2 train_verifier_exp.py 加 --lam-c/--ced-tau/--ced-repr flags
-- [ ] §2 unit test（CED loss 数值正确 + shape）
+- [x] §2 losses.py 加 `contrastive_entity_loss` + `verifier_loss` 整合 + docstring 更新（smoke-tested：CED 4.21 random / 0.0009 aligned、grad OK、backward-compat 验证）
+- [x] §2 train_verifier.py 训练 loop 计算 e_h(pos/neg) + 传 CED（ced_proj projection d_model→d_out、score() 回传 ced_anchor/e_h_pos/neg_embs、verifier_loss 整合、build_param_groups 加 ced_proj）
+- [x] §2 train_verifier_exp.py 加 --lam-c/--ced-tau flags（--ced-repr 被 projection 设计取代：表示固定为 pooled predictor 投影到 e_h 空间）
+- [x] §2 unit test（CED loss smoke-tested：4.21 random / 0.0009 aligned、grad OK、整合 on/off backward-compat、209 tests 绿）
 - [ ] §2 超參掃描（τ/I/lam_c/D）
 - [ ] §2 主實驗 CED on/off × 3 seeds + 記錄 AUC/sep
 
@@ -330,7 +330,7 @@
 
 ## 12. Checkbox 追蹤總表（milestone）
 
-- [ ] **M1** 改进 1（CED loss）实作完成 + unit test 绿
+- [x] **M1** 改进 1（CED loss）实作完成 + unit test 绿（209 passed、CED 整合 smoke-tested）
 - [ ] **M2** 改进 2（mining）实作完成 + unit test 绿
 - [ ] **M3** 改进 3（similarity-CNN）实作完成 + unit test 绿
 - [ ] **M4** Mode B（改进后）AUC ≥ CAR + 0.03（S-a）或诚实记录失败
