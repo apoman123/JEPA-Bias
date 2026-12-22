@@ -1,0 +1,94 @@
+# V2.0 完整實驗計畫（Full Experiment Program）：JEPA 校準驗證 × SOTA — 多 SOTA 同基準 +  bilingual + scaling laws
+
+> **Status**: 🔄 進行中（會隨執行進度更新 checkbox — 做完打勾）
+> **Last updated**: 2026-12-22
+> **對應**: proposal v2.0 + `docs/RESEARCH_DIRECTION_SURVEY.md` + `docs/V2_PRECISION_PLAN.md`（核心 Phase 0–3，subagent 跑中）
+> **主軸**: JEPA 校準式預測驗證加在 SOTA biasing（AFG-Bias 式 CAR + plug-in）之上、專攻 precision/false-accept。**本計畫扩展至**：多 SOTA 同基準比較 + 英文/簡體中文 bilingual + scaling laws（1k hr）+ 完整評測 suite + tables/figures。
+> **算力**: 只用 GPU1（RTX PRO 6000, 95GB）；工作流 本地 → push → server（551a-t, apoman@**192.168.171**→ 正：192.168.39.171）→ pull
+
+---
+
+## 0. 可比性硬條款（ACL rigor，proposal §6.6.5 + 紅線）
+
+「跟 SOTA 在同一基準線比較」的方法論前提：
+
+- **SOTA 自報數字永不直接進我們主表**（base model/詞表/指標不同 → 互不可比）。
+- **三層做法**：
+  - **Tier 1（rerun）**：可重跑的 SOTA（LM shallow fusion、CTC-WS、base models）在我們**統一 harness**（同資料集/base model/詞表/指標）下重跑——內部公平比較。
+  - **Tier 2（reimplement/align）**：AFG-Bias（CAR，已重現）+ 我們校準闸；**條件與其實報條件逐維對齊**（dataset/base model/詞表），使我們數字能放它旁邊比。
+  - **Tier 3（cite only）**：BR-ASR/UGPCB/EHRA/NAM+ 等自報數字——**單獨一表 + 明確 comparability caveats**（不可直接比）。
+- **條件對齊硬條款**：所有比較 run 同一骨架/同 Whisper/同詞表/同 distractor 种子/同 seeds/同 anti-context——只变方法。
+
+---
+
+## 1. 工作流（Workstreams）
+
+### WS1 — 核心實驗（校準闸 vs heuristic 闸）【跑中】
+- 见 `docs/V2_PRECISION_PLAN.md` Phase 0–3（subagent sa-0-bbf3c60a）。
+- 核心問題：JEPA 校準闸是否勝 heuristic 闸的 precision/false-accept（FPR@95%TPR −30% 或 AUC +0.05、ECE<0.05、recall 保持、N=1000 不消失）。
+
+### WS2 — 多 SOTA 同基準比較
+- [ ] **S2.1** Tier 1 rerun：LM shallow fusion、CTC-WS、無 biasing base（統一 harness；cbias/NeMo 或重實作）
+- [ ] **S2.2** Tier 2：AFG-Bias CAR（已重現）+ 我們校準闸——同骨架對照（heuristic vs 校準）
+- [ ] **S2.3** 完整指標 suite：WER/B-WER/U-WER/anti-context/recall/F1/occurrence-KER + precision（false-accept rate/FPR@95%TPR/ECE）
+- [ ] **S2.4** Tier 3 文獻表（BR-ASR/UGPCB/EHRA/NAM+ 自報數字 + caveats，**单独列、不进主表**）
+- [ ] **S2.5** distractor 扫描 N∈{0,100,500,1000,2000} + ≥3 seeds + paired bootstrap CI / McNemar
+
+### WS3 — Bilingual（英文 + 簡體中文）
+- [ ] **S3.1** 英文：LibriSpeech rare5k（已有，116.72h）
+- [ ] **S3.2** 簡體中文：AISHELL-1（國語 Mandarin/簡體）——**資料可用性確認 + 下载 + 中文熱詞表构造**（對齊 AFG-Bias AISHELL-1 設定）
+- [ ] **S3.3** 同方法双语跑（校準闸 vs SOTA baselines，同一 harness）
+- [ ] **S3.4**（stretch）中文同音詞壓力集（呼應 CBCB/AFG-Bias；RC1 邊界探索）
+
+### WS4 — Scaling laws（規模從小做到大，最終最大點 = 1k hr）
+**原則（使用者指定）：規模從小做到大**——像之前的學習曲線（9.75h → 116h）一样**逐級放大**，每個规模点跑同一校準闸训练/评测协议 + 記錄 precision/false-accept + B-WER，画 scaling 曲線；**最終最大點 = 1k hr data（960h build）**。
+
+- [ ] **S4.1** **規模梯隊规划 + 小/中规模先跑**：小（9.75h，encoder 已有）→ 中（116h，encoder 已有）→ 大（960h/1k hr，需重跑預訓練）；小/中两級可先跑（不等 960h）
+- [ ] **S4.2** **960h（1k hr）encoder 預訓練重跑**（最大规模点；build 已存在：`experiments/data/` train.npz ~202.8GB/~945h；`.cpu()` OOM fix commit e32e61d；**GPU1 与 WS1 协调**——95GB 可共存、compute cycles 共享、监控 utilization）——长周期，**先启动**
+- [ ] **S4.3** 各规模点（9.75h/116h/960h）校準闸训练/评测（需 WS1 harness 就绪；9.75h/116h 先跑，960h 等预训练完成）
+- [ ] **S4.4** scaling 曲線：**9.75h → 116h → 960h（1k hr，最終最大點）**（預訓練數據規模 vs precision/false-accept + B-WER）
+- [ ] **S4.5**（stretch）bias 词表规模 scaling（N）+ model size scaling
+
+### WS5 — 完整評測 suite
+- [ ] **S5.1** cbias 式統一協議（固定 base model + 詞表构造 + distractor 种子）
+- [ ] **S5.2** 指標實作完整（含 occurrence 級 KER、anti-context（Zhao 2019）、RTF 延遲）
+- [ ] **S5.3**（stretch）更多資料集（Earnings-22 真實域、SlideSpeech 語碼切換）——**诚实标注边界**（缩放实验先主 benchmark）
+
+### WS6 — Tables + figures + 報告
+- [ ] **S6.1** 主表：method × metric（bilingual、多 SOTA、≥3 seeds mean±std）
+- [ ] **S6.2** 圖：precision-recall/false-accept tradeoff、校準曲線（reliability）、scaling 曲線、N-scaling、bilingual 对比
+- [ ] **S6.3** matplotlib base64 embed HTML report（`make_report.py`/`report_final.py` 路線）
+- [ ] **S6.4** 完整報告：逐條回答研究問題 + Gate 成敗 + SOTA 定位 + 優劣勢 + 什麼條件改變結論
+
+---
+
+## 2. 可行性 + 優先級（誠實，使用者時間有限）
+
+| 優先級 | 工作流 | 備註 |
+|--------|--------|------|
+| **最高（現在跑）** | WS1 核心（跑中）+ WS4 scaling（**小/中 9.75h/116h 先跑 + 960h/1k hr 預訓練先启动**） | scaling 从小做大、1k hr 是最终最大点；960h 长周期先启动 |
+| **高** | WS2 多 SOTA（Tier 1/2 + 主 benchmark）、WS3 bilingual（AISHELL-1） | 主比較 + 双语 |
+| **中** | WS4.2–4.3 scaling 闸实验、WS5 完整 suite | |
+| **必做** | WS6 tables/figures + 報告 | 交付物，无论如何完成 |
+| **stretch（诚实标注）** | BR-ASR/UGPCB 完整重現、9-dataset 全 suite | → Tier 3 引用 / 主 benchmark 先 |
+
+**GPU1 共享协调**：WS1（核心，小模型 + Whisper）+ WS4.1（960h 預訓練，~16GB）共存——监控 utilization、必要时错开重负载阶段。
+
+---
+
+## 3. 誠實邊界（入論文，非失敗）
+
+- **RC1**（near-miss 聲學消歧不可行）：expB 決定性 + 五重證據 → rigorous 負面/邊界結果。
+- **JEPA fine-grained 限制**（Audio-JEPA 自认 weakest on KSV）：本提案做 **presence 验证**（Mode A 有效 0.74/0.98），不做 fine-grained near-miss 判别。
+- **比較邊界**：缩放实验只與 CAR/AFG-Bias-style 骨架基線比（統一視窗）；完整 SOTA registry 是后续范畴——诚实标注。
+- **文獻數字（Tier 3）不可與主表直接比**——caveats 白紙黑字。
+- **Scaling 边界**：960h scaled 預訓練 vs proposal 完整 1k–10k h；Glas-JEPA 960h/57M 单实验室可行性佐证。
+
+---
+
+## 4. 成功判據（開跑前寫死、可證偽）
+
+- **主判據（Gate-Precision，WS1）**：校準闸 vs heuristic 闸——FPR@95%TPR −30% 或 AUC +0.05、ECE<0.05、recall 保持、N=1000 不消失。
+- **多 SOTA（WS2）**：統一 harness 下，校準闸 precision/false-accept 優於 Tier 1/2 baselines；B-WER ≥ strongest baseline、overall/anti-context WER 退化 ≤0.2 绝对点。
+- **Bilingual（WS3）**：英文 + 中文双语方向一致（校準闸增益在双语都成立）。
+- **Scaling（WS4）**：scaling 曲線诚实呈现（增益是否随規模扩大；若平台期诚实报告——Mode B 学习曲线已示规模救不了不可行机制，但 Mode A/校準闸可能不同）。
