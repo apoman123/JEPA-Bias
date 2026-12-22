@@ -1,0 +1,151 @@
+# V2.0 實驗計畫：JEPA 校準式預測驗證 × SOTA biasing — 解 precision/false-accept
+
+> **Status**: 🔄 進行中（會隨執行進度更新 checkbox — 做完一項回去打勾）
+> **Last updated**: 2026-12-22（v2.0 方向錨定：對應 proposal v2.0 + `docs/RESEARCH_DIRECTION_SURVEY.md`）
+> **主軸**：把 **JEPA 校準式預測驗證器**以 **plug-in 方式加在 SOTA biasing 骨架（AFG-Bias 式 CAR retrieval + 注入凍結 Whisper）之上**，專攻領域公認瓶頸——**precision/false-accept/over-biasing**（當今所有 gating 全是 heuristic、無校準、無 false-accept 概率保證）。不重造 recall/retrieval 紅海。
+> **算力**: RTX PRO 6000 Blackwell（97887 MiB），**只用 GPU1**（`CUDA_VISIBLE_DEVICES=1`）；GPU0 他人使用勿動
+> **工作流**: 本地 `~/PreVer-Bias` develop → `git push` → server（551a-t, apoman@**192.168.39.171**）`git pull` → 跑實驗
+> **資料**: `/data/apoman/PreVer-Bias/`（symlink 回 repo）
+> **圖表**: 一律 Python matplotlib（base64 embed 進 HTML report）
+> **歷史 plan**（如為歷史記錄）：`PHASE1_MODEB_EXPERIMENT_PLAN.md`（Mode B 診斷）、`PIVOT_EXPERIMENT_PLAN.md`（pivot E2E）、`CONTEXT_DISAMBIQ_PLAN.md`（context 特徵）——其結論已整合進本 plan 与 proposal v2.0
+
+---
+
+## 0. 方向與目標（v2.0）
+
+**問題**（survey §2 G1，proposal §1.2）：contextual biasing 瓶頸已從 recall 轉到 precision，但 2025–2026 所有前沿 gating 全是个別手調 heuristic（AFG-Bias BCE gate、UGPCB entropy gate、Adaptive CATT detector、CTC-WS spotter score）——**無一把校准、無 false-accept 率保證**。
+
+**解法**（本提案）：JEPA 條件式預測殘差 → **校準成 P(在場) 概率** → 在**目標 false-accept 率**下運行的 precision gate，以 **plug-in 加在 SOTA biasing 骨架上**。給領域缺的「概率原理 + false-accept 控制」。
+
+**不做的**（誠實邊界）：
+- ❌ near-miss/homophone **聲學**消歧（RC1，expB 決定性：真 w′-inserted 訓練下 pv-nearmiss 0.525、l_disc 平台 0.56）→ 列為 rigorous 負面/邊界結果（§6）。
+- ❌ 重造 retrieval/recall（BR-ASR/RECAST 已 SOTA，紅海）。
+- ❌ 一昧結合 LLM/SpeechLLM（幻覺/scale collapse/成本；若作接地延伸另論）。
+
+---
+
+## 1. 已有資產（直接复用，不重做）
+
+| 資產 | 狀態 | 位置 |
+|------|------|------|
+| Mode A presence 闸（disc head） | ✅ present-vs-absent **0.744**、BCE 收斂 ~0.01 | `train_verifier_exp.py`（`--disc-head`） |
+| utt-gate（utterance-level presence） | ✅ AUC **0.9877**、TPR 0.815–0.90 @ 1% FPR | pivot 校準产出 |
+| CAR 基線（AFG-Bias-style retrieval） | ✅ 已重現（滑窗 cosine + max-mean） | `experiments/car_baseline.py` |
+| 校準基建（isotonic/Platt + target-FPR） | ✅ 就緒 | `prever_bias/models/calibrator.py` |
+| E2E 協議（b_tokens>0 修復） | ✅ reference 含 spoken hotword | `experiments/pivot_protocol.py` |
+| S-JEPA encoder + 條件式預測器 | ✅ 已預訓練 | `prever_bias/models/{encoder,predictor}.py` |
+| 插入資料管线（train/gate/e2e） | ✅ train=3000/gate=1800/e2e_pos=400/e2e_anti=300 | `experiments/data/inserted/` |
+
+---
+
+## 2. 系統設計（v2.0）
+
+```
+bias 詞表 B ──► [SOTA 骨架] CAR retrieval（候選選擇，AFG-Bias-style 滑窗 cosine）
+                     │  top-K 候选
+                     ▼
+              [本提案] JEPA 校準式預測驗證闸
+                     │  預測殘差 → 校準 P(在場) → 目標 false-accept 率閾值
+                     ▼  （替換/ augment  heuristic gate：CAR cosine / BCE）
+              [SOTA 骨架] plug-in 注入凍結 Whisper（logits-domain / shallow fusion）
+                     ▼
+                  轉寫 → 評測（precision/false-accept 为主）
+```
+
+- **SOTA 骨架**（复用）：CAR retrieval 选候选 + plug-in 注入冻结 Whisper（AFG-Bias 已被验证的 plug-and-play 路）。
+- **本提案novelty**：把骨架里的 heuristic presence gate 换成 **JEPA 校准式预测验证**（概率原理 + target-FPR 控制）。
+- **对比轴**：同一骨架下，heuristic gate（CAR cosine/BCE）vs JEPA 校准 gate——isolates 校准验证的贡献。
+
+---
+
+## 3. 執行階段（全部 checkpoint 化、可中斷重啟；做完打勾）
+
+### Phase 0 — 資產驗證（groundwork）
+- [ ] **P0.1** CAR 基線在修復後 E2E 協議上跑通（`car_baseline.py`，b_tokens>0 確認）
+- [ ] **P0.2** Mode A 闸（disc head + utt-gate）checkpoint 载入 + 打分验证
+- [ ] **P0.3** 校準基建验证（isotonic/Platt fit + target-FPR 阈值 + ECE）
+- [ ] **P0.4** E2E 協議回归（b_tokens>0、anti-context U-side  intact）
+
+### Phase 1 — SOTA 骨架整合（AFG-Bias-style plug-in）
+- [ ] **P1.1** CAR retrieval（候選选择）接入 biasing pipeline（top-K 候选 + 分数）
+- [ ] **P1.2** plug-in 注入冻结 Whisper（logits-domain fusion / shallow fusion；AFG-Bias 式 sparse mask 可选）
+- [ ] **P1.3** heuristic gate 基线（CAR cosine 阈值 / BCE-style）实作——作为对照（同一骨架）
+- [ ] **P1.4** 骨架 smoke test：注入生效、b_tokens>0、recall>0
+
+### Phase 2 — JEPA 校準式預測驗證闸（核心 novelty）
+- [ ] **P2.1** Mode A 预测残差 → presence score（复用 disc head + utt-gate）
+- [ ] **P2.2** 校準（isotonic/Platt）→ P(在場)（held-out 校準集，與 gate/e2e 詞表 disjoint）
+- [ ] **P2.3** target-FPR 阈值 → gate 决策（在目标 false-accept 率下运行）
+- [ ] **P2.4** 校准闸接入骨架（替换/ augment P1.3 的 heuristic gate）
+- [ ] **P2.5** ECE + reliability diagram（校準品質）
+
+### Phase 3 — precision/false-accept 評測（核心實驗）
+- [ ] **P3.1** 指標实作：false-accept rate、recall@fixed-FPR、FPR@95%TPR、ECE、B-WER、overall WER、anti-context score（Zhao 2019）
+- [ ] **P3.2** 主对比（同一骨架/協議）：JEPA 校准闸 vs CAR heuristic 闸 vs no-gate vs always-boost
+- [ ] **P3.3** distractor 扫描 N ∈ {0, 100, 500, 1000}
+- [ ] **P3.4** ≥3 seeds {20261221,22,23} + paired bootstrap CI / McNemar
+
+### Phase 4 — 消融（robustness-first）
+- [ ] **P4.1** 校准 vs heuristic gate（核心消融）
+- [ ] **P4.2** 闸组件：disc head vs utt-gate vs 残差（哪个 carrying precision signal）
+- [ ] **P4.3** 校準方法：isotonic vs Platt
+- [ ] **P4.4** target-FPR / 阈值 sensitivity（false-accept 控制曲线）
+
+### Phase 5 — Benchmarks + SOTA 定位
+- [ ] **P5.1** cbias 式協議对齊（固定 base model + 詞表构造 + distractor 种子）
+- [ ] **P5.2** SOTA 文獻表（BR-ASR/AFG-Bias/UGPCB/EHRA/NAM+）——**单独列、明确 comparability caveats（不同 dataset，不可直接比）**
+- [ ] **P5.3**（stretch）ContextASR-Bench / HearInContext 对齊评测
+
+### Phase 6 — 分析 + 報告（使用者交付物）
+- [ ] **P6.1** tables + figures（matplotlib base64 HTML report）：主表（gate 变体 × 指標）、precision-recall/false-accept tradeoff、校準曲線、N-scaling
+- [ ] **P6.2** RC1 邊界結果诚实呈现（near-miss 聲學消歧不可行 + context informative vs vacuous delineation）
+- [ ] **P6.3** 完整報告：逐條回答研究問題 + Gate 成敗 + SOTA 定位 + 優劣勢 + 什麼條件改變結論
+
+---
+
+## 4. 成功判據（開跑前寫死、可證偽）
+
+- **主判據（Gate-Precision）GO**：同一骨架下，JEPA 校准闸相对 CAR heuristic 闸——
+  - false-accept：FPR@95%TPR **降低 ≥30%** 或 ROC-AUC **+0.05 以上**；**且** N=1000 distractor 扫描下增益不消失；**且** 校準後 ECE < 0.05。
+  - recall 保持：recall@fixed-FPR 不显著低于 heuristic 闸（或以可接受 recall 代价换大幅 false-accept 下降）。
+- **E2E 判據**：B-WER 改善 ≥ strongest heuristic-gate 骨架基线，同时 overall/anti-context WER 退化 ≤ 0.2 绝对点。
+- **若 NO-GO**：诚实分析（根因、校准 vs 机制、什么条件改变结论）——仍有 reviewer 价值（Mode A 0.74/0.98 已证 presence 可分；negative 是 boundary 非失败）。
+
+---
+
+## 5. 評測協議（條件對齊硬條款，proposal §6.6.5）
+
+- 所有对比 run **同一骨架/同一 Whisper/同一词表/同一 distractor 种子/同一 seeds/同一 anti-context**——只变 gate（heuristic vs JEPA 校准）。
+- 词表隔离：校準集 / gate 集 / e2e 集词表 disjoint blocks（respect train-on-test）。
+- 統計：paired bootstrap CI / McNemar；≥3 seeds。
+- 文獻数字（Tier 3）**永不进主表**——单独列 + caveat。
+
+---
+
+## 6. 誠實邊界（入論文，非失敗）
+
+- **RC1（near-miss 聲學消歧不可行）**：expB 決定性（真 w′-inserted 訓練 pv-nearmiss 0.525、l_disc 平台 0.56/chance 0.693）+ 五重證據（學習曲線/ED-sweep/D1 probe/Phase 1a/expB）。→ 「聲學模糊、語言消歧」在 context informative 時成立（NM-B head-to-head cloze 0.917/psim 0.983）、random-background insertion 時信息論為空。rigorous delineation。
+- **JEPA fine-grained 限制**：Audio-JEPA 自认 weakest on keyword spotting——本提案用 JEPA 做 **presence 验证**（Mode A 有效 0.74/0.98），**不做** fine-grained near-miss 判别（那是边界）。
+- **比較邊界**：縮放實驗只與 CAR/AFG-Bias-style 骨架基线比（统一视窗）；完整 SOTA registry 是后续范畴——诚实标注。
+
+---
+
+## 7. 風險與緩解
+
+| 風險 | 緩解 |
+|------|------|
+| 校准闸 vs heuristic 闸無显著差异 | 诚实 NO-GO 分析；Mode A 0.74/0.98 已证 presence 可分，boundary 仍有价值 |
+| plug-in 注入破坏骨架 recall | P1.4 smoke test 早抓；注入强度可调（AFG-Bias α 式） |
+| E2E 合成 hotword 被掩蔽 | 已修协议（b_tokens>0）；停頓插入/高 SNR 备选 |
+| 時間不夠 | checkpoint 化 + 優先級：Phase 0–3 最高（核心科学問題）、Phase 6 必做（交付物） |
+| GPU contention | 钉死 GPU1；多进程共享（95GB 足够） |
+
+---
+
+## 8. 時間預算 + 優先級（使用者時間有限）
+
+1. **最高**：Phase 0–2（资产验证 + 骨架 + 校准闸）——核心 novelty viability
+2. **高**：Phase 3（precision/false-accept 评测）——主判据
+3. **中**：Phase 4（消融 rigor）
+4. **必做**：Phase 6（分析 + 报告 + tables/figures）——使用者交付物，无论如何完成
+5. **stretch**：Phase 5.3（外部 benchmark 对齐）
