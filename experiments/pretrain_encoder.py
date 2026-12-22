@@ -259,11 +259,20 @@ def main() -> int:
     # Precompute anchor targets: GMM posteriors depend only on the (fixed)
     # clean mel, so compute once for all chunks instead of per-step numpy on
     # CPU -- the per-step posterior was the bottleneck leaving the GPU idle.
+    # 960h scale: the full posterior (709276, 401, 64) float32 = 72.9 GB no
+    # longer fits on-GPU, and torch.cat would need a 2nd copy there (135 GiB >
+    # 94.97 GiB) -> CUDA OOM. Move each chunk to CPU RAM as computed (GPU holds
+    # one chunk transiently; memory stays flat) and concat on CPU. The training
+    # loop already does post_all[idx].to(device) per step, so a CPU-resident
+    # post_all is correct and keeps GPU memory bounded.
     t_pre = time.time()
     post_all = torch.cat(
-        [gmm_fn(mels[b : b + 512]) for b in range(0, mels.shape[0], 512)], dim=0
+        [gmm_fn(mels[b : b + 512]).cpu() for b in range(0, mels.shape[0], 512)], dim=0
     )
-    log(f"posteriors precomputed {tuple(post_all.shape)} in {time.time() - t_pre:.1f}s")
+    log(
+        f"posteriors precomputed {tuple(post_all.shape)} on {post_all.device} "
+        f"in {time.time() - t_pre:.1f}s"
+    )
 
     encoder = JEPAEncoder(**ENC).to(device)
     masked_predictor = MaskedLatentPredictor(**PRED).to(device)
