@@ -57,7 +57,11 @@ def roc(scores: np.ndarray, labels: np.ndarray) -> tuple[np.ndarray, np.ndarray,
     N = max(1, int((y == 0).sum()))
     tpr = np.concatenate([[0.0], np.cumsum(y == 1) / P])
     fpr = np.concatenate([[0.0], np.cumsum(y == 0) / N])
-    auc = float(np.trapz(tpr, fpr))
+    # pairwise Mann-Whitney AUC (numpy 2.0 dropped np.trapz)
+    pos = scores[labels == 1]; neg = scores[labels == 0]
+    gt = float((pos[:, None] > neg[None, :]).sum())
+    eq = float((pos[:, None] == neg[None, :]).sum())
+    auc = (gt + 0.5 * eq) / (len(pos) * len(neg))
     return fpr, tpr, auc
 
 
