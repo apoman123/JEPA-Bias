@@ -63,6 +63,7 @@ def load_chunk_mels(
     device: str,
     crop_sec: float = 4.0,
     max_chunks: int | None = None,
+    segments_dir: str = "segments",
 ) -> torch.Tensor:
     """Crop clean segments to fixed windows and compute log-mel.
 
@@ -72,6 +73,8 @@ def load_chunk_mels(
         device: Device for the STFT.
         crop_sec: Crop length in seconds (equal length keeps batches valid).
         max_chunks: Optional cap on the total chunk count.
+        segments_dir: Segment pool dir under DATA_DIR (``segments_116h`` for
+            the Improvement-6 scale-up learning curve).
 
     Returns:
         Float32 tensor of shape (N, n_mels, T) on CPU.
@@ -79,7 +82,7 @@ def load_chunk_mels(
     crop_samples = int(crop_sec * SAMPLE_RATE)
     chunks: list[np.ndarray] = []
     for split in splits:
-        blob = np.load(DATA_DIR / "segments" / f"{split}.npz")
+        blob = np.load(DATA_DIR / segments_dir / f"{split}.npz")
         flat, offsets = blob["waveforms"], blob["offsets"]
         for i, o in enumerate(offsets):
             e = offsets[i + 1] if i + 1 < len(offsets) else flat.size
@@ -177,7 +180,13 @@ def main() -> int:
     parser.add_argument("--checkpoint-every", type=int, default=500)
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--grad-clip", type=float, default=1.0)
+    parser.add_argument("--segments-dir", type=str, default="segments",
+                        help="segment pool dir under DATA_DIR (segments_116h for scale-up)")
+    parser.add_argument("--output-dir", type=str, default="encoder_pretrain",
+                        help="output dir under OUT_DIR (encoder_pretrain_116h for scale-up)")
     args = parser.parse_args()
+    global PRETRAIN_DIR  # allow --output-dir override (learning-curve stages)
+    PRETRAIN_DIR = OUT_DIR / args.output_dir
 
     device, gpu_name = common.get_device()
     log(f"device: {gpu_name}")
@@ -188,7 +197,7 @@ def main() -> int:
     frontend = scoring.make_frontend()
     mels = load_chunk_mels(
         args.splits.split(","), frontend, device,
-        crop_sec=4.0, max_chunks=args.max_chunks,
+        crop_sec=4.0, max_chunks=args.max_chunks, segments_dir=args.segments_dir,
     )
     n_mels, T = mels.shape[1], mels.shape[2]
     if args.win_len >= T:

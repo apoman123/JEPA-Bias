@@ -8,6 +8,45 @@
 
 ---
 
+## 0.5 方向更新 v2.0（2026-12-22・用戶指示：ACL 投稿等級・大規模・嚴謹・細節）
+
+**決策**：Mode A + Mode B 都做；**Mode B 擴大規模到足夠大**（用戶提供算力，目標 ACL 投稿）。實驗必须 rigorous + 足够细节 + competitive parity 完整。
+
+### Mode B 規模化学习曲线（Improvement 6・主轴）
+
+| Stage | 预训练数据 | 规模 | 来源 | 状态 |
+|---|---|---|---|---|
+| A（基线） | rare5k 采样 | 9.75h | `segments/{train,dev}.npz`（现有） | ✅ Mode B AUC 0.51 |
+| B | rare5k 全量重切 | ~116h | `data/raw/librispeech_rare5k` parquet（磁盘就绪） | 进行中 |
+| C | full LibriSpeech | ~960h | OpenSLR train-clean-100/360 + train-other-500（~61GB・需下载 + FLAC 预处理） | 待下载 |
+
+- 每个 scale：预训练 encoder（大 batch 256+）→ 重训 verifier（**3 seeds {0,1,2}**）→ 评 Mode B AUC + Mode A AUC + Gate 2（present/absent/nearmiss sep）+ E2E。
+- **学习曲线判据（S-e）**：Mode B AUC vs scale 趋势 + seed variance + AUC bootstrap 95% CI。无论好坏诚实记录。
+- **诚实风险 + 备选槓桿**：ed-1 fundamental 难（近错诱饵差一个音素），纯数据规模未必全救 Mode B。若 960h 仍 < CAR+0.03：(a) 严谨负面结果 + 根因分析；(b) 触发 **ed-3+ 更 distant 诱饵**（反事实间隔可学）或**更大模型**（5.18M→更大，算力允许）作 RQ3 对照。
+- Mode A（presence）作为可辩护正面结果并行维持（赢 CAR：Gate2 0.72>0.60、E2E recall 0.335>0.125）。
+
+### ACL rigor 要求（每个实验都要）
+
+1. **多 seeds**：主实验 ≥3 seeds（{0,1,2}），报 mean ± std + seed variance。
+2. **统计显著性**：AUC bootstrap 95% CI；Mode A vs CAR、Mode B vs CAR 做 paired test（per-utterance scores，Wilcoxon signed-rank）。
+3. **Pre-registration**：成功判据 S-a~S-e 开跑前写死（§0），不 post-hoc 调门槛。
+4. **完整消融（RQ3）**：CED on/off、mining、similarity-CNN、scale、mode、anchor、windows × seeds（§7 矩阵）。
+5. **Competitive parity 完整**：B-WER/U-WER/R/P/F1/FA/KER vs N（0/100/1000[/5000]）+ 整体 WER + 消融 + 学习曲线（§1.1 对标表全数出现）。
+6. **偏差诚实记录**：Whisper bias-list size cap（N=5000 可能撞 prompt token 限制——若撞，诚实记录 + chunked/logit-processor 方案）；alpha_gate grid；ref-text 修复（下）。
+
+### E2E ref-text 修复（parity 正确性硬前提・必须先做）
+
+**问题**（实测确认）：e2e_pos item 的 `it["text"]`（参考文本）**不含被插入的 hotword**（hotword 只插进音频、`pos_span_s` 是音频时间位置）。实测 word='mess'/'minor'/'model' 均不在 ref text。
+**后果**：b_wer=0（bias_set 跟 ref token 零交集 → b_tokens=0）、u_wer 飙成整体 WER（hotword 从音频被正确转录但 ref 没它 → 算 insertion error）。recall/F1/FA 有效（量测音频 hotword 识别）。
+**修复**：`stage_insert` 把 hotword 按插入位置更新进参考文本（word-level）→ 重建 e2e_pos/e2e_anti → 重跑 E2E → b_wer/u_wer 才有意义。ACL parity 硬前提（reviewer 会查 B-WER）。
+
+### 规模「足够大」的界定（ACL 意义）
+
+- LibriSpeech 全量 ~960h 是 clean read speech 天花板（音素判别最对口）。960h = 基线 100×，学习曲线 9.75h→116h→960h 跨足够 wide、meaningful。
+- proposal ambition 1k-10k h：若 960h 不够、需 >1k h，额外 corpora（GigaSpeech ~10k h YouTube audio・较噪）为可选扩展——优先做满 clean 的 960h。
+
+---
+
 ## 0. 目標 + 成功判據（pre-registered，開跑前寫死）
 
 **核心目標**
