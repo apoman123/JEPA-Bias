@@ -26,7 +26,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 |--------|----------|------|
 | **WS1 核心**（校準闸 vs heuristic 闸）| sa-0-bbf3c60a（deleg_40c86260）| Phase 0 资产验证完成（词表隔离 0 overlap ✓、缓存 ✓）、benchmarking gate throughput、写 v2 harness（校準闸 + E2E）中 |
 | **WS4 scaling**（9.75h/116h/960h）| sa-0-cadf3a81（deleg_281d6f58）| 960h 预训练跑中（28000 steps @ batch 1024，CPU 加载阶段）+ 9.75h gate ladder 第一级跑中 + chain 自动化（预训练完成自动接 960h ladder + analysis）|
-| **WS3 bilingual 数据 prep** | （本轮新 dispatch）| AISHELL-1 可用性 + 下载 + 中文热词表 + prep 中 |
+| **WS3 bilingual 数据 prep** | （本轮新 dispatch）| 可用性确认 ✓（OpenSLR-33 直连可下；**HF 镜像不完整 100/400 spk** → 改官方 tarball）；下载跑中（8 路并行 resumable，~5 MB/s）；中文热词构造器 + prep pipeline 已建成 smoke test ✓；待下载完成跑全量 |
 
 ### Server（551a-t，apoman@192.168.39.171，GPU1）
 - 960h 预训练 + gate ladder + chain script 跑中（GPU1，`CUDA_VISIBLE_DEVICES=1`，SSH 断线存活）。

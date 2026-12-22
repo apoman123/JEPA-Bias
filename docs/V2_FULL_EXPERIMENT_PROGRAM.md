@@ -35,8 +35,8 @@
 - [ ] **S2.5** distractor 扫描 N∈{0,100,500,1000,2000} + ≥3 seeds + paired bootstrap CI / McNemar
 
 ### WS3 — Bilingual（英文 + 簡體中文）
-- [ ] **S3.1** 英文：LibriSpeech rare5k（已有，116.72h）
-- [ ] **S3.2** 簡體中文：AISHELL-1（國語 Mandarin/簡體）——**資料可用性確認 + 下载 + 中文熱詞表构造**（對齊 AFG-Bias AISHELL-1 設定）
+- [x] **S3.1** 英文：LibriSpeech rare5k（已有，116.72h）——`data/hf/librispeech_rare5k/`（36,801 utt / 116.72h，conversion_stats 2026-12-21）+ `experiments/data/inserted/`（train 3000 / gate 1800 / e2e_pos 400 / e2e_anti 300）；词表隔离 0 overlap 已由 WS1 Phase 0 验证（core/rare_pool/distractor pairwise disjoint）
+- [~] **S3.2** 簡體中文：AISHELL-1（國語 Mandarin/簡體）——**資料可用性確認 + 下载 + 中文熱詞表构造**（對齊 AFG-Bias AISHELL-1 設定）。**进度（2026-12-22 夜）**：可用性已確認——OpenSLR-33 官方 tarball（data_aishell.tgz 15,582,913,665 B ≈ 14.5 GiB）server 可直连下载（实测 ~5 MB/s，8 路并行 resumable chunked downloader `scripts/ws3_aishell_download.sh`，下载中）；**重要发现：HF 镜像 AISHELL/AISHELL-1 只有 100/400 speakers（S0002–S0101，3.71 GB）= 不完整**（repo manifest 原指向该镜像 → 已记录，改用官方 OpenSLR）；中文熱詞表构造器已建成 + smoke test 通过（`scripts/ws3_zh_hotwords.py`：jieba POS 專名候選 + repo M0 n-gram 池、train-only 来源、60/20/20 disjoint blocks 斷言、SeACo-AISHELL1-NE 對齊資產 verbatim 拷貝 + 計數復驗 1334/600/371 + 808/400/226 全 match）；preprocess pipeline（verify/convert/segments）已建成（`scripts/ws3_aishell_prep.py`，unified arrow schema + 16 kHz mono 验证 + EN-mirror 背景池）。**待下载完成后跑全量**（ETA 当夜）
 - [ ] **S3.3** 同方法双语跑（校準闸 vs SOTA baselines，同一 harness）
 - [ ] **S3.4**（stretch）中文同音詞壓力集（呼應 CBCB/AFG-Bias；RC1 邊界探索）
 
