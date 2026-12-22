@@ -16,12 +16,18 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from prever_bias.models.calibrator import IsotonicCalibrator
 from prever_bias.models.encoder import JEPAEncoder, MaskedLatentPredictor
 from prever_bias.models.predictor import ConditionalPredictor
 from prever_bias.models.text_tower import PhonemeSubwordTower
-from prever_bias.training.losses import anchor_weight_schedule, verifier_loss, window_residual
+from prever_bias.training.losses import (
+    anchor_weight_schedule,
+    phoneme_aligned_residual,
+    verifier_loss,
+    window_residual,
+)
 from prever_bias.training.masking import (
     apply_window_mask,
     residual_normalize,
@@ -72,6 +78,11 @@ class VerifierConfig:
     margin: float = 0.5
     lam_c: float = 0.0  # CED contrastive weight (Phase 2 improvement 1); 0 = off
     tau: float = 0.1  # CED InfoNCE temperature
+    # Phase-1 Mode B improvements (all default OFF; baseline behaviour preserved)
+    disc_head: bool = False  # 1b: discriminative presence head h(z_W, e_h_pos, e_h_nm)
+    lam_disc: float = 0.0  # BCE weight for the discriminative head (0 = untrained)
+    disc_hidden: int = 256  # hidden width of the discriminative head MLP
+    residual_mode: str = "mean"  # "mean" | "phoneme_max" (1a phoneme-aligned residual)
     anchor_weight_start: float = 1.0
     anchor_weight_end: float = 0.1
     anchor_decay_frac: float = 0.3
@@ -177,6 +188,19 @@ class VerifierModel(nn.Module):
         # space (d_out) so PARCO-style InfoNCE contrasts it against e_h(pos)
         # vs e_h(near-miss). Unused (random init) when lam_c == 0.
         self.ced_proj = nn.Linear(config.d_model, config.d_out)
+        # Discriminative presence head (Phase-1 improvement 1b): maps pooled
+        # clean candidate-window latents + hotword embedding interactions to a
+        # presence logit, trained with BCE against the presence label. None
+        # when config.disc_head is False (baseline behaviour).
+        self.disc_head = (
+            nn.Sequential(
+                nn.Linear(config.d_model + 3 * config.d_out, config.disc_hidden),
+                nn.ReLU(),
+                nn.Linear(config.disc_hidden, 1),
+            )
+            if config.disc_head
+            else None
+        )
 
     def _predict_residual(
         self,
@@ -230,7 +254,11 @@ class VerifierModel(nn.Module):
 
         Returns:
             Dict with keys: r_a_raw (B,), r_nm_raw (B,), s (B,) normalized
-            Mode B score, r_controls (B, K), anchor_logits (B, T, K).
+            Mode B score, s_contrast (B,) CED-contrastive diagnostic score
+            (Phase-1 improvement 1c; meaningful only when lam_c > 0 trained
+            ced_proj), r_controls (B, K), anchor_logits (B, T, K), plus
+            disc_logit/disc_prob (B,) when config.disc_head is enabled
+            (Phase-1 improvement 1b).
         """
         b, t = mel.shape[0], mel.shape[2]
         # GPU path: masks/offsets built below are CPU tensors; the predictor
@@ -275,9 +303,24 @@ class VerifierModel(nn.Module):
         k_ctrl = min(len(c) for c in control_spans)
         if k_ctrl < 1:
             raise ValueError("scoring requires at least one control window per utterance")
+
+        # residual pooling: "mean" (default) averages the whole window;
+        # "phoneme_max" (Phase-1 improvement 1a) pools per-phoneme segment
+        # residuals with max, concentrating the signal on the most
+        # discordant phoneme instead of diluting it over the window.
+        use_phoneme_pool = self.config.residual_mode == "phoneme_max"
+        phoneme_counts = (
+            (phoneme_ids != 0).sum(dim=1).tolist() if use_phoneme_pool else None
+        )  # non-pad phonemes per item
+
+        def _pool(p: torch.Tensor, tgt: torch.Tensor) -> torch.Tensor:
+            if use_phoneme_pool:
+                return phoneme_aligned_residual(p, tgt, phoneme_counts, mode="max")
+            return window_residual(p, tgt)
+
         r_ctrl_list: list[torch.Tensor] = []
         pred_pos = self.predictor(states, key_mask_1d, offsets, e_h_pos)
-        r_a = window_residual(pred_pos, target_all[:, 0, :, :])  # (B,)
+        r_a = _pool(pred_pos, target_all[:, 0, :, :])  # (B,)
         # All control windows share ONE prediction: the inputs (masked
         # context, window offsets, e_h_pos) are identical across controls --
         # only the target span differs. Recomputing inside the loop would be
@@ -285,12 +328,12 @@ class VerifierModel(nn.Module):
         # statistically inconsistent with r_a.
         pred_ctrl = self.predictor(states, key_mask_1d, offsets, e_h_pos)
         for span_idx in range(1, 1 + k_ctrl):
-            r_ctrl_list.append(window_residual(pred_ctrl, target_all[:, span_idx, :, :]))
+            r_ctrl_list.append(_pool(pred_ctrl, target_all[:, span_idx, :, :]))
         r_controls = torch.stack(r_ctrl_list, dim=1)  # (B, K)
 
         # near-miss residual (Mode B counterfactual), same normalization inputs
         pred_nm = self.predictor(states, key_mask_1d, offsets, e_h_nm)
-        r_nm = window_residual(pred_nm, target_all[:, 0, :, :])
+        r_nm = _pool(pred_nm, target_all[:, 0, :, :])
 
         z_a = residual_normalize(r_a, r_controls)
         z_nm = residual_normalize(r_nm, r_controls)
@@ -300,11 +343,26 @@ class VerifierModel(nn.Module):
         # into the hotword-embedding space, contrasted against e_h(pos/nm).
         ced_anchor = self.ced_proj(pred_pos.mean(dim=1))  # (B, d_out)
 
-        return {
+        # Phase-1 improvement 1c: CED-contrastive score -- the similarity
+        # structure the CED loss (lam_c > 0) actually shapes, fixing the
+        # score/training decoupling (the residual-gap s never used ced_proj).
+        # Diagnostic output only: it does not alter s or any training term.
+        s_contrast = (
+            F.cosine_similarity(ced_anchor, e_h_pos, dim=-1)
+            - F.cosine_similarity(ced_anchor, e_h_nm, dim=-1)
+        )
+
+        # Phase-1 improvement 1b: discriminative presence head on pooled
+        # clean candidate-window latents + hotword embedding interactions.
+        # z_W is the (detached) encoder target -- the head learns the
+        # decision boundary on the current representations while the
+        # encoder itself is shaped by the other loss terms.
+        out: dict[str, torch.Tensor] = {
             "r_a_raw": r_a,
             "r_nm_raw": r_nm,
             "r_controls": r_controls,
             "s": s,
+            "s_contrast": s_contrast,
             "anchor_logits": anchor_logits,
             "target": target_all[:, 0, :, :],
             # Reuse the prediction that produced r_a: recomputing here would
@@ -316,6 +374,13 @@ class VerifierModel(nn.Module):
             "e_h_pos": e_h_pos,
             "neg_embs": e_h_nm.unsqueeze(1),  # (B, 1, d_out): K=1 hard negative
         }
+        if self.disc_head is not None:
+            z_w_pooled = target_all[:, 0, :, :].mean(dim=1)  # (B, d_model)
+            x = torch.cat([z_w_pooled, e_h_pos, e_h_nm, e_h_pos - e_h_nm], dim=-1)
+            disc_logit = self.disc_head(x).squeeze(-1)  # (B,)
+            out["disc_logit"] = disc_logit
+            out["disc_prob"] = torch.sigmoid(disc_logit)
+        return out
 
     def forward(
         self,
@@ -353,6 +418,10 @@ def build_param_groups(model: VerifierModel, config: VerifierConfig) -> list[dic
     # predictor LR (it maps the predictor representation into e_h space).
     if hasattr(model, "ced_proj"):
         groups.append({"params": list(model.ced_proj.parameters()), "lr": config.lr_predictor})
+    # Discriminative presence head (Phase-1 improvement 1b); absent when
+    # config.disc_head is False.
+    if getattr(model, "disc_head", None) is not None:
+        groups.append({"params": list(model.disc_head.parameters()), "lr": config.lr_predictor})
     return groups
 
 
@@ -389,7 +458,10 @@ def train_verifier(
     Each batch dict needs: mel (B, n_mels, T), candidate_spans,
     control_spans, phoneme_ids, char_ids, nm_phoneme_ids, nm_char_ids,
     phoneme_counts (list[int], for window sanity -- unused here), and
-    optionally gmm_posteriors (B, T, K).
+    optionally gmm_posteriors (B, T, K) and presence_label (B,) float
+    (1 = hotword present, 0 = absent-type negative; enables the label-aware
+    margin and, with config.disc_head + lam_disc > 0, the discriminative-head
+    BCE term).
 
     Args:
         model: Verifier model (moved to device in place).
@@ -441,6 +513,9 @@ def train_verifier(
                 posteriors = gmm_posteriors_fn(mel)
             if posteriors is not None:
                 posteriors = posteriors.to(device)
+            presence_label = batch.get("presence_label")
+            if presence_label is not None:
+                presence_label = presence_label.to(device)
             loss, parts = verifier_loss(
                 outputs["pred_pos"],
                 outputs["target"],
@@ -455,6 +530,9 @@ def train_verifier(
                 neg_embs=outputs.get("neg_embs"),
                 lam_c=config.lam_c,
                 tau=config.tau,
+                presence_labels=presence_label,
+                disc_logit=outputs.get("disc_logit"),
+                lam_disc=config.lam_disc,
             )
         optimizer.zero_grad(set_to_none=True)
         loss.backward()

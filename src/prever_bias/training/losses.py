@@ -47,6 +47,74 @@ def window_residual(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
     return (1.0 - cos).mean(dim=1)
 
 
+def phoneme_aligned_residual(
+    pred: torch.Tensor,
+    target: torch.Tensor,
+    phoneme_counts: torch.Tensor | list[int],
+    mode: str = "max",
+) -> torch.Tensor:
+    """Phoneme-segment pooled residual (Phase-1 Mode B improvement 1a).
+
+    Splits each item's per-frame ``1 - cos(pred, target)`` into
+    ``phoneme_counts[b]`` equal-duration segments (one per hotword phoneme,
+    following the §12.3 duration model where the window length is the
+    phoneme count x ms_per_phoneme) and pools the SEGMENT residuals instead
+    of averaging the whole window. This keeps a discriminative mismatch
+    confined to one or two phonemes from being diluted by the remaining
+    window frames (root cause RC2 in docs/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md).
+
+    Args:
+        pred: (B, W, d) predicted latents.
+        target: (B, W, d) ground-truth latents.
+        phoneme_counts: Per-item phoneme count (list or tensor, length B).
+        mode: "max" pools the max segment residual (most discordant
+            phoneme); "topk" pools the mean of the top ``max(1, n // 2)``
+            segments; "mean" averages all segment residuals (sanity
+            equivalent to :func:`window_residual` up to integer rounding).
+
+    Returns:
+        (B,) pooled residual per item. Items whose phoneme count exceeds W
+        (window shorter than one frame per phoneme) fall back to the
+        whole-window mean.
+
+    Raises:
+        ValueError: on shape mismatch between pred and target, or a
+            phoneme_counts length that disagrees with the batch size.
+    """
+    if pred.shape != target.shape:
+        raise ValueError(f"shape mismatch: pred {tuple(pred.shape)} vs target {tuple(target.shape)}")
+    counts = (
+        phoneme_counts.tolist() if torch.is_tensor(phoneme_counts) else list(phoneme_counts)
+    )
+    counts = [int(c) for c in counts]
+    if len(counts) != pred.shape[0]:
+        raise ValueError(
+            f"phoneme_counts length {len(counts)} != batch size {pred.shape[0]}"
+        )
+    if mode not in ("max", "topk", "mean"):
+        raise ValueError(f"unknown pooling mode '{mode}' (expected max/topk/mean)")
+    per_frame = 1.0 - F.cosine_similarity(pred, target, dim=-1)  # (B, W)
+    w = pred.shape[1]
+    out: list[torch.Tensor] = []
+    for b, n_ph in enumerate(counts):
+        pf = per_frame[b]
+        if n_ph < 1 or w < n_ph:
+            out.append(pf.mean())  # degenerate: whole-window mean fallback
+            continue
+        # equal-duration segments; integer boundaries via proportional rounding
+        bounds = [int(round(i * w / n_ph)) for i in range(n_ph + 1)]
+        seg_vals = [pf[bounds[i] : bounds[i + 1]].mean() for i in range(n_ph)]
+        stacked = torch.stack(seg_vals)  # (n_ph,)
+        if mode == "max":
+            out.append(stacked.max())
+        elif mode == "topk":
+            k = max(1, n_ph // 2)
+            out.append(stacked.topk(min(k, n_ph)).values.mean())
+        else:
+            out.append(stacked.mean())
+    return torch.stack(out)
+
+
 def margin_loss(presence_score: torch.Tensor, margin: float) -> torch.Tensor:
     """Hinge loss on the Mode B counterfactual gap s(w) = r(w') - r(w).
 
@@ -160,6 +228,9 @@ def verifier_loss(
     neg_embs: torch.Tensor | None = None,
     lam_c: float = 0.0,
     tau: float = 0.1,
+    presence_labels: torch.Tensor | None = None,
+    disc_logit: torch.Tensor | None = None,
+    lam_disc: float = 0.0,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Combine verifier losses.
 
@@ -179,12 +250,26 @@ def verifier_loss(
         lam_c: CED contrastive loss weight (0 disables; keeps the Phase 1
             behaviour by default).
         tau: CED InfoNCE temperature.
+        presence_labels: Optional (B,) float presence labels (1 = hotword
+            present, 0 = absent-type negative). When given, the margin loss
+            becomes label-aware: negatives are pushed to s <= -margin
+            instead of s >= +margin (Phase-1 Mode B data fix). ``None``
+            preserves the historical all-present behaviour.
+        disc_logit: Optional (B,) discriminative-head presence logit
+            (Phase-1 improvement 1b); trained with BCE when ``lam_disc > 0``
+            and ``presence_labels`` is given.
+        lam_disc: Discriminative-head BCE weight (0 disables).
 
     Returns:
         Tuple (total_loss, parts) where parts holds detached float components.
     """
     l_pred = prediction_loss(pred, target)
     l_margin = margin_loss(presence_score, margin)
+    if presence_labels is not None:
+        # label-aware margin: flip the hinge direction for absent-type
+        # negatives so they are pushed BELOW -margin, not above +margin.
+        sign = 2.0 * presence_labels.to(dtype=presence_score.dtype) - 1.0
+        l_margin = margin_loss(presence_score * sign, margin)
     total = l_pred + lam_m * l_margin
     parts = {"l_pred": float(l_pred.detach()), "l_margin": float(l_margin.detach())}
     if anchor_logits is not None and gmm_posteriors is not None:
@@ -196,5 +281,11 @@ def verifier_loss(
         l_ced = contrastive_entity_loss(ced_repr, pos_emb, neg_embs, tau)
         total = total + lam_c * l_ced
         parts["l_ced"] = float(l_ced.detach())
+    if lam_disc > 0 and disc_logit is not None and presence_labels is not None:
+        l_disc = F.binary_cross_entropy_with_logits(
+            disc_logit, presence_labels.to(dtype=disc_logit.dtype)
+        )
+        total = total + lam_disc * l_disc
+        parts["l_disc"] = float(l_disc.detach())
     parts["total"] = float(total.detach())
     return total, parts

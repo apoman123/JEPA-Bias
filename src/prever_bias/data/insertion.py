@@ -501,6 +501,49 @@ def build_training_batch(
     )
 
 
+def sample_negative_span_s(
+    n_samples: int,
+    word: str,
+    g2p_fn,
+    hop: int = 160,
+    sample_rate: int = 16000,
+    ms_per_phoneme: tuple[float, float] = (60.0, 80.0),
+    rng: np.random.Generator | None = None,
+) -> tuple[float, float]:
+    """Sample a synthetic candidate window (start_s, end_s) for a negative item.
+
+    Non-inserted (absent-type) train items carry no recorded span, so the
+    candidate window must be CONSTRUCTED for them. Convention: a uniform
+    random start frame over the utterance with the phoneme-count duration
+    estimate (§12.3, same ``estimate_window_frames`` used for positives),
+    clamped so the window fits; deterministic given ``rng``. The window is
+    a scoring anchor for the hotword-conditioned predictor -- it does NOT
+    claim the word is present (the presence label carries that).
+
+    Args:
+        n_samples: Waveform length in samples.
+        word: Query hotword (drives the phoneme-count window estimate).
+        g2p_fn: Grapheme-to-phoneme function.
+        hop: Mel hop size in samples.
+        sample_rate: Waveform sample rate in Hz.
+        ms_per_phoneme: (min, max) ms per phoneme for the duration estimate.
+        rng: Optional numpy Generator (deterministic sampling).
+
+    Returns:
+        Tuple (start_s, end_s) in seconds.
+    """
+    r = rng if rng is not None else np.random.default_rng(0)
+    n_frames = max(1, int(n_samples) // hop)  # approximate mel frame count
+    n_ph = max(1, len(g2p_fn(word)))
+    win = estimate_window_frames(
+        n_ph, hop=hop, sample_rate=sample_rate, ms_per_phoneme=ms_per_phoneme, rng=r
+    )
+    win = max(1, min(win, n_frames))
+    hi = n_frames - win  # inclusive upper bound for the start frame
+    s = int(r.integers(0, hi + 1)) if hi > 0 else 0
+    return s * hop / sample_rate, (s + win) * hop / sample_rate
+
+
 def make_synthetic_hotwords(
     n: int,
     rng: np.random.Generator | None = None,

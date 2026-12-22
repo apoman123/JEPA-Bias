@@ -256,6 +256,24 @@ def main() -> int:
     parser.add_argument("--lam-m", type=float, default=None, help="Override margin loss weight")
     parser.add_argument("--lam-c", type=float, default=None, help="CED contrastive weight (improvement 1)")
     parser.add_argument("--ced-tau", type=float, default=None, help="CED InfoNCE temperature")
+    parser.add_argument(
+        "--include-negatives", action="store_true",
+        help="Also train on non-inserted (absent-type) items as presence-label-0 "
+        "negatives (Phase-1 Mode B data fix; default off)",
+    )
+    parser.add_argument(
+        "--disc-head", action="store_true",
+        help="Enable the discriminative presence head (Phase-1 improvement 1b; "
+        "requires --include-negatives or batches carrying presence_label)",
+    )
+    parser.add_argument(
+        "--lam-disc", type=float, default=None,
+        help="BCE weight for the discriminative head (default 1.0 when --disc-head)",
+    )
+    parser.add_argument(
+        "--residual-mode", type=str, default=None, choices=["mean", "phoneme_max"],
+        help="Residual pooling: phoneme-aligned max (Phase-1 improvement 1a)",
+    )
     parser.add_argument("--output-dir", type=str, default=None, help="Override output dir (default outputs/experiments/verifier_v0)")
     args = parser.parse_args()
 
@@ -278,6 +296,16 @@ def main() -> int:
         cfg["training"]["lam_c"] = args.lam_c
     if args.ced_tau is not None:
         cfg["training"]["tau"] = args.ced_tau
+    if args.include_negatives:
+        cfg["training"]["include_negatives"] = True
+    if args.disc_head:
+        cfg["training"]["disc_head"] = True
+    if args.lam_disc is not None:
+        cfg["training"]["lam_disc"] = args.lam_disc
+    elif args.disc_head:
+        cfg["training"]["lam_disc"] = 1.0  # head needs a weight to train at all
+    if args.residual_mode is not None:
+        cfg["training"]["residual_mode"] = args.residual_mode
     common.set_seed(int(cfg["seed"]))
 
     vocab = common.read_json(common.DATA_DIR / "vocab" / "vocab.json")
@@ -314,6 +342,7 @@ def main() -> int:
             train_waves, train_items, frontend, phoneme_vocab, char_vocab, g2p,
             control_windows=vcfg.control_windows, batch_size=args.batch_size,
             nm_fallback=vocab["distractors"], seed=int(cfg["seed"]),
+            include_negatives=bool(cfg["training"].get("include_negatives", False)),
         )
         log(f"training batches: {len(batches)}")
         gmm = fit_gmm(batches, int(cfg["gmm"]["n_clusters"]), int(cfg["seed"]))
@@ -395,6 +424,26 @@ def main() -> int:
         }
     log(f"verifier gate: AUC={auc_v:.4f} sep={sep_v:.3f} per-class={per_class}")
 
+    # ---- Mode B diagnostics: present-vs-rest AND present-vs-nearmiss AUC ----
+    # The near-miss cut is the Mode B acceptance metric (docs/MODEB_
+    # DIAGNOSIS_AND_IMPROVEMENTS.md D2/D3): nearmiss items are labelled 0,
+    # present items 1; absent items are excluded from this subset.
+    class_arr = np.asarray(v["class_ids"])
+    nm_mask = np.isin(class_arr, ["present", "nearmiss"])
+    nm_labels = (class_arr[nm_mask] == "present").astype(int)
+    modeb = {
+        "present_vs_rest_s": round(auc_v, 4),
+        "present_vs_nearmiss_s": round(float(roc_auc(v["s"][nm_mask], nm_labels)), 4),
+    }
+    for key in ("disc_logit", "s_contrast"):
+        arr = v.get(key)
+        if arr is not None:
+            modeb[f"present_vs_rest_{key}"] = round(float(roc_auc(arr, labels)), 4)
+            modeb[f"present_vs_nearmiss_{key}"] = round(
+                float(roc_auc(arr[nm_mask], nm_labels)), 4
+            )
+    log(f"modeb AUCs: {modeb}")
+
     # ---- Gate 2: CAR baseline on identical windows -------------------------
     import car_baseline
 
@@ -439,6 +488,7 @@ def main() -> int:
             "gmm_entropy": round(float(entropy), 4) if entropy is not None else None,
         },
         "per_class": per_class,
+        "modeb": modeb,
         "verifier": {
             "auc": round(auc_v, 4),
             "fpr_at_95tpr": round(float(fpr_at_tpr(v["s"], labels, 0.95)), 4),
@@ -449,10 +499,15 @@ def main() -> int:
         "calibration": calib_report,
     }
     common.write_json(VERIFIER_DIR / "gate2_results.json", results)
+    npz_extra = {
+        "disc_logit": v["disc_logit"], "disc_prob": v["disc_prob"],
+        "s_contrast": v["s_contrast"],
+    }
     np.savez_compressed(
         VERIFIER_DIR / "gate2_scores.npz",
         s=v["s"], r_a=v["r_a_raw"], labels=labels, car=car_scores,
         class_ids=np.asarray(v["class_ids"]), cross_tts=cross_tts,
+        **{k: arr for k, arr in npz_extra.items() if arr is not None},
     )
     log(f"results -> {VERIFIER_DIR / 'gate2_results.json'}")
     return 0

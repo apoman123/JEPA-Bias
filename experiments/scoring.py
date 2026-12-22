@@ -99,12 +99,31 @@ def build_training_batches(
     batch_size: int = 8,
     nm_fallback: list[str] | None = None,
     seed: int = 0,
+    include_negatives: bool = False,
 ) -> list[dict]:
     """Build verifier training batches from inserted train-set items.
 
     Items without a recorded near-miss decoy get a deterministic fallback
     word (from ``nm_fallback``) so the margin loss always has a valid
     counterfactual prior.
+
+    When ``include_negatives`` is True, non-inserted (absent-type) items
+    are also emitted as negative examples with presence label 0 (present
+    items get label 1) -- the Phase-1 Mode B data fix for the 578
+    discarded negatives. Negatives carry no recorded span, so a candidate
+    window is CONSTRUCTED for them: a uniform random start frame over the
+    utterance at the phoneme-count duration estimate (§12.3,
+    :func:`prever_bias.data.insertion.sample_negative_span_s`), sampled
+    deterministically from ``seed``; the synthetic anchor occurrence is
+    recorded as kind="pos" only so ``build_training_batch`` accepts it --
+    it does not claim the word is present. Batches are then deterministically
+    shuffled (``default_rng(seed)``) so present and negative items mix
+    within each batch (stable BCE/margin statistics), and every batch
+    carries a ``presence_label`` float tensor (B,).
+
+    Default ``include_negatives=False`` keeps the historical present-only
+    behaviour byte-for-byte (same order, same RNG streams, no
+    ``presence_label`` key).
 
     Args:
         waveforms: Train-set waveforms (equal length by construction).
@@ -117,44 +136,71 @@ def build_training_batches(
         batch_size: Items per batch.
         nm_fallback: Fallback near-miss words (distractors).
         seed: Batch-construction RNG seed.
+        include_negatives: Also emit non-inserted items as presence-label-0
+            negatives (Phase-1 Mode B data fix).
 
     Returns:
         List of batch dicts (repo ``build_training_batch`` format).
     """
-    from prever_bias.data.insertion import build_training_batch
+    from prever_bias.data.insertion import build_training_batch, sample_negative_span_s
 
-    pairs = [
-        (i, w)
-        for i, (w, it) in enumerate(zip(waveforms, items))
-        if it.get("inserted") and it.get("pos_span_s") and it.get("word")
-    ]
+    records: list[tuple[int, int]] = []  # (item index, presence label)
+    for i, it in enumerate(items):
+        if it.get("inserted") and it.get("pos_span_s") and it.get("word"):
+            records.append((i, 1))
+        elif include_negatives and not it.get("inserted") and it.get("word"):
+            records.append((i, 0))
+    if include_negatives:
+        # deterministic shuffle so each batch mixes labels
+        order = np.random.default_rng(seed).permutation(len(records))
+        records = [records[int(k)] for k in order]
     nm_fallback = nm_fallback or ["zzfallback"]
     batches = []
-    for b in range(0, len(pairs), batch_size):
-        chunk = pairs[b : b + batch_size]
-        results = [rebuild_result(waveforms[i], items[i]) for i, _w in chunk]
-        words_pos = [items[i]["word"] for i, _w in chunk]
+    for b in range(0, len(records), batch_size):
+        chunk = records[b : b + batch_size]
+        rng_neg = np.random.default_rng(seed + 90000 + b)  # negative window sampling
+        results = []
+        words_pos = []
         words_nm = []
-        for j, (i, _w) in enumerate(chunk):
-            nm = items[i].get("nm_word")
-            if not nm or nm == items[i]["word"]:
+        labels = []
+        for j, (i, label) in enumerate(chunk):
+            it = items[i]
+            word = it["word"]
+            nm = it.get("nm_word")
+            if not nm or nm == word:
                 nm = nm_fallback[(b + j) % len(nm_fallback)]
+            words_pos.append(word)
             words_nm.append(nm)
-        batches.append(
-            build_training_batch(
-                results=results,
-                frontend=frontend,
-                words_pos=words_pos,
-                words_nm=words_nm,
-                phoneme_vocab=phoneme_vocab,
-                char_vocab=char_vocab,
-                control_windows=control_windows,
-                hop=HOP,
-                sample_rate=SAMPLE_RATE,
-                rng=np.random.default_rng(seed + 500 + b),
-                g2p_fn=g2p_fn,
-            )
+            labels.append(float(label))
+            if label == 1:
+                results.append(rebuild_result(waveforms[i], it))
+            else:
+                s_s, e_s = sample_negative_span_s(
+                    len(waveforms[i]), word, g2p_fn,
+                    hop=HOP, sample_rate=SAMPLE_RATE, rng=rng_neg,
+                )
+                results.append(
+                    InsertionResult(
+                        audio=np.asarray(waveforms[i], dtype=np.float32),
+                        occurrences=[Occurrence(word=word, start_s=s_s, end_s=e_s, kind="pos")],
+                    )
+                )
+        batch = build_training_batch(
+            results=results,
+            frontend=frontend,
+            words_pos=words_pos,
+            words_nm=words_nm,
+            phoneme_vocab=phoneme_vocab,
+            char_vocab=char_vocab,
+            control_windows=control_windows,
+            hop=HOP,
+            sample_rate=SAMPLE_RATE,
+            rng=np.random.default_rng(seed + 500 + b),
+            g2p_fn=g2p_fn,
         )
+        if include_negatives:
+            batch["presence_label"] = torch.tensor(labels, dtype=torch.float32)
+        batches.append(batch)
     return batches
 
 
@@ -191,13 +237,15 @@ def score_gate_set(
     Returns:
         Dict with s, r_a_raw, labels, class_ids, cand_spans (list of
         (start, end) frame tuples), and nm_scores (s when nm==query,
-        diagnostics).
+        diagnostics), plus disc_logit / disc_prob / s_contrast arrays
+        (None when the model/config does not produce them).
     """
     from prever_bias.data.insertion import collate_scoring_batch
 
     class_ids = {"present": 1, "absent": 0, "nearmiss": 0}
     scores, r_as, labels, spans_out = [], [], [], []
     r_cs_out = []
+    disc_logits, disc_probs, s_contrasts = [], [], []
     device = next(model.parameters()).device
     for b in range(0, len(waveforms), batch_size):
         chunk = list(range(b, min(b + batch_size, len(waveforms))))
@@ -233,6 +281,11 @@ def score_gate_set(
         scores.extend(float(v) for v in out["s"].tolist())
         r_as.extend(float(v) for v in out["r_a_raw"].tolist())
         r_cs_out.append(out["r_controls"].detach().cpu())
+        if "disc_logit" in out:  # Phase-1 improvement 1b
+            disc_logits.extend(float(v) for v in out["disc_logit"].tolist())
+            disc_probs.extend(float(v) for v in out["disc_prob"].tolist())
+        if "s_contrast" in out:  # Phase-1 improvement 1c
+            s_contrasts.extend(float(v) for v in out["s_contrast"].tolist())
         labels.extend(class_ids[items[i]["class"]] for i in chunk)
         spans_out.extend(batch["candidate_spans"])
     return {
@@ -242,6 +295,9 @@ def score_gate_set(
         "labels": np.asarray(labels),
         "class_ids": [items[i]["class"] for i in range(len(items))],
         "cand_spans": spans_out,
+        "disc_logit": np.asarray(disc_logits) if disc_logits else None,
+        "disc_prob": np.asarray(disc_probs) if disc_probs else None,
+        "s_contrast": np.asarray(s_contrasts) if s_contrasts else None,
     }
 
 
