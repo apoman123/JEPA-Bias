@@ -245,7 +245,28 @@ recorded as-is.
   `outputs/experiments/context_e2e/` + `context_summary.md` for the parent's
   tables/figures.
 
-## 5. Honest boundaries (what this can and cannot claim)
+## 6. Status (live log)
+
+- ✅ **Pilot signal analysis** (2026-12-22, server GPU1): cloze-LM selection AUC
+  0.53 (chance; random-background protocol), phonesim trace AUC 0.64,
+  P(true ∈ top-20 psim) = 0.987; semantic probe (masked-LM cloze on 16
+  hand-built contrastive sentences) 12/16.
+- ✅ **Implementation**: `context_scorer.py` (16 unit tests green, full suite
+  267 passed), `build_nearmiss_e2e.py` (NM-A 240 items / 50 curated pairs,
+  NM-B 60 sentences / 30 pairs), `run_context_e2e.py` (stages lmcal/e2e/
+  nearmiss; comparison family b11/b12/b13 + NM analogues + pairwise
+  w′-vs-w counterfactual metric), `analyze_context.py`.
+- ✅ **Smoke runs**: full pipeline verified end-to-end (tag smoke/smoke2).
+- ✅ **lmcal (full, gate words)**: candidate AUC cloze 0.4717 / psim 0.5816 /
+  fused 0.5677; θ_fused@5% = 1.2421 (cal TPR 0.170).
+- 🔄 **Full runs launched** (2026-12-22 ~11:40 server time, GPU1, parallel):
+  `--stage e2e` (3 seeds × N∈{0,100} × b6–b13 + k/weights/K-window ablations)
+  and `--stage nearmiss` (NM-A 240 × A1/A2 × 3 seeds × 9 methods; NM-B 60).
+  Logs: `logs/ctx_full_e2e.log`, `logs/ctx_full_nm.log`.
+- ⏭️ **Pending**: run completion → `analyze_context.py` → tables/figures handoff
+  (tidy CSVs + `context_summary.md` under `outputs/experiments/context_e2e/`).
+
+## 7. Honest boundaries (what this can and cannot claim)
 
 1. Random-background insertion ⇒ background semantics carry no hotword info;
    "LM context disambiguation" CANNOT beat phonetic-trace matching there. The
