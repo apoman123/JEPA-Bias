@@ -1,15 +1,16 @@
 # PreVer-Bias 完整實驗計畫（Experiment Plan）
 
 > **Status**: 🔄 進行中（會隨执行進度更新 checkbox）
-> **Last updated**: 2026-12-21
+> **Last updated**: 2026-12-22（Mode B 根因诊断 + Phase 1 改进 plan）
 > **算力**: RTX PRO 6000 Blackwell Workstation Edition（97887 MiB），**只用 GPU1**（`CUDA_VISIBLE_DEVICES=1`）；GPU0 被其他程序占用，勿動
 > **工作流**: 本地 develop → `git push` → server（551a-t, apoman@192.168.39.233）`git pull` → 跑實驗
 > **資料位置**: `/data/apoman/PreVer-Bias/`（symlink 回 `~/PreVer-Bias/{data, experiments/data, models}`，代码路徑不變）
 > **圖表**: 一律用 Python matplotlib（base64 embed 進 HTML report）
+> **Mode B 改进（Phase 1, 2026-12-22）**: 根因诊断见 `docs/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md`｜详细实验协议见 `docs/PHASE1_MODEB_EXPERIMENT_PLAN.md`（4 改进：负例纳入+label-aware margin、判别式验证头、音素对齐残差、CED-to-score；验证/ablation/多seed/成功准则/决策树）
 
 ---
 
-## 0. 目標與研究問題（對應 proposal / 投稿主線 ASRU 2027）
+## 0. 目標與研究問題（對應 proposal / 投稿主線 ACL（v1.5 改；備選 SLT/ASRU/ICASSP））
 
 用**學習式 predictive verifier**（S-JEPA 式 soft-grounded encoder + 條件式殘差預測）取代手工 acoustic-evidence gate（CAR），做 precision-gated contextual biasing ASR；殘差校準成機率、在目標 FPR 運算點決策。
 
