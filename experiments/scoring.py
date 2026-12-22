@@ -388,6 +388,7 @@ def score_utterance_sliding(
         win_lens.append(win)
         word_windows[w] = spans
     s_all: list[list[float]] = [[] for _ in words]
+    r_a_all: list[list[float]] = [[] for _ in words]  # Mode A presence = -residual
     device = mel.device
     for b in range(0, len(specs), batch_size):
         chunk = specs[b : b + batch_size]
@@ -405,8 +406,9 @@ def score_utterance_sliding(
                 batch["nm_phoneme_ids"].to(device),
                 batch["nm_char_ids"].to(device),
             )
-            for (w, _n, _s, _e), v in zip(chunk, out["s"].tolist()):
+            for (w, _n, _s, _e), v, ra in zip(chunk, out["s"].tolist(), out["r_a_raw"].tolist()):
                 s_all[words.index(w)].append(float(v))
+                r_a_all[words.index(w)].append(-float(ra))
         except (ValueError, RuntimeError):
             # Degenerate window(s) in this chunk (e.g. candidate + controls
             # mask the whole utterance on a short clip, or a window exceeds
@@ -429,7 +431,17 @@ def score_utterance_sliding(
                         batch1["nm_char_ids"].to(device),
                     )
                     s_all[words.index(spec[0])].append(float(out1["s"][0]))
+                    r_a_all[words.index(spec[0])].append(-float(out1["r_a_raw"][0]))
                 except (ValueError, RuntimeError):
                     pass
     s_max = np.asarray([max(vals) if vals else 0.0 for vals in s_all])
-    return {"s_max": s_max, "s_all": s_all, "win_lens": win_lens, "word_windows": word_windows}
+    # Mode A presence score: max-pool of -residual (higher = more present);
+    # low fallback so unscoreable words are not boosted (avoid false accepts).
+    r_a_max = np.asarray([max(vals) if vals else -10.0 for vals in r_a_all])
+    return {
+        "s_max": s_max,
+        "r_a_max": r_a_max,
+        "s_all": s_all,
+        "win_lens": win_lens,
+        "word_windows": word_windows,
+    }

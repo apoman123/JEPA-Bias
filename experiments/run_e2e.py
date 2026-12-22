@@ -173,7 +173,7 @@ def calibrate_gates_sliding(
             model, mel, [word], nm_map, g2p_fn, phoneme_vocab, char_vocab,
             frontend, control_windows=8, batch_size=128, seed=101 + i,
         )
-        v_scores.append(float(res["s_max"][0]))
+        v_scores.append(float(res["r_a_max"][0]))  # Mode A presence score
         tmpl = templates.get(word)  # sequence template (n_mels, L)
         if tmpl is None:
             c_scores.append(0.0)
@@ -244,11 +244,11 @@ def gate_b3(
             model, mel, words, nm_map, g2p_fn, phoneme_vocab, char_vocab,
             frontend, control_windows=8, batch_size=128, seed=seed + i,
         )
-        s_max = res["s_max"]
-        probs = calibrator.predict(s_max)
+        gate_scores = res["r_a_max"]  # Mode A presence (proven AUC 0.72 > Mode B 0.51)
+        probs = calibrator.predict(gate_scores)
         keep = [w for w, p in zip(words, probs) if p >= threshold]
         verified.append(keep)
-        all_scores.extend(float(v) for v in s_max)
+        all_scores.extend(float(v) for v in gate_scores)
     return verified, np.asarray(all_scores)
 
 
