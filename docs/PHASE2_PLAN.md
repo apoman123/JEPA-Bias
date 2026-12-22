@@ -151,7 +151,7 @@
 - 量測：AUC（特别是 ed-1 nearmiss 判别）、對 confusable 的稳健性。
 - 判據：S-a/S-b；記錄 CNN 机制是否比残差反事实更稳健。
 
-- [ ] §4 similarity_classifier.py `PhonemeSimilarityCNN`
+- [x] §4 similarity_classifier.py `PhonemeSimilarityCNN`
 - [ ] §4 訓練路徑（binary CE / ranking loss）
 - [ ] §4 scoring.py `score_similarity_cnn`
 - [ ] §4 train_verifier_exp.py 加 --sim-classifier flags
@@ -186,7 +186,7 @@
 - [ ] §5 pretrain_encoder.py 加 --data-scale flags
 - [ ] §5 Stage B：rare5k-full（116h）预訓練 + verifier 重训
 - [ ] §5 學習曲線記錄（scale vs Mode B AUC）
-- [ ] §5 full LibriSpeech 下载可行性評估（storage + 时间）
+- [x] §5 full LibriSpeech 下载可行性評估（storage + 时间）
 - [ ] §5 Stage C：librispeech-full（~960h）预訓練（视资源）
 - [ ] §5 诚实记录 achieved scale vs proposal 1k-10k h
 
@@ -211,10 +211,10 @@
 
 **成功判據**：S-c（B-WER 改善 + U-WER ≤ 0.2 退化）、S-d（N-scaling robust）。
 
-- [ ] §6 run_e2e.py gate_b3 改用改进后 verifier 分數（Mode A / 改进 Mode B）
-- [ ] §6 run_e2e.py gate_b2 改用 frame-level CAR
-- [ ] §6 run_e2e.py 加 N-scaling grid {0,100,1000,5000}
-- [ ] §6 evaluate_method 整合 b_wer/u_wer 到 results
+- [x] §6 run_e2e.py gate_b3 改用改进后 verifier 分數（Mode A / 改进 Mode B）
+- [x] §6 run_e2e.py gate_b2 改用 frame-level CAR
+- [x] §6 run_e2e.py 加 N-scaling grid {0,100,1000,5000}
+- [x] §6 evaluate_method 整合 b_wer/u_wer 到 results
 - [ ] §6 跑 E2E（methods × N × seeds）→ competitive parity 表
 - [ ] §6 記錄 S-c/S-d 判據结果
 
