@@ -198,7 +198,8 @@ def stage_verify() -> dict:
     for split, split_dir in split_dirs.items():
         wavs = list_wavs(split_dir)
         speakers = {p.parent.name for p in wavs}
-        all_wavs.update(p.name for p in wavs)
+        utt_ids = {p.stem for p in wavs}
+        all_wavs.update(utt_ids)
         fmt_counter: Counter = Counter()
         total_samples = 0
         n_err = 0
@@ -210,7 +211,6 @@ def stage_verify() -> dict:
                     total_samples += w.getnframes()
             except Exception:  # noqa: BLE001 — count and continue
                 n_err += 1
-        utt_ids = {p.stem for p in wavs}
         report["splits"][split] = {
             "n_wavs": len(wavs),
             "expected_n_wavs": EXPECTED_UTTS.get(split),
