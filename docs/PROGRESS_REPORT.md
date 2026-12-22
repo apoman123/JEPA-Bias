@@ -1,7 +1,7 @@
 # PreVer-Bias v2.0 — 進展報告（living report）
 
 > **用途**：使用者就寢期間的自動進展報告。醒來讀這個就知道所有實驗進展 + 結果 + 诚实状态。
-> **Last updated**: 2026-12-22 晚（使用者就寢前建立；夜間自動更新）
+> **Last updated**: 2026-12-23 00:10 CST（WS1 orchestration 接管：wave-1 calscore 失败修复+重启；wave-2a 重启 + wave-2 watcher 就位；wave-1 结果待 analyze）
 > **原則**：實驗照實做、照 plan 做（`docs/V2_FULL_EXPERIMENT_PROGRAM.md` + `docs/V2_PRECISION_PLAN.md`），**不偷懶、不造假**。所有數字來自實際 run（server GPU1）。
 
 ---
@@ -19,24 +19,28 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 
 ---
 
-## 当前状态（2026-12-22 晚，就寢前）
+## 当前状态（2026-12-23 00:10 CST 更新）
 
-### 跑中的工作（3 個 subagent + server 進程）
-| 工作流 | Subagent | 状态 |
-|--------|----------|------|
-| **WS1 核心**（校準闸 vs heuristic 闸）| sa-0-bbf3c60a（deleg_40c86260）| Phase 0 资产验证完成（词表隔离 0 overlap ✓、缓存 ✓）、benchmarking gate throughput、写 v2 harness（校準闸 + E2E）中 |
-| **WS4 scaling**（9.75h/116h/960h）| sa-0-cadf3a81（deleg_281d6f58）| 960h 预训练跑中（28000 steps @ batch 1024，CPU 加载阶段）+ 9.75h gate ladder 第一级跑中 + chain 自动化（预训练完成自动接 960h ladder + analysis）|
-| **WS3 bilingual 数据 prep** | （本轮新 dispatch）| 可用性确认 ✓（OpenSLR-33 直连可下；**HF 镜像不完整 100/400 spk** → 改官方 tarball）；下载跑中（8 路并行 resumable，~5 MB/s）；中文热词构造器 + prep pipeline 已建成 smoke test ✓；待下载完成跑全量 |
+### 跑中的工作（server 進程，GPU1）
+| 工作流 | 状态 |
+|--------|------|
+| **WS1 核心 wave-1**（校準闸 vs heuristic 闸，N∈{0,100}×3 seeds）| 跑中：calscore N=100 ✓ → score ✓（s3 缓存复用）→ b0/e2e 解码中 → calibrate/gate-eval/smoke/analyze 待跑。链：`experiments/v2_wave1.sh`（setsid，log `logs/v2_wave1.log`）|
+| **WS1 wave-2a**（N=500/1000 校準打分）| 跑中（15:56 UTC 重启，cache 隔离；log `logs/v2w2a_calscore.log`）|
+| **WS1 wave-2 watcher** | 就位（PID 848709）：等 WAVE1 DONE → 等 WAVE2A DONE → wave-2 score workers（3 per-seed）→ wave-2 主链（b0 → e2e×3 → gate-eval → analyze 全 N 合并）|
+| **WS4 scaling**（960h 预训练）| 跑中（PID 808843，ETA ~17:00 UTC；勿动）+ WS4 chain（PID 810172，勿动）|
+
+> WS3 bilingual 数据 prep 由另一 subagent 负责（最后已知状态：AISHELL-1 官方 tarball 下载/解压修复中，见其 commit `432cec7`/`b4aa91d`）——细节以其自身报告为准。
 
 ### Server（551a-t，apoman@192.168.39.171，GPU1）
-- 960h 预训练 + gate ladder + chain script 跑中（GPU1，`CUDA_VISIBLE_DEVICES=1`，SSH 断线存活）。
-- **GPU0 他人使用（basalt serve，PID 227779）——勿动**。GPU1 util 暂时低（13%）预期内（预训练在 CPU 加载阶段）。
+- **GPU0 他人使用（basalt serve）——勿动**。GPU1：960h 预训练 + wave-1 + wave-2a 共存（监控 utilization）。
+- **事故记录（已修复）**：wave-1 calscore 15:51 UTC crash（exit=1）——`hybrid_blob` 找不到 pivot hybrid 缓存：文件名约定不匹配（pivot 按 distractor 数命名 `..._n20_...`，v2 代码误用总候选数 21 拼 `..._n21_...`）。N=100 校準打分本身已完成并缓存（无 GPU 时间浪费）。修复 `7a0f549`（`HYBRID_N_DISTRACT = HYBRID_N_CAND - 1` + 3 处路径 + 2 个回归测试，288 tests green），15:53 UTC 重启链，calscore ~1 min 通过（缓存命中 + hybrid CAR pass）。
+- **待办 sync**：GitHub push 在本会话被 cron 审批策略拦截（`git push origin main` blocked）——本地+server 已同步，push 等使用者/父会话执行。
 
 ---
 
 ## 计划 + 状态（checkbox 详见 `V2_FULL_EXPERIMENT_PROGRAM.md` / `V2_PRECISION_PLAN.md`）
 
-- [~] **WS1 核心实验**（校準闸 vs heuristic 闸，precision/false-accept）— 跑中（harness 构建）
+- [~] **WS1 核心实验**（校準闸 vs heuristic 闸，precision/false-accept）— 跑中（wave-1 解码阶段 + wave-2a 校準打分 + wave-2 watcher；harness 完成、288 tests green）
 - [ ] **WS2 多 SOTA 同基准**（Tier 1/2/3 可比性）— 待核心 harness 就绪
 - [~] **WS3 Bilingual**（EN rare5k + zh AISHELL-1）— 数据 prep 跑中；实验待 harness
 - [~] **WS4 Scaling laws**（9.75h → 116h → 960h=1k hr 最终最大点）— 跑中
@@ -72,11 +76,12 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 - 完整实验计划（`V2_FULL_EXPERIMENT_PROGRAM.md` WS1–WS6 + `V2_PRECISION_PLAN.md` Phase 0–6）
 - docs 清理（9 个旧方向 plan 归檔 `docs/archive/`，git history 保留 + README 索引）
 - WS1 Phase 0 资产验证（词表隔离 0 overlap、缓存验证）
+- WS1 v2 harness（`run_v2_core.py`：verify/calscore/score/b0/calibrate/gate-eval/smoke/e2e/analyze 全 stage 链 + core-verdict + paired bootstrap + 图；288 unit tests green）+ wave-1 calscore N=100 缓存 + score 缓存（s3 复用）
 - WS4 基建（gate ladder runner + scaling-curve analysis + chain script，tests 206 green）+ 960h 预训练启动
 
-**进行中**：WS1 v2 harness、WS4 960h 预训练 + 9.75h/116h gate ladder、WS3 AISHELL-1 数据 prep。
+**进行中**：WS1 wave-1 解码阶段（b0 → e2e×3 seeds → analyze；15:51 UTC 曾因 hybrid 缓存文件名 bug crash，已修复 `7a0f549` + 回归测试并重启——照實记录）、WS1 wave-2a（N=500/1000 校準打分）+ wave-2 watcher、WS4 960h 预训练（~17:00 UTC）+ 9.75h/116h gate ladder、WS3 AISHELL-1 数据 prep。
 
-**待办**：WS2 多 SOTA（待 harness）、WS5 完整 suite、WS6 最终 report（HTML + tables/figures）。
+**待办**：WS1 结果提取（wave-1 analyze 落地后填 WS1 结果表 + 打勾 P1.x/P2.x/P3.x）、wave-2（N=500/1000）结果、WS2 多 SOTA（待 harness）、WS5 完整 suite、WS6 最终 report（HTML + tables/figures）、GitHub push（本会话被审批策略拦截，待使用者执行）。
 
 ---
 
