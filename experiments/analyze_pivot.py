@@ -130,7 +130,10 @@ def saturation_diagnostic(tag: str, seed: int, n_bias: int) -> dict:
         rows = [np.asarray(r) for r in blob["disc"]]
         if set_name == "pos":
             true_s = np.asarray([r[0] for r in rows if len(r)])
-            distr_s = np.asarray([v for r in rows for v in r[1:]])
+            distr_rows = [r[1:] for r in rows if len(r) > 1]
+            if not distr_rows:
+                continue  # N=0 lists carry no distractors
+            distr_s = np.asarray([v for r in distr_rows for v in r])
             wins = sum(
                 1 for r in rows if len(r) > 1 and r[0] >= r[1:].max() - 1e-9
             )
@@ -208,10 +211,11 @@ def main() -> int:
                         }
             analysis["contrasts"][f"seed{seed_s}_n{n}"] = contrasts
 
-    # saturation diagnostic (first available N)
-    for n in n_sweep:
+    # saturation diagnostic (largest available N -- N=0 lists carry no
+    # distractors, so the word-level diagnostic is only defined for N >= 1)
+    for n in sorted(n_sweep, reverse=True):
         sat = saturation_diagnostic(args.tag, args.seed, n)
-        if sat:
+        if sat and sat.get("pos", {}).get("distractor_frac_at_1") is not None:
             analysis["saturation"][str(n)] = sat
             break
 
