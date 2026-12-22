@@ -1787,6 +1787,71 @@ def _make_figures(summary: dict, gate_metrics: dict | None, boot: dict,
         plt.close(fig_t)
 
 
+def _core_verdict_lines(summary: dict, gate_metrics: dict | None,
+                        boot: dict) -> list:
+    """Render the core-question verdict against the plan's primary criterion.
+
+    Criterion (docs/V2_PRECISION_PLAN.md): the JEPA-calibrated gate beats the
+    heuristic gate on precision/false-accept when FPR@95%TPR is lower or ROC
+    AUC is >= +0.05 higher, ECE stays < 0.05, recall is preserved, and the
+    gain survives N=1000.
+
+    Args:
+        summary: Cross-seed mean+-std summary keyed by N string.
+        gate_metrics: Gate-level metrics dict (may be None).
+        boot: Bootstrap CI dict keyed by N string.
+
+    Returns:
+        List of markdown lines (empty when inputs are insufficient).
+    """
+    lines = ["## Core verdict: JEPA-calibrated vs heuristic gate", ""]
+    if not gate_metrics:
+        lines.append("- (gate metrics not available yet)")
+        return lines
+    gates = gate_metrics.get("gates", {})
+    pairs = (("jepa_utt", "car_utt"), ("jepa_word", "car_word"))
+    any_cmp = False
+    for j_name, h_name in pairs:
+        j_keys = [k for k in gates if k.startswith(j_name)]
+        h_keys = [k for k in gates if k.startswith(h_name)]
+        for jk in sorted(j_keys):
+            hk = next((h for h in sorted(h_keys) if h.endswith(jk[len(j_name):])), None)
+            if hk is None:
+                continue
+            any_cmp = True
+            j, h = gates[jk], gates[hk]
+            dauc = (j.get("auc") or 0) - (h.get("auc") or 0)
+            dfpr = (h.get("fpr_at_95tpr") or 1) - (j.get("fpr_at_95tpr") or 1)
+            ece = j.get("ece_iso_cv5")
+            win_auc = dauc >= 0.05
+            win_fpr = dfpr > 0
+            ece_ok = ece is not None and ece < 0.05
+            lines.append(
+                f"- {jk} vs {hk}: ΔAUC {dauc:+.4f} ({'WIN' if win_auc else 'no'}), "
+                f"ΔFPR@95TPR {dfpr:+.4f} ({'WIN' if win_fpr else 'no'}), "
+                f"ECE(iso) {ece} ({'OK' if ece_ok else 'FAIL'} <0.05)")
+    # e2e level: recall preserved + false-accept at N=1000 if present
+    for n_s in sorted(summary, key=int):
+        b = boot.get(n_s, {}).get("jepa_utt_gate__minus__car_utt_gate", {})
+        rc = b.get("recall", {})
+        if rc.get("ci95") and rc["ci95"][0] is not None:
+            lines.append(
+                f"- e2e N={n_s}: Δrecall (jepa_utt - car_utt) {rc['diff_mean']:+.4f} "
+                f"CI [{rc['ci95'][0]:+.4f}, {rc['ci95'][1]:+.4f}]"
+                + (" (preserved)" if rc["ci95"][0] >= -0.02 else " (RECALL LOSS)"))
+    if n1000 := summary.get("1000"):
+        j = n1000.get("jepa_utt_gate", {}).get("anti_false_accept")
+        h = n1000.get("car_utt_gate", {}).get("anti_false_accept")
+        if j and h:
+            lines.append(
+                f"- N=1000 anti false-accept: jepa_utt {j['mean']:.4f} vs "
+                f"car_utt {h['mean']:.4f} ({'survives' if j['mean'] <= h['mean'] else 'REGRESSION'})")
+    if not any_cmp:
+        lines.append("- (no comparable gate pairs yet)")
+    lines.append("")
+    return lines
+
+
 def _summary_markdown(results: dict, summary: dict, gate_metrics: dict | None,
                       boot: dict, retrieval: dict) -> str:
     """Render the markdown summary (headline tables + bootstrap + diagnostics).
@@ -1840,6 +1905,7 @@ def _summary_markdown(results: dict, summary: dict, gate_metrics: dict | None,
                     lines.append(f"- N={n_s} {key} / {metric}: "
                                  f"Δ={ci['diff_mean']:+.4f} CI [{ci['ci95'][0]:+.4f}, {ci['ci95'][1]:+.4f}]")
     lines.append("")
+    lines += _core_verdict_lines(summary, gate_metrics, boot)
     if retrieval:
         lines += ["## CAR top-K retrieval recall (skeleton diagnostic, mean over seeds)", ""]
         for n_s in sorted(retrieval, key=int):
