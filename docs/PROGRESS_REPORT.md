@@ -36,7 +36,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 ### Server（551a-t，apoman@192.168.39.171，GPU1）
 - **GPU0 他人使用（basalt serve）——勿动**。GPU1：960h 预训练 + wave-2a + score workers 共存（监控 utilization）。
 - **事故记录（已修复）**：wave-1 calscore 15:51 UTC crash（exit=1）——`hybrid_blob` 找不到 pivot hybrid 缓存：文件名约定不匹配（pivot 按 distractor 数命名 `..._n20_...`，v2 代码误用总候选数 21 拼 `..._n21_...`）。N=100 校準打分本身已完成并缓存（无 GPU 时间浪费）。修复 `7a0f549`（`HYBRID_N_DISTRACT = HYBRID_N_CAND - 1` + 3 处路径 + 2 个回归测试，288 tests green），15:53 UTC 重启链，calscore ~1 min 通过（缓存命中 + hybrid CAR pass）。
-- **待推送**：origin/main 在 `bb6c9d7`（已有推送发生）；本地 `89f40a2` + 本 tick docs/report commits 待推——cron 会话 `git push` 被审批策略拦截（01:50 再确认），等使用者/父会话执行。Server git 发散 reconcile 仍待办（见待办节；watcher + chain 跑中暂不动 server git）。
+- **推送状态（04:57 CST 更新）**：✅ **`git push` 本 tick 成功**——origin/main 已从 `bb6c9d7` 前进到 `659fe4c`（此前积压的 5 个 commits `89f40a2`/`7c9ff26`/`ce4c114`/`a535116`/`659fe4c` 全部推上，`origin/main..main` = 0）。此前数轮 cron 会话 push 被审批策略拦截的情况本轮未复现。Server git 发散 reconcile 仍待办（见待办节；watcher + chain 跑中暂不动 server git）。
 
 ---
 
@@ -117,7 +117,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 
 **进行中**：WS1 wave-2（N=500/1000）——**N=500 全部 6 个 e2e score 缓存已落地**（pos 18:27 UTC + anti 19:37-19:38 UTC / 03:37-03:38 CST）；calscore N=500 已缓存、**N=1000 打分中**（PID 848493 活 @04:57 CST，ETA ~07:00-07:30 CST）；score workers **N=1000 pos 打分中**（19:38 UTC 启动、~80 min elapsed，ETA ~05:30-06:15 CST）→ N=1000 anti（ETA ~07:50-08:30 CST）→ **score batch 全完（12 缓存）ETA ~08:30 CST**；watcher（PID 858401，活 @04:57 CST）自动化就位，calscore + score batch 完成后自动接 wave-2 主链（b0→e2e×3→gate-eval→analyze，链尾 "WAVE2 DONE"）→ **wave-2 全部数字 ETA ~09:30-11:30 CST（维持）**。04:57 CST 全链健康复验：GPU1 100%、4 个 python 进程 CPU time≈elapsed、watcher 窗口充裕、disk 6.5T free——无 stall 征兆。
 
-**待办**：wave-2（N=500/1000）结果（watcher 自动化接续；**ETA ~09:30-11:30 CST**——score batch N=1000 为 critical path，calscore N=1000 并行）、WS2 多 SOTA（harness 已验证——dispatch 暂缓：GPU 饱和 + 待使用者晨间审阅 wave-1 结果后定范围）、WS5 完整 suite、WS6 最终 report（interim 版已含 960h；**最终版 REPORT_V2_FINAL.html 待 wave-2 落地后生成**）、server git 发散 reconcile（server 本地有 duplicate-content commits 3df644c≈f014371／12da606≈b6402bc／7a0f549≈66b5f25——功能等价无损失，server pull 前需 reconcile；wave-2 watcher 跑中暂不动 server git）。**推送**：origin/main 在 `bb6c9d7`；本地领先 commits（含本 tick wave-2 进展 commit；`git log --oneline origin/main..main` 可查）待推——cron `git push` 被审批策略拦截，等使用者/父会话推送。
+**待办**：wave-2（N=500/1000）结果（watcher 自动化接续；**ETA ~09:30-11:30 CST**——score batch N=1000 为 critical path，calscore N=1000 并行）、WS2 多 SOTA（harness 已验证——dispatch 暂缓：GPU 饱和 + 待使用者晨间审阅 wave-1 结果后定范围）、WS5 完整 suite、WS6 最终 report（interim 版已含 960h；**最终版 REPORT_V2_FINAL.html 待 wave-2 落地后生成**）、server git 发散 reconcile（server 本地有 duplicate-content commits 3df644c≈f014371／12da606≈b6402bc／7a0f549≈66b5f25——功能等价无损失，server pull 前需 reconcile；wave-2 watcher 跑中暂不动 server git）。**推送**：✅ 04:57 CST 本 tick `git push` 成功（origin/main `bb6c9d7`→`659fe4c`，积压 5 commits 全部推上，本地领先 0）——此前各轮 push 被审批策略拦截的情况未再复现；后续 tick 若再被拦会照实记录。
 
 ---
 
