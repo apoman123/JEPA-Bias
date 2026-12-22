@@ -51,15 +51,26 @@ GPU1（95GB RTX PRO 6000）上 **3 个 run 并发**（模型 5.5M params、batch
 - 指标：present-vs-rest AUC + **present-vs-nearmiss AUC**（s / disc_logit / s_contrast 各报）、separation、per-class r_a。
 - 早期信号：20-step smoke test 判别头 present-vs-rest 已 0.746（待 4000-step 定论）。
 
-**【Phase 1a 验证结果（2026-12-22，4000 steps、seed 20261221、3 run 完成）】**
+**【Phase 1a 驗證結果（2026-12-22，4000 steps、seed 20261221、5 run、bootstrap 95% CI）】**
 
-| run | s pv-rest | s pv-nearmiss | disc pv-rest | disc pv-nearmiss | s_contrast pv-nm |
-|-----|-----------|---------------|--------------|------------------|------------------|
-| baseline | 0.5274 | 0.5228 | — | — | 0.5035 |
-| improved | 0.5462 | 0.5354 | **0.744** | 0.4967 | 0.4903 |
-| improved+CED | 0.5604 | 0.5425 | 0.7427 | 0.4944 | 0.4944 |
+| run | s pv-rest | s pv-nm | s pvn boot95CI | disc pv-rest | disc pv-nm | disc pvn boot95CI | s_contrast pv-nm |
+|-----|-----------|---------|----------------|--------------|------------|-------------------|------------------|
+| baseline | 0.5274 | 0.5228 | [0.491, 0.554] | — | — | — | 0.5035 |
+| improved（負例+判別頭） | 0.5462 | 0.5354 | [0.504, 0.566] | **0.744** | 0.4967 | [0.464, 0.530] | 0.4903 |
+| improved+CED | 0.5604 | 0.5425 | [0.513, 0.574] | 0.7427 | 0.4944 | — | 0.4944 |
+| phoneme_max only（P2） | 0.5066 | 0.520 | — | — | — | — | 0.5092 |
+| full stack + phoneme_max | 0.5418 | 0.5338 | — | 0.7438 | 0.4955 | — | 0.4903 |
 
-**判定（依 §3 pre-registered 准则）**：present-vs-nearmiss（Mode B 核心）AUC 0.4944–0.5425 **< 0.55 → 负面**——改进未 rescue Mode B 近错词判别。**RC1（声学等价）获多重验证**：残差差 s ~0.52–0.54、判别头 0.4967、CED s_contrast ~0.50 全部 ~随机——三种不同机制都分不开 ed-1/ed-2 近错词（声学等价）。**正面发现**：判别头 present-vs-rest **0.744**（负例+头学会 present-vs-absent 判别——Mode A 相关、presence 检测改善）；nearmiss 项被误判为 present-like（w′≈w 声学等价→false accept）。**s_contrast（CED-to-score）~0.50 没帮上**——CED 设计（拉 ced_proj toward e_h_pos）不训练判别，需重新设计或放弃。
+**判定（依 §3 pre-registered 準則）**：present-vs-nearmiss（Mode B 核心）全部落在 chance——判別頭 0.494–0.497（CI [0.464, 0.530] 含 0.5）、s_contrast 0.490–0.499、s delta（+0.013~+0.020）在歷史 seed noise（0.496–0.540）內、CI 與 baseline 重疊 heavily（單 seed、不顯著）→ **< 0.55 負面**。
+
+**三個獨立 mechanism-level failures 強化 RC1（聲學等價是根本限制）**：
+1. **判別頭**：strong 解 present-vs-ABSENT（0.744、BCE 收斂 0.70→0.003——pooled z_W 可平凡分離 present/absent）但**精確 chance 於 near-miss**（0.494–0.497）——訓練負例是真 absent（無 w′ 音訊）、頭從沒見過「相似詞在場」負例，且 z_W 無 ed-1/2 判別信號可 latch（RC1/D1 再確認）。
+2. **P2 phoneme_max pooling 沒用**（0.520 vs baseline 0.523 alone；0.534 vs 0.535 full stack）——稀釋（RC2）不是唯一瓶頸；**信號根本不在 z_W 裡、沒東西可集中**。
+3. **P3 s_contrast 是 chance 即使 l_ced 收斂（0.73→0.03）**——CED 在 ced_proj 空間的 separation 與 presence 不相關。
+
+**正面發現（Mode A territory）**：判別頭 present-vs-rest **0.744**（負例+頭學會 present-vs-absent——presence 檢測改善）；nearmiss 項被誤判為 present-like（w′≈w 聲學等價→false accept，正是 Mode B 難點）。**歷史基線对照**：gate AUC across seeds/configs 0.4964–0.5396；baseline re-run 0.5274 在範圍內、確認 default 保留行為。
+
+**⏭️ 決定性測試（expB、進行中）**：上述負例是 absent 型（無 w′ 音訊）——替代解釋是「頭沒受過 near-miss 訓練」。expB（`build_train_nm.py`、commit 85ef971）生成 train-block words 的 **present（只插 w）+ nearmiss（只插 w′）各 1000**（零 gate leakage）→ 訓練判別頭做 present-vs-nearmiss → held-out gate 評 pv-nearmiss AUC。**若仍 ~0.50 → RC1（encoder 解析度）確認硬限制；若升過 ~0.58 → 之前失敗是數據限制（near-miss 可學）**。
 
 ### 2.2 Ablation（Phase 1b — 验证为正后）
 Leave-one-out 隔离每个改进的贡献（每 config 1 seed 先筛、胜出的再上多 seed）：
