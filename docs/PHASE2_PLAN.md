@@ -3,7 +3,7 @@
 
 **版本** v1.0 ・ **日期** 2026-12-22 ・ **對應** proposal §4.2/§6.5/§6.6 + `docs/EXPERIMENT_PLAN.md`（Phase 1）+ `docs/benchmarks.md`（SOTA registry）
 **算力** RTX PRO 6000 Blackwell (96GB)，釘定 GPU1（`CUDA_VISIBLE_DEVICES=1`）
-**工作流** 本地 `~/PreVer-Bias` develop → `git push` → server `apoman@192.168.39.233:~/PreVer-Bias` pull → run
+**工作流** 本地 `~/PreVer-Bias` develop → `git push` → server `apoman@192.168.39.171:~/PreVer-Bias` pull → run
 **資料** `/data/apoman/PreVer-Bias/`（symlink 回 repo）
 
 ---

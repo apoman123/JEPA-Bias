@@ -118,7 +118,7 @@ Leave-one-out 隔离每个改进的贡献（每 config 1 seed 先筛、胜出的
 ## 5. 精确命令
 
 ```bash
-# 服务器（apoman@192.168.39.233:~/PreVer-Bias，git pull 到最新）；GPU1 only
+# 服务器（apoman@192.168.39.171:~/PreVer-Bias，git pull 到最新）；GPU1 only
 export CUDA_VISIBLE_DEVICES=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
 
 # Phase 1a 验证（3 run 并发，各自 output-dir）

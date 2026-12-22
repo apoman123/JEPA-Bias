@@ -3,7 +3,7 @@
 > **Status**: 🔄 進行中（會隨执行進度更新 checkbox）
 > **Last updated**: 2026-12-22（pivot 定案：Mode A presence 闸 + LM/上下文消歧 + hybrid biasing；当前主線，实验 plan 见 `docs/PIVOT_EXPERIMENT_PLAN.md`）
 > **算力**: RTX PRO 6000 Blackwell Workstation Edition（97887 MiB），**只用 GPU1**（`CUDA_VISIBLE_DEVICES=1`）；GPU0 被其他程序占用，勿動
-> **工作流**: 本地 develop → `git push` → server（551a-t, apoman@192.168.39.233）`git pull` → 跑實驗
+> **工作流**: 本地 develop → `git push` → server（551a-t, apoman@192.168.39.171）`git pull` → 跑實驗
 > **資料位置**: `/data/apoman/PreVer-Bias/`（symlink 回 `~/PreVer-Bias/{data, experiments/data, models}`，代码路徑不變）
 > **圖表**: 一律用 Python matplotlib（base64 embed 進 HTML report）
 > **Mode B 改进（Phase 1, 2026-12-22）**: 根因诊断见 `docs/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md`｜详细实验协议见 `docs/PHASE1_MODEB_EXPERIMENT_PLAN.md`（4 改进：负例纳入+label-aware margin、判别式验证头、音素对齐残差、CED-to-score；验证/ablation/多seed/成功准则/决策树）
@@ -219,7 +219,7 @@
 
 ## 10. 環境備忘
 
-- **Server**: 551a-t（apoman@192.168.39.233），40 核 / 499GB RAM，磁碟 7T（/data 6.6T free）
+- **Server**: 551a-t（apoman@192.168.39.171），40 核 / 499GB RAM，磁碟 7T（/data 6.6T free）
 - **GPU1**: RTX PRO 6000 Blackwell（97887 MiB）；GPU0 他人使用，勿動
 - **venv**: `.venv-gpu`（Python 3.12, torch 2.11.0+cu128）；`uv` PATH=`$HOME/.local/bin`
 - **資料**: LibriSpeech rare5k（116.72h, 36801 rows）+ piper TTS（5 voices：lessac-high/ryan-medium/amy-medium/danny-low/joe-medium）+ CMU dict G2P
