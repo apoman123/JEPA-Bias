@@ -124,8 +124,14 @@ def build_split(shards: list[Path], out_path: Path, tag: str,
             "duration_s": round(dur, 3),
         })
         hours += dur
+    # Free the raw parquet rows (compressed audio + metadata, tens of GB) before
+    # saving: _save_npz_fast concatenates the decoded waveforms into one flat
+    # array (~2x waveform size at peak), and keeping `cand` resident on top can
+    # OOM a 499GB host at 960h. Capture the count the log needs first.
+    n_cand = len(cand)
+    del cand
     _save_npz_fast(out_path, waveforms, items)
-    log(f"{tag}[{out_path.stem}]: kept {len(waveforms)}/{len(cand)} "
+    log(f"{tag}[{out_path.stem}]: kept {len(waveforms)}/{n_cand} "
         f"utterances (~{hours / 3600:.1f}h)")
 
 
