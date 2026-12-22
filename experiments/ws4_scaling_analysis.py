@@ -84,6 +84,50 @@ def pool_hours(segments_dir: str, splits: tuple[str, ...]) -> float:
     return round(total, 2)
 
 
+def pool_crops_hours(segments_dir: str, splits: tuple[str, ...]) -> float:
+    """Measure the usable 4 s-crop hours (what pretraining actually draws).
+
+    4 s crops discard per-utterance remainders, so the crop volume is below
+    the pool span (e.g. 9.75h-crop point: 11.67h pool). The waveform end
+    comes from the npy header only (never loads the array -- the 960h
+    train.npz is 202.8 GiB).
+
+    Args:
+        segments_dir: Segment pool dir name under ``common.DATA_DIR``.
+        splits: Split names the encoder pretraining actually consumed.
+
+    Returns:
+        Crop hours: sum(floor(seg_len / 64000)) * 4 s / 3600 over splits.
+    """
+    import zipfile
+
+    crop_samples = 4 * 16000
+    total = 0.0
+    for split in splits:
+        p = common.DATA_DIR / segments_dir / f"{split}.npz"
+        if not p.exists():
+            continue
+        try:
+            with zipfile.ZipFile(p) as zf:
+                with zf.open("waveforms.npy") as f:
+                    version = np.lib.format.read_magic(f)
+                    fn = {
+                        (1, 0): np.lib.format.read_array_header_1_0,
+                        (2, 0): np.lib.format.read_array_header_2_0,
+                    }[version]
+                    shape, _fortran, _dtype = fn(f)
+                end = int(np.prod(shape))
+            blob = np.load(p)
+            off = blob["offsets"].astype(np.int64)
+            lens = np.diff(off)
+            if len(off) >= 2:
+                lens = np.append(lens, end - int(off[-2]))
+            total += float((lens // crop_samples).sum()) * 4.0 / 3600.0
+        except Exception:  # pragma: no cover - defensive on partial builds
+            log(f"pool_crops_hours: cannot read {p}")
+    return round(total, 2)
+
+
 def _auc_subset(scores: np.ndarray, class_ids: np.ndarray, keep: tuple[str, ...]) -> float:
     """AUC of ``scores`` restricted to ``keep`` classes (present=1, rest=0).
 
@@ -237,13 +281,15 @@ def reference_rows() -> dict:
     return ref
 
 
-def write_tables(rows: list[dict], ref: dict, hours: dict[str, float]) -> tuple[Path, Path]:
+def write_tables(rows: list[dict], ref: dict, hours: dict[str, float],
+                 crops: dict[str, float]) -> tuple[Path, Path]:
     """Write per-run + per-scale summary CSVs under ``OUT_SUBDIR``.
 
     Args:
         rows: Per-run metric rows from :func:`collect`.
         ref: Reference series dict from :func:`reference_rows`.
-        hours: Measured pool hours per scale tag.
+        hours: Measured pool span hours per scale tag.
+        crops: Measured usable 4 s-crop hours per scale tag.
 
     Returns:
         Tuple (runs_csv_path, summary_csv_path).
@@ -254,7 +300,7 @@ def write_tables(rows: list[dict], ref: dict, hours: dict[str, float]) -> tuple[
     runs_csv = OUT_SUBDIR / "ws4_gate_scaling_runs.csv"
     summ_csv = OUT_SUBDIR / "ws4_gate_scaling_summary.csv"
     cols = [
-        "scale", "run", "seed", "pool_hours", "auc_disc_pva", "auc_disc_pvr",
+        "scale", "run", "seed", "pool_hours", "pool_crops_hours", "auc_disc_pva", "auc_disc_pvr",
         "auc_disc_pvn", "fpr95_disc", "ece_isotonic", "ece_platt",
         "gate_iso_a01_fpr", "gate_iso_a01_tpr", "auc_s_pvr", "auc_s_pvn",
         "auc_car_pvr", "train_seconds",
@@ -265,31 +311,36 @@ def write_tables(rows: list[dict], ref: dict, hours: dict[str, float]) -> tuple[
         for r in sorted(rows, key=lambda x: (x["scale"], x["seed"] or 0)):
             r2 = dict(r)
             r2["pool_hours"] = hours.get(r["scale"])
+            r2["pool_crops_hours"] = crops.get(r["scale"])
             w.writerow(r2)
 
-    metric_cols = [c for c in cols if c not in ("scale", "run", "seed", "pool_hours", "train_seconds")]
+    metric_cols = [c for c in cols if c not in ("scale", "run", "seed", "pool_hours",
+                                                "pool_crops_hours", "train_seconds")]
     with summ_csv.open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["scale", "pool_hours", "n_seeds"] + [f"{c}_mean" for c in metric_cols]
+        w.writerow(["scale", "pool_hours", "pool_crops_hours", "n_seeds"]
+                   + [f"{c}_mean" for c in metric_cols]
                    + [f"{c}_std" for c in metric_cols])
         for scale in SCALES:
             sub = [r for r in rows if r["scale"] == scale]
             if not sub:
                 continue
-            w.writerow([scale, hours.get(scale), len(sub)]
+            w.writerow([scale, hours.get(scale), crops.get(scale), len(sub)]
                        + [f"{np.nanmean([r.get(c) for r in sub]):.4f}" for c in metric_cols]
                        + [f"{np.nanstd([r.get(c) for r in sub]):.4f}" for c in metric_cols])
     log(f"tables -> {runs_csv} , {summ_csv}")
     return runs_csv, summ_csv
 
 
-def plot_curves(rows: list[dict], ref: dict, hours: dict[str, float]) -> Path:
+def plot_curves(rows: list[dict], ref: dict, hours: dict[str, float],
+                crops: dict[str, float]) -> Path:
     """Render the WS4 scaling curves (precision/false-accept vs data scale).
 
     Args:
         rows: Per-run metric rows from :func:`collect`.
         ref: Reference series dict from :func:`reference_rows`.
-        hours: Measured pool hours per scale tag.
+        hours: Measured pool span hours per scale tag.
+        crops: Measured usable 4 s-crop hours per scale tag.
 
     Returns:
         Path of the saved PNG (``scaling_curves.png``).
@@ -301,7 +352,9 @@ def plot_curves(rows: list[dict], ref: dict, hours: dict[str, float]) -> Path:
 
     OUT_SUBDIR.mkdir(parents=True, exist_ok=True)
     png = OUT_SUBDIR / "scaling_curves.png"
-    x_of = {s: np.log10(hours.get(s, nom)) for s, (_p, _d, nom, _sp) in SCALES.items()}
+    # x positions = the ladder's nominal scale labels (9.75/116/960 h);
+    # measured pool span + crop volumes go in the footnote/CSV.
+    x_of = {s: np.log10(nom) for s, (_p, _d, nom, _sp) in SCALES.items()}
 
     fig, axes = plt.subplots(2, 2, figsize=(12, 9))
     fig.suptitle(
@@ -382,20 +435,25 @@ def plot_curves(rows: list[dict], ref: dict, hours: dict[str, float]) -> Path:
     ax.grid(alpha=0.3)
 
     for ax in axes.flat:
-        ax.set_xlabel("encoder-pretraining data (hours, log10)")
+        ax.set_xlabel("encoder-pretraining data scale (nominal hours, log10)")
         ticks = list(SCALES.keys())
         ax.set_xticks([x_of[t] for t in ticks])
-        ax.set_xticklabels([f"{hours.get(t, SCALES[t][2]):g}h" for t in ticks], fontsize=8)
+        ax.set_xticklabels([f"{SCALES[t][2]:g}h" for t in ticks], fontsize=8)
 
-    # footnote: Mode-B reference curve from v1.5
+    # footnotes: measured pool/crop volumes + v1.5 Mode-B reference curve
+    meas = "measured pool span / usable 4s-crop hours: " + "  ".join(
+        f"{sc}: {hours.get(sc, float('nan')):.1f}h / {crops.get(sc, float('nan')):.1f}h"
+        for sc in scale_order
+    )
     foot = "v1.5 Mode-B learning curve (s AUC p-v-rest): "
     for sc in scale_order:
         v = ref.get("modeb_s", {}).get(sc)
         if v:
             foot += f"{sc}: {np.nanmean(v):.3f}  "
-    fig.text(0.01, 0.01, foot, fontsize=8, color="gray")
+    fig.text(0.01, 0.032, meas, fontsize=8, color="gray")
+    fig.text(0.01, 0.012, foot, fontsize=8, color="gray")
 
-    fig.tight_layout(rect=(0, 0.03, 1, 0.96))
+    fig.tight_layout(rect=(0, 0.055, 1, 0.96))
     fig.savefig(png, dpi=150)
     log(f"curves -> {png}")
     return png
@@ -412,10 +470,12 @@ def main() -> int:
         log("no WS4 gate runs found yet -- nothing to aggregate")
         return 1
     hours = {s: pool_hours(seg, sp) for s, (_p, seg, _n, sp) in SCALES.items()}
-    log(f"pool hours: {hours}")
+    crops = {s: pool_crops_hours(seg, sp) for s, (_p, seg, _n, sp) in SCALES.items()}
+    log(f"pool hours (span): {hours}")
+    log(f"pool hours (4s crops): {crops}")
     ref = reference_rows()
-    write_tables(rows, ref, hours)
-    plot_curves(rows, ref, hours)
+    write_tables(rows, ref, hours, crops)
+    plot_curves(rows, ref, hours, crops)
     # console summary
     for scale in SCALES:
         sub = [r for r in rows if r["scale"] == scale]
