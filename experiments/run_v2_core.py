@@ -1674,25 +1674,30 @@ def _make_figures(summary: dict, gate_metrics: dict | None, boot: dict,
     plt.close(fig)
 
     if gate_metrics:
-        panels_r = (("jepa_utt_n100", "JEPA utt-gate (N=100 calib)"),
-                    ("jepa_utt_n1000", "JEPA utt-gate (N=1000 calib)"),
-                    ("jepa_word", "JEPA word-gate (hybrid 21-cand)"))
-        fig_r, axes_r = plt.subplots(1, 3, figsize=(13, 4))
-        for ax, (key, title) in zip(axes_r, panels_r):
-            d = gate_metrics["gates"].get(key) or {}
-            bins = d.get("reliability") or []
-            ax.plot([0, 1], [0, 1], "k--", lw=1, label="perfect calibration")
-            if bins:
-                ax.plot([b["mean_p"] for b in bins], [b["frac_pos"] for b in bins],
-                        "o-", label="isotonic-calibrated")
-            ax.set_xlabel("mean predicted P(present)")
-            ax.set_ylabel("empirical frequency")
-            ax.set_title(title)
-            ax.legend(fontsize=7)
-            ax.grid(alpha=0.3)
-        fig_r.tight_layout()
-        fig_r.savefig(fig_dir / f"v2_reliability__{tag}.png", dpi=140)
-        plt.close(fig_r)
+        gkeys = [k for k in gate_metrics.get("gates", {}) if gate_metrics["gates"][k]]
+        prefer = [k for k in ("jepa_utt_n1000", "jepa_utt_n100", "jepa_utt_n0",
+                              "jepa_word", "car_utt_n100", "car_word") if k in gkeys]
+        panels_r = tuple((k, gate_metrics["gates"][k].get("title", k))
+                         for k in (prefer or gkeys)[:3])
+        if panels_r:
+            fig_r, axes_r = plt.subplots(1, len(panels_r),
+                                         figsize=(4.5 * len(panels_r), 4))
+            axes_r = np.atleast_1d(axes_r)
+            for ax, (key, title) in zip(axes_r, panels_r):
+                d = gate_metrics["gates"][key]
+                bins = d.get("reliability") or []
+                ax.plot([0, 1], [0, 1], "k--", lw=1, label="perfect calibration")
+                if bins:
+                    ax.plot([b["mean_p"] for b in bins], [b["frac_pos"] for b in bins],
+                            "o-", label="isotonic-calibrated")
+                ax.set_xlabel("mean predicted P(present)")
+                ax.set_ylabel("empirical frequency")
+                ax.set_title(f"{key}  (AUC {d.get('auc')})", fontsize=9)
+                ax.legend(fontsize=7)
+                ax.grid(alpha=0.3)
+            fig_r.tight_layout()
+            fig_r.savefig(fig_dir / f"v2_reliability__{tag}.png", dpi=140)
+            plt.close(fig_r)
 
     if retrieval:
         fig_t, ax_t = plt.subplots(figsize=(6, 4))
