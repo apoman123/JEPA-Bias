@@ -5,8 +5,10 @@ runs produced by ``scripts/ws4_gate_ladder.sh`` -> ``train_verifier_exp.py
 --disc-head``) into per-run and per-scale tables plus scaling-curve PNGs:
 
 - disc-head AUC present-vs-absent / present-vs-rest / present-vs-nearmiss
-  (the calibrated-gate precision/false-accept proxies at gate level),
-- FPR@95%TPR of the raw disc logit,
+  (the calibrated-gate precision/false-accept proxies at gate level; the
+  present-vs-ABSENT subset is the primary false-accept framing -- near-miss
+  decoys are the RC1-hard case and are kept as separate context metrics),
+- FPR@95%TPR of the raw disc logit (p-v-a primary, full-set context),
 - isotonic/Platt calibration of the disc logit (half-split protocol identical
   to ``train_verifier_exp.calibrate_and_report``): ECE on the eval half +
   target-FPR gate operating points (alpha in {0.005, 0.01, 0.02}),
@@ -148,7 +150,7 @@ def _auc_subset(scores: np.ndarray, class_ids: np.ndarray, keep: tuple[str, ...]
     return float(roc_auc(scores[m], labels))
 
 
-def _calibrate(scores: np.ndarray, labels: np.ndarray) -> dict:
+def _calibrate(scores: np.ndarray, labels: np.ndarray, prefix: str = "") -> dict:
     """Half-split isotonic/Platt calibration of one score (gate protocol).
 
     Mirrors ``train_verifier_exp.calibrate_and_report`` (rng seed 7 shuffle,
@@ -156,11 +158,12 @@ def _calibrate(scores: np.ndarray, labels: np.ndarray) -> dict:
     second half) so calibration numbers are comparable across scales.
 
     Args:
-        scores: Raw scores (all gate items).
+        scores: Raw scores (all items of the subset).
         labels: Binary labels (present=1).
+        prefix: Key suffix distinguishing subsets (``pva``/``full``).
 
     Returns:
-        Dict with ``ece_isotonic``/``ece_platt`` and per-alpha gate behaviour
+        Dict with ``ece_<name>_<prefix>`` and per-alpha gate behaviour
         (threshold, achieved FPR, TPR) for both calibrators.
     """
     n = len(scores)
@@ -174,7 +177,7 @@ def _calibrate(scores: np.ndarray, labels: np.ndarray) -> dict:
         gate0 = CalibratedGate(mk(), GateConfig(target_fpr=0.01, min_val_occurrences=0))
         gate0.fit(scores[ci], labels[ci])
         p_eval = gate0.predict_proba(scores[ei])
-        out[f"ece_{name}"] = round(float(ece(p_eval, labels[ei])), 4)
+        out[f"ece_{name}_{prefix}"] = round(float(ece(p_eval, labels[ei])), 4)
         per_alpha = {}
         for a in ALPHAS:
             gate = CalibratedGate(mk(), GateConfig(target_fpr=float(a), min_val_occurrences=0))
@@ -186,12 +189,16 @@ def _calibrate(scores: np.ndarray, labels: np.ndarray) -> dict:
                 "achieved_fpr": round(float(np.mean(p[neg] >= gate.threshold)), 4),
                 "tpr": round(float(np.mean(p[pos] >= gate.threshold)), 4),
             }
-        out[f"gate_{name}"] = per_alpha
+        out[f"gate_{name}_{prefix}"] = per_alpha
     return out
 
 
 def run_metrics(run_dir: Path) -> dict:
     """Compute the WS4 metric set for one gate-ladder run.
+
+    Primary precision/false-accept framing = the present-vs-ABSENT subset
+    (true negatives; near-miss decoys are the RC1-hard case and are kept as
+    separate context metrics, not mixed into the false-accept rates).
 
     Args:
         run_dir: Run output dir containing ``gate2_results.json`` and
@@ -216,14 +223,20 @@ def run_metrics(run_dir: Path) -> dict:
     if car is not None:
         out["auc_car_pvr"] = round(_auc_subset(car, class_ids, ("present", "absent", "nearmiss")), 4)
     if disc is not None:
-        out["auc_disc_pva"] = round(_auc_subset(disc, class_ids, ("present", "absent")), 4)
+        # full-set context (near-miss negatives mixed in -> RC1 contamination)
         out["auc_disc_pvr"] = round(_auc_subset(disc, class_ids, ("present", "absent", "nearmiss")), 4)
         out["auc_disc_pvn"] = round(_auc_subset(disc, class_ids, ("present", "nearmiss")), 4)
-        out["fpr95_disc"] = round(float(fpr_at_tpr(disc, labels, 0.95)), 4)
-        out.update(_calibrate(disc, labels))
-        g = out.get("gate_isotonic", {}).get("0.01", {})
-        out["gate_iso_a01_fpr"] = g.get("achieved_fpr")
-        out["gate_iso_a01_tpr"] = g.get("tpr")
+        out["fpr95_disc_full"] = round(float(fpr_at_tpr(disc, labels, 0.95)), 4)
+        out.update(_calibrate(disc, labels, prefix="full"))
+        # primary: present-vs-absent subset (true-negative false-accept framing)
+        m_pva = np.isin(class_ids, ["present", "absent"])
+        disc_pva, labels_pva = disc[m_pva], labels[m_pva]
+        out["auc_disc_pva"] = round(float(roc_auc(disc_pva, labels_pva)), 4)
+        out["fpr95_disc_pva"] = round(float(fpr_at_tpr(disc_pva, labels_pva, 0.95)), 4)
+        out.update(_calibrate(disc_pva, labels_pva, prefix="pva"))
+        g = out.get("gate_isotonic_pva", {}).get("0.01", {})
+        out["gate_iso_pva_a01_fpr"] = g.get("achieved_fpr")
+        out["gate_iso_pva_a01_tpr"] = g.get("tpr")
     out["seed"] = res.get("meta", {}).get("seed")
     out["train_seconds"] = None
     hist_p = run_dir / "history.json"
@@ -300,10 +313,12 @@ def write_tables(rows: list[dict], ref: dict, hours: dict[str, float],
     runs_csv = OUT_SUBDIR / "ws4_gate_scaling_runs.csv"
     summ_csv = OUT_SUBDIR / "ws4_gate_scaling_summary.csv"
     cols = [
-        "scale", "run", "seed", "pool_hours", "pool_crops_hours", "auc_disc_pva", "auc_disc_pvr",
-        "auc_disc_pvn", "fpr95_disc", "ece_isotonic", "ece_platt",
-        "gate_iso_a01_fpr", "gate_iso_a01_tpr", "auc_s_pvr", "auc_s_pvn",
-        "auc_car_pvr", "train_seconds",
+        "scale", "run", "seed", "pool_hours", "pool_crops_hours",
+        "auc_disc_pva", "auc_disc_pvr", "auc_disc_pvn",
+        "fpr95_disc_pva", "fpr95_disc_full",
+        "ece_isotonic_pva", "ece_platt_pva", "ece_isotonic_full", "ece_platt_full",
+        "gate_iso_pva_a01_fpr", "gate_iso_pva_a01_tpr",
+        "auc_s_pvr", "auc_s_pvn", "auc_car_pvr", "train_seconds",
     ]
     with runs_csv.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
@@ -409,27 +424,27 @@ def plot_curves(rows: list[dict], ref: dict, hours: dict[str, float],
     ax.legend(fontsize=8)
     ax.grid(alpha=0.3)
 
-    # Panel 3: calibration ECE (isotonic / platt) on the disc logit
+    # Panel 3: calibration ECE (isotonic / platt) on the disc logit, p-v-a subset
     ax = axes[1][0]
-    for key, lbl in (("ece_isotonic", "isotonic"), ("ece_platt", "platt")):
+    for key, lbl in (("ece_isotonic_pva", "isotonic"), ("ece_platt_pva", "platt")):
         xs, ms, ss = series(scale_order, key)
         ax.errorbar(xs, ms, yerr=ss, marker="o", label=lbl, capsize=3)
     ax.axhline(0.05, ls="--", c="green", label="ECE<0.05 criterion")
     ax.set_ylabel("ECE (disc logit, half-split)")
-    ax.set_title("Calibration quality")
+    ax.set_title("Calibration quality (P(present), p-v-a subset)")
     ax.legend(fontsize=8)
     ax.grid(alpha=0.3)
 
-    # Panel 4: FPR@95%TPR (raw disc logit) + calibrated gate FPR/TPR @ alpha=0.01
+    # Panel 4: FPR@95%TPR (raw disc logit, p-v-a) + calibrated gate @ alpha=0.01
     ax = axes[1][1]
-    xs, ms, ss = series(scale_order, "fpr95_disc")
-    ax.errorbar(xs, ms, yerr=ss, marker="o", label="FPR@95%TPR (raw logit)", capsize=3)
-    xs, ms, ss = series(scale_order, "gate_iso_a01_fpr")
+    xs, ms, ss = series(scale_order, "fpr95_disc_pva")
+    ax.errorbar(xs, ms, yerr=ss, marker="o", label="FPR@95%TPR (raw logit, p-v-a)", capsize=3)
+    xs, ms, ss = series(scale_order, "gate_iso_pva_a01_fpr")
     ax.errorbar(xs, ms, yerr=ss, marker="D", ls="--", label="calibrated gate FPR @ target 0.01", capsize=3)
-    xs, ms, ss = series(scale_order, "gate_iso_a01_tpr")
+    xs, ms, ss = series(scale_order, "gate_iso_pva_a01_tpr")
     ax.errorbar(xs, ms, yerr=ss, marker="x", ls=":", label="calibrated gate TPR @ target 0.01", capsize=3)
     ax.set_ylabel("rate")
-    ax.set_title("False-accept control (target-FPR gate)")
+    ax.set_title("False-accept control (p-v-a, target-FPR gate)")
     ax.set_ylim(0, 1.05)
     ax.legend(fontsize=8)
     ax.grid(alpha=0.3)
@@ -482,11 +497,15 @@ def main() -> int:
         if not sub:
             continue
         pva = [r.get("auc_disc_pva") for r in sub]
+        pvr = [r.get("auc_disc_pvr") for r in sub]
         pvn = [r.get("auc_disc_pvn") for r in sub]
+        ece = [r.get("ece_isotonic_pva") for r in sub]
+        gtpr = [r.get("gate_iso_pva_a01_tpr") for r in sub]
         log(
             f"{scale} (n={len(sub)}): disc pva={np.nanmean(pva):.4f}±{np.nanstd(pva):.4f} "
+            f"pvr={np.nanmean(pvr):.4f}±{np.nanstd(pvr):.4f} "
             f"pvn={np.nanmean(pvn):.4f}±{np.nanstd(pvn):.4f} "
-            f"ece_iso={np.nanmean([r.get('ece_isotonic') for r in sub]):.4f}"
+            f"ece_iso_pva={np.nanmean(ece):.4f} gateTPR@1%FPR={np.nanmean(gtpr):.4f}"
         )
     return 0
 
