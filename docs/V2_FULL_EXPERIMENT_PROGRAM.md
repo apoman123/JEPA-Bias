@@ -43,6 +43,11 @@
 ### WS4 — Scaling laws（規模從小做到大，最終最大點 = 1k hr）
 **原則（使用者指定）：規模從小做到大**——像之前的學習曲線（9.75h → 116h）一样**逐級放大**，每個规模点跑同一校準闸训练/评测协议 + 記錄 precision/false-accept + B-WER，画 scaling 曲線；**最終最大點 = 1k hr data（960h build）**。
 
+**【WS4 status note（2026-12-22，跑中）】**
+- **S4.2 960h 預訓練已启动**（GPU1，`logs/pretrain_960h_v2.log`）：`segments_960h` build 已驗證完整（train.npz 202.8 GiB、945.1h/262,969 segments、offsets/waveform spot-check 通過；dev 4.7h）；`.cpu()` OOM fix（e32e61d）在 server 代码内（早前 06:02 崩溃 run 实为 SSH 断连 SIGHUP，非 OOM——其 log 显示 posterior 已在 CPU、训练到 step ~599 无 traceback 中断；crash run ckpt 保留为 `encoder_pretrain_960h_crashed_step499/`）。**Step count = 28000 @ batch 1024**（rationale：① 与 proposal §6.7「batch 1024 大規模預訓練」及之前 launch 的 config 一致；② 样本预算 28.7M ≈ 116h run 的 9.3×，与 8.3× 数据比大致成比例——延续 9.75h→116h 的「compute 随数据规模比例放大」惯例（0.32M→3.07M→28.7M samples），最大规模点不被 under-train；③ 其余超参与 116h run 完全一致：lr 3e-4、ema 0.999、lam_k 1.0→0.1、win_len 32、seed 20261221、splits train,dev；lam_k schedule 为 step/steps 相对，故 schedule 形状不变）。预计 ~2.3h 训练 + ~15min 数据准备。
+- **S4.3 gate 协议（三点全同，只变 encoder）**：`train_verifier_exp.py --disc-head --include-negatives --steps 4000`（config-matched 到 0.744 present-vs-rest disc-head 参考 run `verifier_p1_improved`：lam_m 0.5 default、lam_disc 1.0）× seeds {20261221,22,23}（= v1.5 学习曲线 seed 集）× `--pretrained-encoder` = 各规模 encoder ckpt。评测（`experiments/ws4_scaling_analysis.py`）：disc-head AUC present-vs-absent / present-vs-rest / present-vs-nearmiss + FPR@95%TPR + isotonic/Platt 校准（half-split 协议同 `calibrate_and_report`，rng seed 7）ECE + target-FPR（α∈{0.005,0.01,0.02}）闸行为；对照 = CAR（0.5994，同 gate 集）+ random-init disc（0.744）+ v1.5 Mode-B s 曲线（RC1 边界参考）。**B-WER 待核心 subagent（sa-0-bbf3c60a）的 calibrated-gate E2E 集成就绪后复用**（WS4 不阻塞于它）。
+- **Ladder runner**：`scripts/ws4_gate_ladder.sh`（serial、resumable）；9h/116h 已 launch（`logs/ws4_gate_ladder_sm.log`），960h 待预训练完成。
+
 - [ ] **S4.1** **規模梯隊规划 + 小/中规模先跑**：小（9.75h，encoder 已有）→ 中（116h，encoder 已有）→ 大（960h/1k hr，需重跑預訓練）；小/中两級可先跑（不等 960h）
 - [ ] **S4.2** **960h（1k hr）encoder 預訓練重跑**（最大规模点；build 已存在：`experiments/data/` train.npz ~202.8GB/~945h；`.cpu()` OOM fix commit e32e61d；**GPU1 与 WS1 协调**——95GB 可共存、compute cycles 共享、监控 utilization）——长周期，**先启动**
 - [ ] **S4.3** 各规模点（9.75h/116h/960h）校準闸训练/评测（需 WS1 harness 就绪；9.75h/116h 先跑，960h 等预训练完成）
