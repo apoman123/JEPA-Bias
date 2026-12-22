@@ -117,10 +117,33 @@ AFG-Bias/PARCO 完整复现不在本 repo 可行范围（训练空间不公开/�
   calibration/hybrid/alpha_gate/seeds/summary）+ `pivot_results[_tag].json` 的
   tidy CSV（seed × n_bias × method × metric × value）。
 - `protocol_fix_verification.json`、`calibration_summary.json`、`hybrid_summary.json`。
+- 分析：`experiments/analyze_pivot.py` → `pivot_analysis[_tag].json` + `pivot_summary[_tag].md`。
 - 缓存：`outputs/experiments/pivot_e2e/cache/`（gate scores、first-pass hyps、
   hybrid 候选分数——可断点续跑）。
 
-## 7. 复现
+## 7. Mid-flight adaptation（smoke 诊断后的方法补充——透明记录）
+
+Smoke 运行（N=5, 40/30 items）暴露了**词级闸的饱和现象**（诊断数字见
+`pivot_summary`/报告）：disc-head sliding 分数在「含插入词音频」上对**任意**候选词
+饱和于 ~1.0（e2e pos：真词 frac@1.0 = 0.700 vs distractors 0.706；真词 ≥ max
+distractor 仅 19/40 ≈ chance；anti 音频全体 frac@1.0 = 0.007）。机制：disc head
+（训练于 train 词、present=真词窗/absent=合成随机窗）学到的捷径是「窗口 z_W 像
+TTS 插入词区域」而非「词身份匹配」——与 RC1/D1（z_W 词级信号弱，probe 0.54–0.58）
+一致，并被插入协议（合成语音签名）放大。
+
+**处理（不改动预注册的 b3/b4 定义与判定准则）**：
+- b3/b4 按预注册原样运行并**如实报告**（词级 1%/5% FPR 运算点在候选分布上不可行
+  ——24.6% 负例饱和于 1.0——以及由此的退化行为）；
+- **新增探索性方法**（smoke 后加入，标注为 exploratory）：
+  - `b3u_modea_utt`：utterance-level 插入检测闸（max 候选分数 ≥ τ_utt 则注入全部
+    候选）——Mode A 信号实际有效的层级（pos-vs-anti  utterance AUC ~0.95–0.98）；
+  - `b5_utt_lm`：utterance 闸 + LM 词选择（插入检测 且 conf(w) ≥ θ5）——
+    「声学模糊、语言消歧」哲学在数据实际支持层级上的落地；
+  - τ_utt 与 θ5 均在 pivot_cal（gate 词、utterance-disjoint）上校准/调参，零 e2e 泄漏。
+- 饱和诊断（frac@1.0 真词 vs distractor、true ≥ max-distractor、pos_offset_diag）
+  作为 rigorous 分析入报告——这是「为什么词级声学闸在此协议下失效」的机制证据。
+
+## 8. 复现
 
 ```bash
 # server ~/PreVer-Bias, GPU1 only
