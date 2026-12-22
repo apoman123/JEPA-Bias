@@ -58,7 +58,11 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 >
 > **E2E（α=4.0，3 seeds）**：jepa_utt_gate recall **0.307±0.002 / 0.304±0.002** = always_boost ceiling（0.338/0.320）的 90-95%，car_utt 仅 0.125/0.120（≈no_gate 0.117）；paired bootstrap Δrecall(jepa−car) +0.182/+0.184，CI 不含 0 ✓。B-WER：N=0 jepa 0.730±0.002（vs car 0.897，Δ 顯著）；N=100 0.812±0.110（Δ CI 含 0，變異大——照實報）。**overall WER 退化 +0.212/+0.243 vs no_gate（>0.2 判據 borderline FAIL @α=4.0，照實報；α/更嚴 FPR ablation 列後續）**；anti-background WER 不变 0.026 ✓。轉寫級 anti_FA 全臂 ≈0（floor effect，與 s3 一致）；candidate 級 anti-fire：car_word 0.260 vs jepa_utt 0.019。
 >
-> **判據狀態**：主判據（Gate-Precision）N∈{0,100} **GO**；「N=1000 不消失」待 wave-2（wave-2a 校準打分跑中，watcher 自動化接續）。
+> **判據狀態**：主判據（Gate-Precision）N∈{0,100} **GO**；「N=1000 不消失」待 wave-2（wave-2a 校準打分跑中，watcher 自動化接續；N=0→100 趨勢显示 JEPA 优势扩大：AUC 0.976→0.989、FPR@95TPR 0.113→0.055）。
+>
+> **核心結論（definitive，3 seeds 全實跑）**：**YES——JEPA 校準 utt 闸 decisively 胜 heuristic CAR 闸**，主判據 N∈{0,100} **GO**（Δrecall bootstrap CI 不含 0；candidate 級 anti-fire **0.019±0.006 ≈ target** vs car_word **0.260**、car_utt inert TPR 0.9%）。诚实 caveats 補充（①②見上 E2E 段）：**③ CAR 骨架檢索瓶頸是 recall 上限**（N=100 top-K R@5=0.078／R@50=0.503——限制 recall 的是檢索不是闸）；**⑤ Platt 在 utt 闸失败**（ECE 0.10–0.13）→ **isotonic 是正確 calibrator**。① overall WER 退化 +0.21/+0.24 >0.2 borderline FAIL 源於 injection-policy U-WER 成本（always-boost 同样 +0.267/+0.280）＝骨架/注入策略問題非闸校準（ablation 列 Phase 4）。
+>
+> **Artifacts**（server `~/PreVer-Bias/outputs/experiments/v2_core/`）：`v2_summary__v2.md`（全表+verdict）、`gate_metrics__v2.json/csv`、`v2_results__v2.json`+`v2_results__v2_tidy.csv`（421 行）、`bootstrap_ci__v2.json`、`calibration_v2__v2.json`、`retrieval_diag__v2.json`、`figures/v2_{n_scaling,reliability,retrieval}__v2.png`、per-seed `v2_results_s{20261221,22,23}__v2.json`。全表見 `V2_FULL_EXPERIMENT_PROGRAM.md` WS1 節。
 >
 > **事故（照實）**：wave-1 calscore 曾於 15:51 UTC crash（pivot hybrid 快取名稱慣實 n21 vs n20 不匹配）——修复 `7a0f549` + 回归测试，重启后全链 61 min 完成（全 stage exit=0）。
 
@@ -105,7 +109,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 
 **进行中**：WS1 wave-1 解码阶段（b0 → e2e×3 seeds → analyze；15:51 UTC 曾因 hybrid 缓存文件名 bug crash，已修复 `7a0f549` + 回归测试并重启——照實记录）、WS1 wave-2a（N=500/1000 校準打分）+ wave-2 watcher、WS4 960h 预训练（~80%，ETA ~02:50 CST 落地）+ chain 自动接后续（960h gate ladder + analysis）——**9.75h/116h gate ladder 已完成（结果见 WS4 Scaling 节：flat-at-ceiling + mild operating-point gain）**。~~WS3 AISHELL-1 数据 prep~~ → **已完成（2026-12-22 夜，S3.2 全量跑完：下载/验证/转换/背景池/热词表，详见 WS3 Bilingual 节）**。
 
-**待办**：wave-2（N=500/1000）结果（wave-2 跑中 + watcher 自动化接续）、WS2 多 SOTA（待 harness）、WS5 完整 suite、WS6 最终 report（HTML + tables/figures）。~~WS1 结果提取~~ → 已完成（f014371 填 WS1 结果 + 打勾 P1.x/P2.x/P3.x）。~~GitHub push 被拦截~~ → 现已解决（父会话已推、本地与 origin 同步；WS1 后续 commit 若仍被审批策略拦截则由父/使用者推）。
+**待办**：wave-2（N=500/1000）结果（wave-2 跑中 + watcher 自动化接续）、WS2 多 SOTA（待 harness）、WS5 完整 suite、WS6 最终 report（HTML + tables/figures）、server git 发散 reconcile（server 本地有 duplicate-content commits 3df644c≈f014371／12da606≈b6402bc／7a0f549≈66b5f25——功能等价无损失，server pull 前需 reconcile、WS2/后续 server 工作前提；wave-2 watcher + 960h chain 跑中暂不动 server git）。~~WS1 结果提取~~ → 已完成（f014371 填 WS1 结果 + 打勾 P1.x/P2.x/P3.x）。~~GitHub push 被拦截~~ → 现已解决（父会话已推、本地与 origin 同步；WS1 后续 commit 若仍被审批策略拦截则由父/使用者推）。
 
 ---
 
