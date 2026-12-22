@@ -37,6 +37,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import common
+import pivot_protocol as pp
 import scoring
 from common import OUT_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
@@ -328,7 +329,9 @@ def evaluate_method(
     """
     recalls, f1s, kers, pos_wers, b_wers, u_wers = [], [], [], [], [], []
     for it, hyp, bl in zip(pos_items, hyps_pos, bias_lists_pos):
-        ref = tokenize_words(it["text"])
+        ref = it.get("text_ref_full")
+        if ref is None:
+            ref = tokenize_words(it["text"])
         bias_set = set(bl)
         occ = [(it["word"], it["pos_span_s"][0], it["pos_span_s"][1])] if it.get("word") else []
         rec, _prec, f1 = hotword_recall_f1(occ, ref, hyp, bias_set)
@@ -440,6 +443,17 @@ def main() -> int:
 
     pos_waves, pos_items = scoring.load_set("e2e_pos")
     anti_waves, anti_items = scoring.load_set("e2e_anti")
+    # Protocol fix (pivot, docs/PIVOT_E2E_PLAN.md): the insertion-built items
+    # carry the BASE transcript (without the inserted hotword) while the audio
+    # contains it -- evaluating against the base text gives b_tokens = 0 (B-WER
+    # unmeasurable). Attach a corrected reference (base + hotword at the audio
+    # insertion position) used by evaluate_method; bias-list construction keeps
+    # excluding distractors against the BASE text.
+    seg_durations = pp.load_seg_durations(common.DATA_DIR, "test")
+    for it, w in zip(pos_items, pos_waves):
+        it["text_ref_full"] = pp.build_spoken_reference(
+            it, seg_durations, audio_dur=float(len(w)) / 16000.0
+        )
     if args.limit_pos:
         pos_waves, pos_items = pos_waves[: args.limit_pos], pos_items[: args.limit_pos]
     if args.limit_anti:

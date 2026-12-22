@@ -444,7 +444,11 @@ def score_utterance_sliding(
 
     Returns:
         Dict with ``s_max`` (n_words,), ``s_all`` (list of per-window
-        score arrays), and ``win_lens`` (list of window frame counts).
+        score arrays), ``r_a_max`` (n_words,) max-pooled Mode A presence
+        score (-residual; higher = more present), ``disc_max`` (n_words,)
+        max-pooled discriminative-head presence probability (present only
+        when the model carries a ``disc_head``; else None), and ``win_lens``
+        (list of window frame counts).
     """
     from prever_bias.training.masking import estimate_window_frames
 
@@ -478,7 +482,11 @@ def score_utterance_sliding(
         word_windows[w] = spans
     s_all: list[list[float]] = [[] for _ in words]
     r_a_all: list[list[float]] = [[] for _ in words]  # Mode A presence = -residual
+    disc_all: list[list[float]] | None = (
+        [[] for _ in words] if getattr(model, "disc_head", None) is not None else None
+    )
     device = mel.device
+    word_index = {w: i for i, w in enumerate(words)}
     for b in range(0, len(specs), batch_size):
         chunk = specs[b : b + batch_size]
         try:
@@ -495,9 +503,16 @@ def score_utterance_sliding(
                 batch["nm_phoneme_ids"].to(device),
                 batch["nm_char_ids"].to(device),
             )
-            for (w, _n, _s, _e), v, ra in zip(chunk, out["s"].tolist(), out["r_a_raw"].tolist()):
-                s_all[words.index(w)].append(float(v))
-                r_a_all[words.index(w)].append(-float(ra))
+            has_disc = disc_all is not None and "disc_prob" in out
+            disc_vals = out["disc_prob"].tolist() if has_disc else None
+            for k, ((w, _n, _s, _e), v, ra) in enumerate(
+                zip(chunk, out["s"].tolist(), out["r_a_raw"].tolist())
+            ):
+                i = word_index[w]
+                s_all[i].append(float(v))
+                r_a_all[i].append(-float(ra))
+                if has_disc:
+                    disc_all[i].append(float(disc_vals[k]))
         except (ValueError, RuntimeError):
             # Degenerate window(s) in this chunk (e.g. candidate + controls
             # mask the whole utterance on a short clip, or a window exceeds
@@ -519,17 +534,26 @@ def score_utterance_sliding(
                         batch1["nm_phoneme_ids"].to(device),
                         batch1["nm_char_ids"].to(device),
                     )
-                    s_all[words.index(spec[0])].append(float(out1["s"][0]))
-                    r_a_all[words.index(spec[0])].append(-float(out1["r_a_raw"][0]))
+                    i = word_index[spec[0]]
+                    s_all[i].append(float(out1["s"][0]))
+                    r_a_all[i].append(-float(out1["r_a_raw"][0]))
+                    if disc_all is not None and "disc_prob" in out1:
+                        disc_all[i].append(float(out1["disc_prob"][0]))
                 except (ValueError, RuntimeError):
                     pass
     s_max = np.asarray([max(vals) if vals else 0.0 for vals in s_all])
     # Mode A presence score: max-pool of -residual (higher = more present);
     # low fallback so unscoreable words are not boosted (avoid false accepts).
     r_a_max = np.asarray([max(vals) if vals else -10.0 for vals in r_a_all])
+    disc_max = (
+        np.asarray([max(vals) if vals else -10.0 for vals in disc_all])
+        if disc_all is not None
+        else None
+    )
     return {
         "s_max": s_max,
         "r_a_max": r_a_max,
+        "disc_max": disc_max,
         "s_all": s_all,
         "win_lens": win_lens,
         "word_windows": word_windows,
