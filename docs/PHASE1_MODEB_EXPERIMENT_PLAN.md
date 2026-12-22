@@ -174,3 +174,34 @@ wait
 2. **578 负例是 absent 型（无 w′ 音频）**：判别头训练的是 present-vs-absent；near-miss 判别是外推（e_h_nm 作为输入特征有望部分迁移）。真正的 present-vs-nearmiss 负例需 TTS 生成 w′-inserted 音频（可选后续工作，较贵）。
 3. **若改进未达准则**：诚实报告；诊断（RC1/RC2/RC3 + ED-sweep + 学习曲线 + 判别头/音素对齐/CED 接计分的系统尝试）本身是 rigorous 贡献，符合 ACL 对 analysis paper 的口味。
 4. **判别头 detached z_W**：头的梯度不回传 encoder——若需要 encoder 为判别塑形，需试梯度回传变体（ablation 之一）。
+
+---
+
+## 9. Experiment B（2026-12-22）：present-vs-nearmiss 数据限制测试 —— RC1 获决定性验证
+
+**问题**：Phase 1a 判别头用 present-vs-ABSENT 训练（578 负例不含 w′ 音频），pv-nearmiss 0.4967 ~随机。是 **(a) 数据限制**（头没见过 w′ 音频）还是 **(b) RC1 根本性**（w/w′ 声学等价，任何声学方法分不开）？本节是 §6 决策树「生成 w′-inserted 负例做真正 present-vs-nearmiss 训练」分支的执行与判定。
+
+**设计**（干净集，镜像 gate 构造；`experiments/build_train_nm.py`）：
+- `inserted/train_nm`：1000 present（`insert_utterance(crop, w, None)` **只插 w**；span=pos 出现；label 1）+ 1000 near-miss（`insert_utterance(crop, None, w′)` **只插 w′**；查询词仍为 w；候选窗锚定 w′ 出现位置——与 gate near-miss 计分构造完全一致；label 0）。
+- `inserted/train_nm_abs`：同 1000 present + 1000 absent 负例（无插入、合成随机窗，Phase 1a 同款）——干净 side-by-side 基线。
+- Train-block 词（core[0:300]；239 个有 nm 变体：ed-1×135 / ed-2×104），与 gate 词（core[300:400]）**零重叠**（泄漏检查通过）；4 个 piper 训练音色；SNR 5-25dB / speed 0.9-1.1 / RIR 0.3（与 stage_insert 相同）；seed 20261221。
+- 训练：`--disc-head --lam-disc 1.0 --train-set train_nm`（4000 steps、batch 8、EXP_CONFIG、seed 20261221——与 Phase 1a 完全一致）；平行跑 `--train-set train_nm_abs` 基线。分析：`experiments/analyze_expB.py`（含 D2 同款 permutation null）。
+
+**结果**（gate 1800 项 held-out；`outputs/experiments/expB_analysis/expb_analysis.json`）：
+
+| run | disc pv-rest | disc pv-nm | disc pv-nm perm-p | l_disc 早→晚 | s pv-nm | s pv-nm perm-p |
+|-----|-------------|------------|-------------------|--------------|---------|----------------|
+| Phase 1a（absent 负例、原 train 集） | 0.7440 | 0.4967 | 0.565 | 0.154→0.036 | 0.5354 | 0.010 |
+| 干净基线（absent 负例、train_nm_abs） | 0.7427 | 0.4929 | 0.675 | 0.161→0.014 | 0.5401 | 0.005 |
+| **实验 B（near-miss 负例、train_nm）** | 0.6691 | **0.5250** | **0.065** | **0.704→0.567** | 0.5567 | 0.000 |
+
+ED 分层（disc pv-nm，实验 B）：ed-1（n=748）**0.5454** / ed-2（n=452）**0.4899** —— 无 ed-2 优势（与 D1 表征 probe 的 ed-2>ed-1 模式相反；两层都近随机）。Cross-TTS：disc 0.5262 vs 训练音色 0.5248（平——无信号可泛化）；s 0.5038 vs 0.5676（弱 s 信号部分是音色特异的）。
+
+**判定（依 §3 pre-registered 准则）：RC1 获决定性验证（rc1_fundamental）**——不是数据限制：
+1. 即使给予 proper w′ 训练数据（1000 条真实 w′-插入负例），判别头 pv-nearmiss 仅 **0.5250**——低于 0.58-0.60「可学习」门槛、落在 0.50-0.55「RC1 根本」带；permutation p=0.065，**未超 null p95（0.5266）**，不显著。
+2. **l_disc 对比是决定性证据**：absent 负例训练的头 BCE 饱和至 ~0.01（present-vs-absent 平凡可分——Mode A 有效的原因）；near-miss 负例训练的头 BCE 停在 **~0.57**（chance=0.693）——表征里不存在能分开 w/w′ 的声学信号，头「想学也学不会」。
+3. 数据带来的提升有限但方向一致：disc +0.03（0.497→0.525）、s +0.017（label-aware margin 塑形）、l_disc 从 chance 降至 0.57——有微弱信号，远不足以判别。
+4. 代价：near-miss 训练的头 pv-rest 0.743→0.669（学会拒绝含 w′ 的窗口——Mode B 的正确行为，但牺牲 presence 检测）。
+5. s 的 0.5567（p=0.000）显著但弱：separation 0.22σ << 2σ 门槛、cross-TTS 崩至 0.504、且 absent 基线同样有 0.54（p=0.005）——非 near-miss 数据所致，不构成 Mode B 救援（与 D2/RC2/RC3 一致）。
+
+**结论**：Mode B 失败**不是数据限制**——是 RC1 声学等价根本限制（ed-1/ed-2 近错词对本 encoder 声学全等）。三重独立证据（判别头 0.525 不显著 / l_disc 高平台 / ED 分层无 ed-2 优势）+ 干净对照（absent 基线复现 Phase 1a 数字 0.493≈0.497）支持 v1.5 pivot：Mode A presence（正面 0.74）+ LM 消歧。复现：`experiments/build_train_nm.py` → `train_verifier_exp.py --train-set train_nm --disc-head --lam-disc 1.0` → `analyze_expB.py`。
