@@ -608,14 +608,26 @@ def fit_all_gates(ctx: dict, target_fprs: tuple,
         gates[name]["reliability"] = _reliability_bins(fit["calibrator_iso"], s, lab_word)
         gates["_fit"][name] = fit
 
-    # CAR word-gate deployment threshold: pivot s3 convention (quantile of the
-    # single-query pivot_cal CAR negatives) -- keeps the arm comparable to s3.
+    # CAR word-gate deployment threshold: target-FPR quantile of the SAME
+    # hybrid 21-candidate negative pool the JEPA word gate is calibrated on
+    # (condition alignment -- both word gates run at the matched target FPR;
+    # only the score signal + decision rule vary). The s3-convention pivot_cal
+    # single-query quantile is kept as a diagnostic for comparability.
     cal_blob = load_json(PIVOT_CACHE / "cal_scores_v1_n800.json")
     c_car = np.asarray(cal_blob["c_car"])
     labels0 = np.asarray([1 if it["class"] == "present" else 0 for it in ctx["cal_items"]])
-    gates["car_word"]["deploy_threshold_raw"] = {
+    gates["car_word"]["deploy_threshold_raw_pivot_cal_s3_diag"] = {
         str(a): float(np.quantile(c_car[labels0 == 0], 1.0 - a)) for a in target_fprs
     }
+    hyb_car = hyb.get("car")
+    if hyb_car is not None:
+        car_neg = np.asarray([
+            v for i, row in enumerate(hyb_car) for j, v in enumerate(row)
+            if not (classes[i] == "present" and j == 0)
+        ])
+        gates["car_word"]["deploy_threshold_raw"] = {
+            str(a): float(np.quantile(car_neg, 1.0 - a)) for a in target_fprs
+        }
 
     for n_cand in ns:
         if n_cand == 0:
@@ -700,9 +712,30 @@ def compute_gate_thresholds(tag: str, deploy_fpr: float = DEPLOY_FPR,
     if len(labels0) != len(c_car):
         raise RuntimeError(
             f"pivot_cal class/meta length mismatch: {len(labels0)} vs {len(c_car)}")
+    # Word-gate deployment thresholds, BOTH on the identical hybrid 21-candidate
+    # negative distribution (condition alignment: only the gate signal/rule
+    # varies). JEPA keeps its CalibratedGate P(present) semantics; CAR uses the
+    # raw target-FPR quantile (the heuristic). The s3-convention pivot_cal
+    # single-query quantile is reported as a diagnostic only. The hybrid CAR
+    # pass is cached by --stage calscore (hybrid_blob); require it here.
+    hyb_path = PIVOT_CACHE / f"hybrid_cand_v1_n{HYBRID_N_CAND}_s{HYBRID_SEED}_cal800.json"
+    car_path = _cache_path(f"hybrid_car_v1_n{HYBRID_N_CAND}__{tag}.json")
+    if not car_path.exists():
+        raise RuntimeError(
+            f"hybrid CAR cache missing: {car_path} (run --stage calscore first)")
+    hyb = load_json(hyb_path)
+    hyb_car = load_json(car_path)
+    classes = _pivot_cal_classes(tag)
+    if len(classes) != len(hyb["disc"]) or len(hyb_car) != len(hyb["disc"]):
+        raise RuntimeError(
+            f"hybrid class length mismatch: {len(classes)} vs {len(hyb['disc'])}")
+    car_hyb_neg = np.asarray([
+        v for i, row in enumerate(hyb_car) for j, v in enumerate(row)
+        if not (classes[i] == "present" and j == 0)
+    ])
     thr = {"car_word": {}, "utt": {}, "jepa_word_gate": None}
     for a in (deploy_fpr, 0.05):
-        thr["car_word"][str(a)] = float(np.quantile(c_car[labels0 == 0], 1.0 - a))
+        thr["car_word"][str(a)] = float(np.quantile(car_hyb_neg, 1.0 - a))
     for gate in ("car", "jepa"):
         for n_cand in ns:
             if n_cand == 0:
