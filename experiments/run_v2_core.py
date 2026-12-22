@@ -1544,6 +1544,7 @@ def _merge_results(args: argparse.Namespace) -> dict:
         if merged["meta"] is None:
             merged["meta"] = blob["meta"]
         merged["seeds"][str(seed)] = blob["seed_results"]
+    merged["meta"]["seeds"] = [int(s) for s in args.seeds]
     return merged
 
 
@@ -1843,6 +1844,15 @@ def _core_verdict_lines(summary: dict, gate_metrics: dict | None,
                 f"- e2e N={n_s}: Δrecall (jepa_utt - car_utt) {rc['diff_mean']:+.4f} "
                 f"CI [{rc['ci95'][0]:+.4f}, {rc['ci95'][1]:+.4f}]"
                 + (" (preserved)" if rc["ci95"][0] >= -0.02 else " (RECALL LOSS)"))
+        j = summary[n_s].get("jepa_utt_gate", {}).get("hotword_recall")
+        ab = summary[n_s].get("always_boost", {}).get("hotword_recall")
+        ng = summary[n_s].get("no_gate", {}).get("hotword_recall")
+        if j and ab and ng and ab["mean"] > 0:
+            lines.append(
+                f"- e2e N={n_s}: jepa_utt recall {j['mean']:.4f} = "
+                f"{100 * j['mean'] / ab['mean']:.1f}% of always-boost ceiling "
+                f"({ab['mean']:.4f}), +{j['mean'] - ng['mean']:.4f} over no-gate "
+                f"({ng['mean']:.4f})")
     if n1000 := summary.get("1000"):
         j = n1000.get("jepa_utt_gate", {}).get("anti_false_accept")
         h = n1000.get("car_utt_gate", {}).get("anti_false_accept")
