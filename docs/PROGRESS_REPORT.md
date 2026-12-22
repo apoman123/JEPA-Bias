@@ -24,9 +24,10 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 ### 跑中的工作（server 進程，GPU1）
 | 工作流 | 状态 |
 |--------|------|
-| **WS1 核心 wave-1**（校準闸 vs heuristic 闸，N∈{0,100}×3 seeds）| 跑中：calscore N=100 ✓ → score ✓（s3 缓存复用）→ b0/e2e 解码中 → calibrate/gate-eval/smoke/analyze 待跑。链：`experiments/v2_wave1.sh`（setsid，log `logs/v2_wave1.log`）|
-| **WS1 wave-2a**（N=500/1000 校準打分）| 跑中（15:56 UTC 重启，cache 隔离；log `logs/v2w2a_calscore.log`）|
-| **WS1 wave-2 watcher** | 就位（PID 848709）：等 WAVE1 DONE → 等 WAVE2A DONE → wave-2 score workers（3 per-seed）→ wave-2 主链（b0 → e2e×3 → gate-eval → analyze 全 N 合并）|
+| **WS1 核心 wave-1**（校準闸 vs heuristic 闸，N∈{0,100}×3 seeds）| **完成 16:54 UTC**（calscore→score→b0→calibrate→gate-eval→smoke→e2e×3→analyze 全 exit=0；结果已填入下方 WS1 结果节 + `V2_FULL_EXPERIMENT_PROGRAM.md`；产物 `outputs/experiments/v2_core/`）|
+| **WS1 wave-2a**（N=500/1000 校準打分）| 跑中（15:56 UTC 重啟；N=500 400×500 打分中，100% CPU；快取依 (N) 塊落地）|
+| **WS1 wave-2 score batch**（3 per-seed workers，N=500/1000 e2e 打分）| 跑中（16:24 UTC 由先前 automation 先行启动；N=500 pos 250×500 打分中；快取依 (seed,N,set) 塊落地，首塊預期 ~17:30-18:30 UTC）|
+| **WS1 wave-2 watcher**（race-safe，`v2_wave2_cont.sh`）| step 2（等 WAVE2A DONE）→ step 3 等 score batch 結束 → step 4 idempotent top-up → step 5 验证 12 个大 N 快取 → wave-2 主链（b0→e2e×3→gate-eval→analyze 全 N 合并）。**wave-2 全部数字 ETA ~01:00-04:00 UTC（09:00-12:00 CST）**（GPU 共享 + 960h 预训练至 ~18:15 UTC  contention）|
 | **WS4 scaling**（960h 预训练）| 跑中（PID 808843，ETA ~17:00 UTC；勿动）+ WS4 chain（PID 810172，勿动）|
 
 > WS3 bilingual 数据 prep 由另一 subagent 负责（最后已知状态：AISHELL-1 官方 tarball 下载/解压修复中，见其 commit `432cec7`/`b4aa91d`）——细节以其自身报告为准。
