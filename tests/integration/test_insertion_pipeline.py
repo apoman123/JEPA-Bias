@@ -45,7 +45,11 @@ def test_snr_scale_hits_target():
     scaled = word * gain
     p_bg = float(np.mean(bg.astype(np.float64) ** 2))
     p_word = float(np.mean(scaled.astype(np.float64) ** 2))
-    snr = 10.0 * np.log10(p_bg / p_word)
+    # Standard SNR convention: signal (word) over noise (background). The
+    # Phase-1 fix made _snr_scale multiplicative (word LOUDER at positive
+    # snr_db), so the ratio is p_word / p_bg -- not the old inverted p_bg/p_word
+    # that encoded the division bug.
+    snr = 10.0 * np.log10(p_word / p_bg)
     assert abs(snr - 10.0) < 0.5
 
 
