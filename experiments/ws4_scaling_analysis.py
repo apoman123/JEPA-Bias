@@ -46,11 +46,11 @@ ALPHAS = (0.005, 0.01, 0.02)
 SEEDS = (20261221, 20261222, 20261223)
 
 # scale tag -> (run-dir prefix, encoder-pretrain pool dir under DATA_DIR,
-# nominal label for the x axis)
+# nominal label for the x axis, splits the encoder pretraining actually used)
 SCALES = {
-    "9h": ("ws4_gate_9h", "segments", 9.75),
-    "116h": ("ws4_gate_116h", "segments_116h", 116.0),
-    "960h": ("ws4_gate_960h", "segments_960h", 960.0),
+    "9h": ("ws4_gate_9h", "segments", 9.75, ("train",)),
+    "116h": ("ws4_gate_116h", "segments_116h", 116.0, ("train", "dev")),
+    "960h": ("ws4_gate_960h", "segments_960h", 960.0, ("train", "dev")),
 }
 REF_DIRS = {  # v1.5 Mode-B learning-curve runs (s-score reference series)
     "9h": [f"verifier_9h_s{s}" for s in (0, 1, 2)],
@@ -60,17 +60,18 @@ RAND_INIT_REF = "verifier_p1_improved"  # disc head on a random encoder (0.744)
 OUT_SUBDIR = OUT_DIR / "ws4_scaling"
 
 
-def pool_hours(segments_dir: str) -> float:
-    """Measure the encoder-pretraining audio pool hours (train+dev npz spans).
+def pool_hours(segments_dir: str, splits: tuple[str, ...]) -> float:
+    """Measure the encoder-pretraining audio pool hours for the used splits.
 
     Args:
         segments_dir: Segment pool dir name under ``common.DATA_DIR``.
+        splits: Split names the encoder pretraining actually consumed.
 
     Returns:
-        Pool hours as (last offset) / 16000 / 3600 summed over train+dev.
+        Pool hours as (last offset) / 16000 / 3600 summed over ``splits``.
     """
     total = 0.0
-    for split in ("train", "dev"):
+    for split in splits:
         p = common.DATA_DIR / segments_dir / f"{split}.npz"
         if not p.exists():
             continue
@@ -197,7 +198,7 @@ def collect() -> list[dict]:
         List of row dicts (scale, run, seed + metrics), sorted by scale/seed.
     """
     rows: list[dict] = []
-    for scale, (prefix, _seg, _nom) in SCALES.items():
+    for scale, (prefix, _seg, _nom, _sp) in SCALES.items():
         for seed in SEEDS:
             d = OUT_DIR / f"{prefix}_s{seed}"
             if not (d / "gate2_results.json").exists():
@@ -300,7 +301,7 @@ def plot_curves(rows: list[dict], ref: dict, hours: dict[str, float]) -> Path:
 
     OUT_SUBDIR.mkdir(parents=True, exist_ok=True)
     png = OUT_SUBDIR / "scaling_curves.png"
-    x_of = {s: np.log10(hours.get(s, nom)) for s, (_p, _d, nom) in SCALES.items()}
+    x_of = {s: np.log10(hours.get(s, nom)) for s, (_p, _d, nom, _sp) in SCALES.items()}
 
     fig, axes = plt.subplots(2, 2, figsize=(12, 9))
     fig.suptitle(
@@ -410,7 +411,7 @@ def main() -> int:
     if not rows:
         log("no WS4 gate runs found yet -- nothing to aggregate")
         return 1
-    hours = {s: pool_hours(seg) for s, (_p, seg, _n) in SCALES.items()}
+    hours = {s: pool_hours(seg, sp) for s, (_p, seg, _n, sp) in SCALES.items()}
     log(f"pool hours: {hours}")
     ref = reference_rows()
     write_tables(rows, ref, hours)
