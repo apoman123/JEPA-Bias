@@ -7,7 +7,7 @@
 > **工作流**: 本地 `~/PreVer-Bias` develop → `git push` → server（551a-t, apoman@**192.168.39.171**）`git pull` → 跑實驗
 > **資料**: `/data/apoman/PreVer-Bias/`（symlink 回 repo）
 > **圖表**: 一律 Python matplotlib（base64 embed 進 HTML report）
-> **歷史 plan**（如為歷史記錄）：`PHASE1_MODEB_EXPERIMENT_PLAN.md`（Mode B 診斷）、`PIVOT_EXPERIMENT_PLAN.md`（pivot E2E）、`CONTEXT_DISAMBIQ_PLAN.md`（context 特徵）——其結論已整合進本 plan 与 proposal v2.0
+> **歷史 plan**（如為歷史記錄）：`archive/PHASE1_MODEB_EXPERIMENT_PLAN.md`（Mode B 診斷）、`archive/PIVOT_EXPERIMENT_PLAN.md`（pivot E2E）、`archive/CONTEXT_DISAMBIQ_PLAN.md`（context 特徵）——其結論已整合進本 plan 与 proposal v2.0
 
 ---
 
