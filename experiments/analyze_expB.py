@@ -83,6 +83,39 @@ def _safe_auc(scores: np.ndarray, labels: np.ndarray) -> float | None:
     return float(roc_auc(scores, labels))
 
 
+def permutation_baseline(
+    scores: np.ndarray, labels: np.ndarray, n_perm: int = 200, seed: int = 0
+) -> dict:
+    """Label-permutation null for an AUC (D2 convention: real AUC must
+    exceed the null p95 to count as signal).
+
+    Args:
+        scores: Per-item scores (pv-nearmiss subset).
+        labels: Per-item binary labels (present=1).
+        n_perm: Number of label permutations.
+        seed: RNG seed.
+
+    Returns:
+        Dict with null mean / p95 and the two-sided-ish p-value (fraction
+        of permutations whose AUC >= the real AUC).
+    """
+    real = _safe_auc(scores, labels)
+    if real is None:
+        return {"null_mean": None, "null_p95": None, "p_value": None}
+    rng = np.random.default_rng(seed)
+    null = []
+    for _ in range(n_perm):
+        lp = rng.permutation(labels)
+        if len(np.unique(lp)) == 2:
+            null.append(roc_auc(scores, lp))
+    null = np.asarray(null)
+    return {
+        "null_mean": round(float(null.mean()), 4),
+        "null_p95": round(float(np.percentile(null, 95)), 4),
+        "p_value": round(float((null >= real).mean()), 4),
+    }
+
+
 def analyze_run(
     result_dir: Path,
     gate_items: list[dict],
@@ -131,6 +164,17 @@ def analyze_run(
                          "residual_mode", "steps")
             },
         }
+    # disc-head BCE training curve (early vs late window means): tells whether
+    # the head actually converged on the task (absent negatives saturate to
+    # ~0; near-miss negatives plateau high = task not learnable to convergence)
+    hist_path = result_dir / "history.json"
+    if hist_path.exists():
+        hist = common.read_json(hist_path).get("history", {})
+        l_disc = hist.get("l_disc")
+        if l_disc:
+            k = max(1, len(l_disc) // 10)
+            run["l_disc_early_mean"] = round(float(np.mean(l_disc[:k])), 4)
+            run["l_disc_late_mean"] = round(float(np.mean(l_disc[-k:])), 4)
 
     per_key: dict = {}
     for key in SCORE_KEYS:
@@ -158,6 +202,10 @@ def analyze_run(
         entry["present_vs_nearmiss_train_voices"] = _r(
             _safe_auc(arr[pm_mask & ~cross_tts], nm_labels[pm_mask & ~cross_tts])
         )
+        # permutation null for the pv-nearmiss AUC (D2 convention)
+        entry["pv_nm_permutation_null"] = permutation_baseline(
+            arr[pm_mask], nm_labels[pm_mask]
+        )
         # separation (pooled sigma) on the pv-nm subset
         pos = arr[pm_mask & (class_ids == "present")]
         neg = arr[pm_mask & (class_ids == "nearmiss")]
@@ -172,12 +220,30 @@ def analyze_run(
 def diagnose(runs: list[dict]) -> dict:
     """Apply the pre-registered diagnosis thresholds to the run table.
 
+    The verdict keys on the DISCRIMINATIVE HEAD (disc_logit) present-vs-
+    nearmiss AUC of the near-miss-trained run -- the mechanism experiment B
+    tests. ``s`` (residual gap, known ~0.52-0.56 across ALL runs incl.
+    absent-trained baselines) and ``s_contrast`` are reported as secondary
+    evidence, not as the verdict metric.
+
     Args:
         runs: Per-run metric dicts (analyze_run output).
 
     Returns:
         Diagnosis dict (verdict + evidence + reference comparison).
     """
+    # primary: disc_logit pv-nm of the near-miss-trained run(s)
+    primary: dict = {"run": None, "auc": None}
+    for run in runs:
+        train_set = run.get("meta", {}).get("train_set") or ""
+        if "nm" not in train_set or "abs" in train_set:
+            continue  # only the near-miss-trained sets (not the abs baseline)
+        entry = run.get("scores", {}).get("disc_logit", {})
+        auc = entry.get("present_vs_nearmiss")
+        if auc is not None and (primary["auc"] is None or auc > primary["auc"]):
+            primary = {"run": Path(run["dir"]).name, "score_key": "disc_logit",
+                       "train_set": train_set, "auc": auc}
+    # secondary: best pv-nm across every run/score key (context only)
     best: dict = {"run": None, "auc": None}
     for run in runs:
         for key in ("disc_logit", "s", "s_contrast"):
@@ -186,24 +252,26 @@ def diagnose(runs: list[dict]) -> dict:
             if auc is not None and (best["auc"] is None or auc > best["auc"]):
                 best = {"run": Path(run["dir"]).name, "score_key": key, "auc": auc}
     verdict = "undetermined"
-    if best["auc"] is not None:
-        if best["auc"] >= REFERENCE["learnable_threshold_low"]:
+    if primary["auc"] is not None:
+        if primary["auc"] >= REFERENCE["learnable_threshold_low"]:
             verdict = "data_limitation"
-        elif best["auc"] <= REFERENCE["rc1_confirmed_threshold_high"]:
+        elif primary["auc"] <= REFERENCE["rc1_confirmed_threshold_high"]:
             verdict = "rc1_fundamental"
         else:
             verdict = "intermediate"
     return {
-        "best_pv_nm": best,
+        "primary_disc_logit_pv_nm": primary,
+        "best_pv_nm_any_key": best,
         "verdict": verdict,
         "reference": REFERENCE,
         "note": (
-            "data_limitation: pv-nm AUC >= 0.58 -> the head CAN separate "
-            "near-misses when trained on real w'-inserted audio (Phase 1a "
-            "failure was the missing w' training data). rc1_fundamental: "
-            "pv-nm AUC <= 0.55 even with proper w' training data -> "
-            "acoustic equivalence of ed-1/ed-2 pairs is fundamental for "
-            "acoustic-only verification (Mode A + LM-disambiguation pivot)."
+            "data_limitation: disc-head pv-nm AUC >= 0.58 -> the head CAN "
+            "separate near-misses when trained on real w'-inserted audio "
+            "(Phase 1a failure was the missing w' training data). "
+            "rc1_fundamental: disc-head pv-nm AUC <= 0.55 even with proper "
+            "w' training data -> acoustic equivalence of ed-1/ed-2 pairs is "
+            "fundamental for acoustic-only verification (Mode A + "
+            "LM-disambiguation pivot)."
         ),
     }
 
@@ -259,11 +327,16 @@ def main() -> int:
         m = run.get("meta", {})
         print(f"\n## {Path(run['dir']).name}  train_set={m.get('train_set')} "
               f"flags={m.get('training_flags')}")
+        if "l_disc_early_mean" in run:
+            print(f"  l_disc early={run['l_disc_early_mean']} late={run['l_disc_late_mean']}"
+                  f"  (chance=0.693; ~0 = task saturated/learnable, high plateau = not learnable)")
         for key, entry in run["scores"].items():
+            pn = entry.get("pv_nm_permutation_null", {})
             print(f"  {key:12s} pv-rest={entry['present_vs_rest']}  "
                   f"pv-nm={entry['present_vs_nearmiss']}  "
                   f"sep={entry.get('separation_pooled_sigma')}  "
-                  f"gap={entry.get('mean_gap')}")
+                  f"gap={entry.get('mean_gap')}  "
+                  f"perm(null_mean={pn.get('null_mean')} p95={pn.get('null_p95')} p={pn.get('p_value')})")
             st = entry["ed_strata"]
             print(f"               ed1: n={st['ed1']['n']} "
                   f"pv-nm={st['ed1']['auc_present_vs_nearmiss']}   "
@@ -274,7 +347,9 @@ def main() -> int:
             print(f"               pv-nm cross-tts={entry['present_vs_nearmiss_cross_tts']} "
                   f"train-voices={entry['present_vs_nearmiss_train_voices']}")
     d = report["diagnosis"]
-    print(f"\n## diagnosis: {d['verdict']}  best={d['best_pv_nm']}")
+    print(f"\n## diagnosis: {d['verdict']}")
+    print(f"## primary (disc_logit pv-nm, near-miss-trained): {d['primary_disc_logit_pv_nm']}")
+    print(f"## best pv-nm any key: {d['best_pv_nm_any_key']}")
     print(f"## reference: phase1a absent-trained disc pv-nm="
           f"{REFERENCE['phase1a_absent_trained_disc_pv_nm']}  random="
           f"{REFERENCE['random_chance']}")
