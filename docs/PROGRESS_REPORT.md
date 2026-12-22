@@ -43,7 +43,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 - [~] **WS1 核心实验**（校準闸 vs heuristic 闸，precision/false-accept）— 跑中（wave-1 解码阶段 + wave-2a 校準打分 + wave-2 watcher；harness 完成、288 tests green）
 - [ ] **WS2 多 SOTA 同基准**（Tier 1/2/3 可比性）— 待核心 harness 就绪
 - [x] **WS3 Bilingual**（EN rare5k + zh AISHELL-1）— **S3.1/S3.2 数据 prep 完成**（2026-12-22 夜，全量实测见 `docs/WS3_BILINGUAL_DATA_PREP.md`）；S3.3 实验待 harness
-- [~] **WS4 Scaling laws**（9.75h → 116h → 960h=1k hr 最终最大点）— 跑中
+- [~] **WS4 Scaling laws**（9.75h → 116h → 960h=1k hr 最终最大点）— **9.75h/116h 完成（3 seeds，flat-at-ceiling + mild operating-point gain，RC1 scale-invariant）**；960h 预训练 ~80% + chain 自动接后续（~02:50 CST 落地）
 - [ ] **WS5 完整评测 suite**（WER/B-WER/U-WER/anti-context/recall/F1/KER + precision false-accept/FPR@95%TPR/ECE）
 - [ ] **WS6 Tables + figures + report**（matplotlib base64 HTML）
 
@@ -63,9 +63,26 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 > **事故（照實）**：wave-1 calscore 曾於 15:51 UTC crash（pivot hybrid 快取名稱慣實 n21 vs n20 不匹配）——修复 `7a0f549` + 回归测试，重启后全链 61 min 完成（全 stage exit=0）。
 
 ### WS4 Scaling：9.75h → 116h → 960h（1k hr 最终最大点）
-> 待结果。核心问题：校準闸 precision/false-accept 是否随 encoder 预训练规模 scale（上升/平台/下降）？
+> **9.75h/116h 两点完成（3 seeds {20261221,22,23}，全實跑，同一 gate 协议：disc-head 4000 steps、lam_m 0.5、只变 encoder）；960h 预训练 ~80% + chain 自动接后续（960h gate ladder 3 seeds + analysis，~02:50 CST 落地）。**
 >
-> （9.75h/116h ladder 完成后先填；960h 等预训练完成。Mode B 学习曲线保留为 RC1 边界：9.75h 0.5267±0.0105 → 116h 0.5152±0.0133）
+> **核心问题答案（provisional，2/3 点；960h pending）**：校準闸 precision/false-accept 效能随 encoder 预训练规模是 **「flat-at-ceiling + mild operating-point gain」**——不是上升判别曲线，也不是 scale 有害。
+>
+> | 指标（3 seeds mean±std）| 9.75h | 116h | Δ | 参考 |
+> |---|---|---|---|---|
+> | disc AUC present-vs-absent（主）| 0.9921±0.0016 | 0.9965±0.0008 | +0.004 | random-init 0.9914 |
+> | disc AUC present-vs-rest | 0.7441±0.0036 | 0.7448±0.0013 | +0.001 | random-init 0.744；CAR 0.5994 |
+> | disc AUC present-vs-nearmiss（RC1）| 0.4962±0.0059 | 0.4931±0.0030 | −0.003 | chance 0.5；random-init 0.4967 |
+> | FPR@95%TPR（p-v-a，raw logit）| 0.0155 | 0.0139 | −0.002 | — |
+> | ECE isotonic（P(present)，p-v-a）| 0.0206 | 0.0151 | −0.005 | 判據 <0.05 ✓ both |
+> | ECE platt（p-v-a）| 0.0225 | 0.0186 | −0.004 | ✓ both |
+> | **校準闸 TPR @ 1% target-FPR** | 0.8384±0.041 | 0.8807±0.027 | **+0.042** | achieved FPR 0.000/0.001 |
+> | Mode B s AUC（v1.5 曲线，context）| 0.527 | 0.515 | −0.012 | RC1 边界 |
+>
+> **解读（诚实）**：① presence-vs-absent 判别在 9.75h **already at ceiling**（0.992 ≈ random-init 0.991）——无 headroom 给 scale 提升；116h +0.004 real-but-tiny（ceiling effect）。② present-vs-rest flat（0.744 = random-init），被 near-miss floor 主导。③ **RC1 边界 scale-invariant**：near-miss 判别 stays at chance（0.496→0.493）——encoder 规模救不了声学近错词消歧（consistent with Mode B 五重证据）。④ 随 10.7× data mild 移动的：校准 ECE（−27% rel.）+ **校準闸 TPR @ fixed 1% false-accept（0.838→0.881）**——same precision guarantee 下 slightly better recall。960h 点测试这是否继续或 plateau。⑤ 对比 Mode B：scale 救不了不可行机制（s-AUC 0.527→0.515）；Mode A/校準闸 already feasible at small scale → honest scaling result = 「flat at ceiling + mild operating-point gain」，非「scale rescues」非「scale hurts」。
+>
+> **Artifacts**（server `~/PreVer-Bias`，outputs/ gitignored by convention）：`outputs/experiments/ws4_scaling/ws4_gate_scaling_runs.csv`（6 runs 全指标）+ `ws4_gate_scaling_summary.csv`（per-scale mean±std）+ `scaling_curves.png`（4-panel：AUC p-v-a/p-v-r、near-miss RC1、ECE、target-FPR gate；random-init+CAR+Mode-B 参考线；3-point final via chain ~02:50 CST）。
+>
+> **B-WER**：deferred to WS1 core E2E integration（by design）；compatibility verified（`run_v2_core.py --stage verify` accepts ws4 gate checkpoints）。per-scale B-WER = swap `--checkpoint-dir` per scale when e2e stage stable。
 
 ### WS2 多 SOTA 同基准
 > 待结果（待核心 harness）。统一 harness 下校準闸 vs Tier 1/2 baselines；Tier 3 文献表单独列 + caveats。
@@ -86,7 +103,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 - WS4 基建（gate ladder runner + scaling-curve analysis + chain script，tests 206 green）+ 960h 预训练启动
 - **WS3 S3.2 中文数据 prep 完成**（2026-12-22 夜）：AISHELL-1 官方 OpenSLR-33 全量下载 + 验证（141,925 wav、计数逐 split 吻合论文）+ unified arrow 转换（141,600 rows/178.97h，回读验证）+ EN-mirror 背景池 + 中文热词表 1500 词（disjoint blocks 断言通过）+ SeACo 对齐资产（计数复验全 match）；基建 3 脚本 + 5 unit tests；详见 `docs/WS3_BILINGUAL_DATA_PREP.md`
 
-**进行中**：WS1 wave-1 解码阶段（b0 → e2e×3 seeds → analyze；15:51 UTC 曾因 hybrid 缓存文件名 bug crash，已修复 `7a0f549` + 回归测试并重启——照實记录）、WS1 wave-2a（N=500/1000 校準打分）+ wave-2 watcher、WS4 960h 预训练（~17:00 UTC）+ 9.75h/116h gate ladder。~~WS3 AISHELL-1 数据 prep~~ → **已完成（2026-12-22 夜，S3.2 全量跑完：下载/验证/转换/背景池/热词表，详见 WS3 Bilingual 节）**。
+**进行中**：WS1 wave-1 解码阶段（b0 → e2e×3 seeds → analyze；15:51 UTC 曾因 hybrid 缓存文件名 bug crash，已修复 `7a0f549` + 回归测试并重启——照實记录）、WS1 wave-2a（N=500/1000 校準打分）+ wave-2 watcher、WS4 960h 预训练（~80%，ETA ~02:50 CST 落地）+ chain 自动接后续（960h gate ladder + analysis）——**9.75h/116h gate ladder 已完成（结果见 WS4 Scaling 节：flat-at-ceiling + mild operating-point gain）**。~~WS3 AISHELL-1 数据 prep~~ → **已完成（2026-12-22 夜，S3.2 全量跑完：下载/验证/转换/背景池/热词表，详见 WS3 Bilingual 节）**。
 
 **待办**：WS1 结果提取（wave-1 analyze 落地后填 WS1 结果表 + 打勾 P1.x/P2.x/P3.x）、wave-2（N=500/1000）结果、WS2 多 SOTA（待 harness）、WS5 完整 suite、WS6 最终 report（HTML + tables/figures）、GitHub push（本会话被审批策略拦截，待使用者执行）。
 
