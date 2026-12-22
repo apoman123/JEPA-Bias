@@ -1234,8 +1234,9 @@ def run_e2e_config(
     }
     # ---- utterance-level variants (the level at which the Mode A score
     # actually discriminates: word-level saturates on inserted-word audio) ----
-    tau_utt = hyb["utt_gate"]["operating_points"][str(gate_fpr)]["tau_utt_raw"]
-    theta5 = hyb["utt_lm_select"]["theta_best"]
+    hyb_sum = ctx["hybrid_summary"]
+    tau_utt = hyb_sum["utt_gate"]["operating_points"][str(gate_fpr)]["tau_utt_raw"]
+    theta5 = hyb_sum["utt_lm_select"]["theta_best"]
 
     def _utt_detect(disc: list[np.ndarray]) -> list[bool]:
         return [bool(len(s) and float(max(s.tolist())) >= tau_utt) for s in disc]
