@@ -651,7 +651,8 @@ def stage_lmcal(ctx: dict, no_cache: bool = False) -> dict:
     cal_items = ctx["cal_items"]
     cal_hyps = ctx["cal_hyps"]
     vocab = ctx["vocab"]
-    cache_name = f"ctx_cal_n{N_DISTRACT_CAL}_s{CAL_SEED_HYB}.json"
+    # key by cal-set size: quick (200) and full (800) splits must not collide
+    cache_name = f"ctx_cal_n{N_DISTRACT_CAL}_s{CAL_SEED_HYB}_cal{len(cal_items)}.json"
     path = _ctx_cache_path(cache_name)
 
     rng = np.random.default_rng(CAL_SEED_HYB)
@@ -1290,7 +1291,7 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
                     if w not in union[i]:
                         union[i].append(w)
     nm_scores = compute_set_scores(
-        ctx["cloze"], nm_hyps, union, ctx["g2p"], f"ctx_{NM_A_NAME}_union.json",
+        ctx["cloze"], nm_hyps, union, ctx["g2p"], f"ctx_{NM_A_NAME}_union_n{len(nm_items)}.json",
         no_cache=no_cache,
     )
     nm_map = fix_nm_map(vocab, union)
@@ -1298,7 +1299,7 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
     # fix-up -- twin(w) must stay the phonological near-miss even when it is
     # itself a list member, i.e. the A2 w-vs-w' case).
     nm_map_twin = make_nm_map(vocab, union)
-    disc_path = _ctx_cache_path("nm_a_disc_union.json")
+    disc_path = _ctx_cache_path(f"nm_a_disc_union_n{len(nm_items)}.json")
     if disc_path.exists() and not no_cache:
         disc_all = [np.asarray(x) for x in _load_json(disc_path)]
     else:
@@ -1355,14 +1356,14 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
             results[cond][str(seed)]["b0_no_bias"] = evaluate_nm_block(
                 "b0_no_bias", nm_items, nm_refs, hyps0, bl, None, cond)
             hyps1 = get_hyps(asr, nm_waves, None,
-                             f"hyps_nm_b1_{cond}_s{seed}_a{ALPHA_GATE}",
+                             f"hyps_nm_b1_{cond}_s{seed}_n{len(nm_items)}_a{ALPHA_GATE}",
                              bias_lists=bl, alpha=ALPHA_GATE, no_cache=no_cache)
             results[cond][str(seed)]["b1_inject_all"] = evaluate_nm_block(
                 "b1_inject_all", nm_items, nm_refs, hyps1, bl,
                 [list(x) for x in bl], cond)
             inj_g = [list(x) if d else [] for x, d in zip(bl, det)]
             hyps_g = get_hyps(asr, nm_waves, None,
-                              f"hyps_nm_gate_{cond}_s{seed}_a{ALPHA_GATE}",
+                              f"hyps_nm_gate_{cond}_s{seed}_n{len(nm_items)}_a{ALPHA_GATE}",
                               bias_lists=inj_g, alpha=ALPHA_GATE, no_cache=no_cache)
             blk_g = evaluate_nm_block("nm_gate_injectall", nm_items, nm_refs,
                                       hyps_g, bl, inj_g, cond)
@@ -1384,7 +1385,7 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
                     inj.append(select_inject(d, sc, x, rule, seed, i,
                                              k=K_TOPK, theta=theta))
                 hyps_c = get_hyps(asr, nm_waves, None,
-                                  f"hyps_nm_{name}_{cond}_s{seed}_a{ALPHA_GATE}",
+                                  f"hyps_nm_{name}_{cond}_s{seed}_n{len(nm_items)}_a{ALPHA_GATE}",
                                   bias_lists=inj, alpha=ALPHA_GATE, no_cache=no_cache)
                 blk = evaluate_nm_block(name, nm_items, nm_refs, hyps_c, bl, inj, cond)
                 blk["utt_detect_rate"] = _mean([1.0 if d else 0.0 for d in det])
@@ -1406,7 +1407,7 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
             # ---- comparison-based injection methods (b11/b12/b13 analogues) --
             twin_rows = compute_twin_scores(
                 ctx, nm_hyps, bl, nm_map_twin, ctx["g2p"],
-                f"ctx_twin_nm_{cond}_s{seed}.json", no_cache)
+                f"ctx_twin_nm_{cond}_s{seed}_n{len(nm_items)}.json", no_cache)
             for name, crule in (
                 ("nm_b11_compare", "compare"),
                 ("nm_b12_cmpnm", "cmpnm"),
@@ -1426,7 +1427,7 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
                     inj.append(compare_inject(d, x, disc_i, f, tf, crule, seed, i,
                                               tau_lo, tau_hi, theta))
                 hyps_c = get_hyps(asr, nm_waves, None,
-                                  f"hyps_nm_{name}_{cond}_s{seed}_a{ALPHA_GATE}",
+                                  f"hyps_nm_{name}_{cond}_s{seed}_n{len(nm_items)}_a{ALPHA_GATE}",
                                   bias_lists=inj, alpha=ALPHA_GATE, no_cache=no_cache)
                 blk = evaluate_nm_block(name, nm_items, nm_refs, hyps_c, bl, inj, cond)
                 blk["utt_detect_rate"] = _mean([1.0 if d else 0.0 for d in det])
@@ -1453,7 +1454,7 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
         rank_items.append({"item": it, "cands": [it["spoken"], it["alt"]] + distr})
     nm_b_scores = compute_set_scores(
         ctx["cloze"], nm_b_hyps, [r["cands"] for r in rank_items], ctx["g2p"],
-        f"ctx_{NM_B_NAME}_union.json", no_cache=no_cache,
+        f"ctx_{NM_B_NAME}_union_n{len(nm_b_items)}.json", no_cache=no_cache,
     )
     rank_acc: dict[str, list[float]] = {
         k: [] for k in ("cloze", "psim", "lex", "random", "fused",
@@ -1515,7 +1516,7 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
         inj_methods["both"].append([it["alt"], it["spoken"]])
     spoken_out: dict[str, list[float]] = {m: [] for m in inj_methods}
     for m, injs in inj_methods.items():
-        hyps_b = get_hyps(asr, nm_b_waves, None, f"hyps_nm_nmb_{m}_a{ALPHA_GATE}",
+        hyps_b = get_hyps(asr, nm_b_waves, None, f"hyps_nm_nmb_{m}_n{len(nm_b_items)}_a{ALPHA_GATE}",
                           bias_lists=injs, alpha=ALPHA_GATE, no_cache=no_cache)
         for it, hyp in zip(nm_b_items, hyps_b):
             spoken_out[m].append(
@@ -1666,7 +1667,11 @@ def main() -> int:
     cal_summary = None
     if args.stage in ("lmcal", "e2e", "nearmiss", "all"):
         cal_summary = stage_lmcal(ctx, no_cache=args.no_cache)
-        _save_json(CTX_DIR / f"context_cal_summary{tag_suffix}.json", cal_summary)
+        if args.stage in ("lmcal", "all"):
+            # only the lmcal/all entry point writes the summary file -- the
+            # e2e and nearmiss stages may run as parallel processes on the
+            # same GPU and must not race on this write
+            _save_json(CTX_DIR / f"context_cal_summary{tag_suffix}.json", cal_summary)
 
     if args.stage in ("e2e", "all"):
         variants_extra = None
