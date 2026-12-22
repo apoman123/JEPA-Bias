@@ -651,6 +651,8 @@ def run_e2e_block(
     det_anti = utt_detect(disc_anti, tau_utt)
 
     # ---- context scores (union across seeds for N>0; cached) ----------------
+    # NOTE: the anti builder runs at seed+7919 (run_e2e_config convention) --
+    # the union MUST use the same offsets or words mismatch.
     seeds = ctx["seeds"]
     if n_bias == 0:
         union_pos = [[it["word"]] for it in pos_items]
@@ -659,7 +661,8 @@ def run_e2e_block(
         cache_anti = f"ctx_anti_n0{tag}.json"
     else:
         union_pos = union_candidates(pos_items, vocab, seeds, n_bias)
-        union_anti = union_candidates(anti_items, vocab, seeds, n_bias)
+        union_anti = union_candidates(
+            anti_items, vocab, [s + 7919 for s in seeds], n_bias)
         cache_pos = f"ctx_pos_n{n_bias}_union{tag}.json"
         cache_anti = f"ctx_anti_n{n_bias}_union{tag}.json"
 
@@ -1080,18 +1083,22 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
     nm_hyps = get_hyps(asr, nm_waves, None, f"hyps_{NM_A_NAME}_n{len(nm_items)}")
     log(f"NM-A: {len(nm_items)} items")
 
+    # union over the ACTUAL per-item bias lists (build_nm_bias_lists uses
+    # seed + 1000*i per item -- single-item calls would mismatch)
     union: list[list[str]] = []
-    for i, it in enumerate(nm_items):
+    for it in nm_items:
         seen = [it["word"]]
         wp = it.get("spoken_word")
         if wp and wp not in seen:
             seen.append(wp)
-        for seed in seeds:
-            for cond in ("A1", "A2"):
-                for w in build_nm_bias_lists([it], vocab, n_bias, seed, cond)[0]:
-                    if w not in seen:
-                        seen.append(w)
         union.append(seen)
+    for seed in seeds:
+        for cond in ("A1", "A2"):
+            full_lists = build_nm_bias_lists(nm_items, vocab, n_bias, seed, cond)
+            for i, bl in enumerate(full_lists):
+                for w in bl:
+                    if w not in union[i]:
+                        union[i].append(w)
     nm_scores = compute_set_scores(
         ctx["cloze"], nm_hyps, union, ctx["g2p"], f"ctx_{NM_A_NAME}_union.json",
         no_cache=no_cache,
