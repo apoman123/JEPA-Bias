@@ -221,11 +221,11 @@ def check_criteria(analysis: dict) -> dict:
     }
     # S3: NM-B cloze ranking > 0.65 AND > psim
     nb = analysis.get("nm_b", {}).get("ranking_accuracy", {})
-    c_lo, c_ps = nb.get("cloze", {}).get("mean"), nb.get("psim", {}).get("mean")
-    c_pair = nb.get("cloze_pairwise", {}).get("mean")
+    c_lo, c_ps = nb.get("cloze"), nb.get("psim")
+    c_pair = nb.get("cloze_pairwise")
     checks["S3_nm_b_language_disambiguation"] = {
         "status": "PASS" if (c_lo is not None and c_ps is not None and c_lo > 0.65 and c_lo > c_ps) else "FAIL",
-        "detail": f"cloze top-1={c_lo} pairwise={c_pair} psim top-1={c_ps} random={nb.get('random', {}).get('mean')}",
+        "detail": f"cloze top-1={c_lo} pairwise={c_pair} psim top-1={c_ps} random={nb.get('random')}",
     }
     # S4: LM-only selection ~ chance in protocol (b9 vs b10 random control)
     b9, b10 = _m("b9_lmtopk", "hotword_recall"), _m("b10_randtopk", "hotword_recall")
@@ -350,10 +350,10 @@ def render_md(analysis: dict) -> str:
         lines.append("| scorer | top-1 acc | pairwise (spoken>alt) |")
         lines.append("|---|---|---|")
         for comp in ("cloze", "psim", "lex", "random", "fused"):
-            v = ra.get(comp, {}).get("mean")
-            p = ra.get(f"{comp}_pairwise", {}).get("mean")
-            lines.append(f"| {comp} | {v:.3f} | {p if p is not None else '--'} |" if v is not None
-                         else f"| {comp} | -- | -- |")
+            v = ra.get(comp)
+            p = ra.get(f"{comp}_pairwise")
+            lines.append(f"| {comp} | {v:.3f} | {p:.3f} |" if v is not None and p is not None
+                         else f"| {comp} | {v if v is not None else '--'} | {p if p is not None else '--'} |")
         lines.append("")
         lines.append(f"n_items={nb.get('n_items')} — controlled synthetic probe "
                      "(template contexts + clean TTS); NOT a protocol benchmark number.")
