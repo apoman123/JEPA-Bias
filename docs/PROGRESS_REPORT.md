@@ -45,7 +45,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 ### Server（551a-t，apoman@192.168.39.171，GPU1）
 - **GPU0 他人使用（basalt serve）——勿动**。GPU1：**所有链已完成，现空闲**（06:59 CST 实查 utilization 0%、無殘留進程；wave-2 + 960h + score workers 全部自然结束）。
 - **事故记录（已修复）**：wave-1 calscore 15:51 UTC crash（exit=1）——`hybrid_blob` 找不到 pivot hybrid 缓存：文件名约定不匹配（pivot 按 distractor 数命名 `..._n20_...`，v2 代码误用总候选数 21 拼 `..._n21_...`）。N=100 校準打分本身已完成并缓存（无 GPU 时间浪费）。修复 `7a0f549`（`HYBRID_N_DISTRACT = HYBRID_N_CAND - 1` + 3 处路径 + 2 个回归测试，288 tests green），15:53 UTC 重启链，calscore ~1 min 通过（缓存命中 + hybrid CAR pass）。
-- **推送状态**：此前各轮（至 04:57 CST）push 均成功（origin/main 已到 `659fe4c`/`e4a7bfc` 一系）；**本 tick 的 docs 更新（wave-2 结果 + 最終報告）commit 后即推，结果照实记录**。Server git 发散 reconcile 仍待办（见待办节；现在链已跑完，可以安全做——待使用者确认）。
+- **推送状态**：此前各轮（至 04:57 CST）push 均成功；**本 tick（07:10 CST）push 被 cron 审批策略拦截（照實記錄）**——commit `6e785a3`（wave-2 结果 + 最終報告 + builder script）已在本地 main（ahead 1），**待使用者 push**（`git push origin main`）。Server git 发散 reconcile 仍待办（见待办节；现在链已跑完，可以安全做——待使用者确认）。
 
 ---
 
@@ -137,7 +137,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 
 **进行中**：**無**——所有 server 端自動鏈已完成（wave-2 06:47 CST + 960h chain 02:52 CST + WS3 data prep 昨夜），GPU1 空闲（06:59 CST 实查：utilization 0%、無殘留進程）。WS2/WS3-S3.3/WS5 = later rounds（待使用者晨间审阅最終報告后定范围/排序）。
 
-**待办**：WS2 多 SOTA（harness 已验证——dispatch 暂缓：待使用者晨间审阅最終報告后定 Tier 1 范围；GPU 已空闲）、WS3 S3.3 双语实验（待 harness 集成 + zh TTS voice gap）、WS5 完整 suite、WS4 S4.5 stretch（N/model-size scaling）、Phase 4 ablation（α/更嚴 FPR target + **大 N 操作點重校準**——wave-2 新发现：N=1000 1% FPR 阈值饱和）、server git 发散 reconcile（server 本地有 duplicate-content commits 3df644c≈f014371／12da606≈b6402bc／7a0f549≈66b5f25——功能等价无损失；**现在所有链已跑完，server git 可以安全 reconcile 了**——仍建议使用者确认后再动）。**推送**：本 tick docs 更新 commit 后即推（push 结果照实记录于 git log / 下一 tick）。
+**待办**：WS2 多 SOTA（harness 已验证——dispatch 暂缓：待使用者晨间审阅最終報告后定 Tier 1 范围；GPU 已空闲）、WS3 S3.3 双语实验（待 harness 集成 + zh TTS voice gap）、WS5 完整 suite、WS4 S4.5 stretch（N/model-size scaling）、Phase 4 ablation（α/更嚴 FPR target + **大 N 操作點重校準**——wave-2 新发现：N=1000 1% FPR 阈值饱和）、server git 发散 reconcile（server 本地有 duplicate-content commits 3df644c≈f014371／12da606≈b6402bc／7a0f549≈66b5f25——功能等价无损失；**现在所有链已跑完，server git 可以安全 reconcile 了**——仍建议使用者确认后再动）。**推送**：⚠️ 本 tick `git push` 被 cron 审批策略拦截（照實記錄）——本地 main ahead 2（`6e785a3` + 本 commit），**待使用者 `git push origin main`**；push 成功後下一 tick 會更新此狀態。
 
 ---
 
