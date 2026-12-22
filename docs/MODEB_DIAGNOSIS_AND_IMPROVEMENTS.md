@@ -179,3 +179,38 @@ CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python experiments/diagnose_modeb_edsweep.p
     --checkpoint outputs/experiments/verifier_116h/checkpoint.pt
 ```
 結果 JSON：`outputs/experiments/diagnose_modeb/diagnose_modeb_results.json`、`diagnose_modeb_edsweep.json`。
+
+---
+
+## 6. Phase-1 快速驗證結果（2026-12-22，單 seed 20261221、4000 steps、GPU1）
+
+**實作**（全部 config-gated、預設关闭、baseline 不變；235 個 unit+integration+system 測試通過）：
+- **P1a 負例資料修復**：`build_training_batches(include_negatives=True)` 納入 578 個 absent-type 負例（presence_label=0）；負例無紀錄 span → `sample_negative_span_s` 以「均勻隨機起始幀 + 音素時長窗」 constructing（seed 決定）；margin loss 改為 label-aware（負例推往 s ≤ −margin）。
+- **P1b 判別式頭**：`config.disc_head` + `lam_disc`，MLP([z_W_pooled, e_h_pos, e_h_nm, e_h_pos−e_h_nm]) → presence logit，BCE 訓練。
+- **P2 音素對齊殘差**：`config.residual_mode="phoneme_max"`，`phoneme_aligned_residual` 逐音素段 (1−cos) max-pooling。
+- **P3 CED 接上計分**：score() 輸出 `s_contrast = cos(ced_proj(pred), e_h_pos) − cos(ced_proj(pred), e_h_nm)`（診斷輸出）。
+
+**結果**（gate 1800；p-vs-nm = present(600) vs nearmiss(600)；[] = 2000× bootstrap 95% CI）：
+
+| Run | s p-vs-rest | s p-vs-nm | disc p-vs-rest | disc p-vs-nm | s_contrast p-vs-nm |
+|---|---|---|---|---|---|
+| baseline（預設） | 0.5274 | 0.5228 [0.491, 0.554] | — | — | 0.5035 |
+| +負例+判別頭 | 0.5462 | 0.5354 [0.504, 0.566] | 0.7440 [0.722, 0.766] | 0.4967 [0.464, 0.530] | 0.4903 |
+| +負例+判別頭+CED(λ=1) | 0.5604 | 0.5425 [0.513, 0.574] | 0.7427 | 0.4944 | 0.4944 |
+| 僅 phoneme_max | 0.5066 | 0.5200 | — | — | 0.5092 |
+| 全 stack + phoneme_max | 0.5418 | 0.5338 | 0.7438 | 0.4955 | 0.4903 |
+
+**誠實結論**：Mode B（present-vs-nearmiss）**沒有實質改善**。
+1. 判別頭在 present-vs-absent 上強（0.744，Mode A 領域），但 present-vs-nearmiss 完全 chance（0.494–0.497，CI 含 0.5）。訓練負例是真 absent（無 w′ 音訊），頭從未見過「相似詞在場」的負例；且 z_W 對 ed-1/2 本來就無判别信號（RC1/D1）——頭也榨不出來。
+2. s 的小幅提升（p-vs-nm +0.013、p-vs-rest +0.019；+CED +0.020/+0.033）落在歷史 seed 噪音範圍內（0.496–0.540，見 §1 verifier_116h/9h 各 seed），單 seed、CI 重疊 → **不顯著**，需多 seed 確認。
+3. P2 phoneme_max 無幫助（0.520 vs baseline 0.523；全 stack 0.534 vs 0.535）：稀釋不是唯一瓶頸，信号本身不在 z_W 裡。
+4. P3 s_contrast 全 chance（0.490–0.499），即使 l_ced 收斂（0.73→0.03）：CED 在 ced_proj 空間制造的 separation 與 presence 不相關。
+→ **§5 誠實边界維持**：聲學近全等的 ed-1/2 近錯詞，三種獨立機制修復（ learned head / phoneme pooling / CED 對比計分）皆失敗，負結果進一步加固；v1.5 pivot（Mode A + LM 消歧）仍是正確路線。
+
+**重現**（server ~/PreVer-Bias，GPU1）：
+```
+CUDA_VISIBLE_DEVICES=1 OMP_NUM_THREADS=2 .venv-gpu/bin/python experiments/train_verifier_exp.py \
+    --steps 4000 --seed 20261221 [--include-negatives] [--disc-head] [--lam-c 1.0] [--residual-mode phoneme_max] \
+    --output-dir outputs/experiments/verifier_p1_*
+```
+結果：`outputs/experiments/verifier_p1_{baseline,improved,improved_ced,phoneme,phoneme_full}/gate2_results.json`（`modeb` 欄含全部 AUC）。
