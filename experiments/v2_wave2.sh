@@ -24,6 +24,8 @@ run() {  # run <stage> <logfile> [extra args...]
 }
 
 # score caches for the large-N subsets (fresh GPU scoring; s3 reuse not possible)
+# NOTE: run experiments/v2_wave2_score.sh first (parallel per-seed workers);
+# this stage is then a cache-load no-op.
 run score logs/v2w2_score.log --seeds "$SEEDS" --n-sweep "$NSWEEP" || exit 1
 # seed-independent first-pass hypotheses for the subset sizes
 run b0    logs/v2w2_b0.log    --seeds "$SEEDS" --n-sweep "$NSWEEP" || exit 1
