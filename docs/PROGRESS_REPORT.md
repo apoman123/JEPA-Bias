@@ -105,7 +105,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 
 **进行中**：WS1 wave-1 解码阶段（b0 → e2e×3 seeds → analyze；15:51 UTC 曾因 hybrid 缓存文件名 bug crash，已修复 `7a0f549` + 回归测试并重启——照實记录）、WS1 wave-2a（N=500/1000 校準打分）+ wave-2 watcher、WS4 960h 预训练（~80%，ETA ~02:50 CST 落地）+ chain 自动接后续（960h gate ladder + analysis）——**9.75h/116h gate ladder 已完成（结果见 WS4 Scaling 节：flat-at-ceiling + mild operating-point gain）**。~~WS3 AISHELL-1 数据 prep~~ → **已完成（2026-12-22 夜，S3.2 全量跑完：下载/验证/转换/背景池/热词表，详见 WS3 Bilingual 节）**。
 
-**待办**：WS1 结果提取（wave-1 analyze 落地后填 WS1 结果表 + 打勾 P1.x/P2.x/P3.x）、wave-2（N=500/1000）结果、WS2 多 SOTA（待 harness）、WS5 完整 suite、WS6 最终 report（HTML + tables/figures）、GitHub push（本会话被审批策略拦截，待使用者执行）。
+**待办**：wave-2（N=500/1000）结果（wave-2 跑中 + watcher 自动化接续）、WS2 多 SOTA（待 harness）、WS5 完整 suite、WS6 最终 report（HTML + tables/figures）。~~WS1 结果提取~~ → 已完成（f014371 填 WS1 结果 + 打勾 P1.x/P2.x/P3.x）。~~GitHub push 被拦截~~ → 现已解决（父会话已推、本地与 origin 同步；WS1 后续 commit 若仍被审批策略拦截则由父/使用者推）。
 
 ---
 
