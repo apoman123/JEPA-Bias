@@ -1180,6 +1180,7 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
     rank_acc: dict[str, list[float]] = {
         k: [] for k in ("cloze", "psim", "lex", "random", "fused",
                         "cloze_pairwise", "psim_pairwise", "fused_pairwise")}
+    tie_rng = np.random.default_rng(20261222)
     for r, row in zip(rank_items, nm_b_scores):
         it = r["item"]
         spoken, alt = it["spoken"], it["alt"]
@@ -1192,7 +1193,9 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
         }
         arrs["fused"] = fused_from_item(arrs["cloze"], arrs["psim"], stats, FUSION_WEIGHTS)
         for comp, arr in arrs.items():
-            order = np.argsort(-arr, kind="stable")
+            # seeded tie-breaking: list order must NOT decide (spoken is first)
+            keys = -arr + tie_rng.uniform(0.0, 1e-9, size=len(cands))
+            order = np.argsort(keys, kind="stable")
             rank_acc[comp].append(1.0 if cands[order[0]].lower() == spoken.lower() else 0.0)
         i_sp, i_alt = cands.index(spoken), cands.index(alt)
         for comp in ("cloze", "psim", "fused"):
@@ -1219,9 +1222,18 @@ def stage_nearmiss(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int
         p = np.asarray([row["psim"][idx_b[-1][w]] for w in bl])
         f = fused_from_item(c, p, stats, FUSION_WEIGHTS)
         i_sp, i_alt = bl.index(it["spoken"]), bl.index(it["alt"])
-        inj_methods["cloze_top1"].append([bl[i_sp if c[i_sp] >= c[i_alt] else i_alt]])
-        inj_methods["psim_top1"].append([bl[i_sp if p[i_sp] >= p[i_alt] else i_alt]])
-        inj_methods["fused_top1"].append([bl[i_sp if f[i_sp] >= f[i_alt] else i_alt]])
+
+        def _pick(a: np.ndarray, i1: int, i2: int) -> int:
+            """Winner of a head-to-head with seeded random tie-breaking."""
+            if a[i1] > a[i2]:
+                return i1
+            if a[i2] > a[i1]:
+                return i2
+            return i1 if tie_rng.uniform() < 0.5 else i2
+
+        inj_methods["cloze_top1"].append([bl[_pick(c, i_sp, i_alt)]])
+        inj_methods["psim_top1"].append([bl[_pick(p, i_sp, i_alt)]])
+        inj_methods["fused_top1"].append([bl[_pick(f, i_sp, i_alt)]])
         inj_methods["both"].append([it["alt"], it["spoken"]])
     spoken_out: dict[str, list[float]] = {m: [] for m in inj_methods}
     for m, injs in inj_methods.items():
