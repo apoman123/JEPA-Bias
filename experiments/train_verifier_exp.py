@@ -256,7 +256,12 @@ def main() -> int:
     parser.add_argument("--lam-m", type=float, default=None, help="Override margin loss weight")
     parser.add_argument("--lam-c", type=float, default=None, help="CED contrastive weight (improvement 1)")
     parser.add_argument("--ced-tau", type=float, default=None, help="CED InfoNCE temperature")
+    parser.add_argument("--output-dir", type=str, default=None, help="Override output dir (default outputs/experiments/verifier_v0)")
     args = parser.parse_args()
+
+    global VERIFIER_DIR
+    if args.output_dir:
+        VERIFIER_DIR = Path(args.output_dir)
 
     device, gpu_name = common.get_device()
     log(f"device: {gpu_name}")
