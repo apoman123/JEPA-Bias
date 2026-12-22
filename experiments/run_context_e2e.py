@@ -1085,7 +1085,7 @@ def stage_e2e(ctx: dict, baseline: dict, cal_summary: dict, seeds: list[int],
                 log(f"WARNING: baseline missing seed={seed} N={n}")
                 continue
             results["seeds"].setdefault(str(seed), {})[str(n)] = {
-                m: {**baseline_block[m], "source": "pivot_s3_reuse"}
+                m: {**base_block[m], "source": "pivot_s3_reuse"}
                 for m in BASELINE_METHODS if m in base_block
             }
     for seed in seeds:
