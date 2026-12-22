@@ -424,7 +424,7 @@ def calibrate_gates(
         Dict with keys ``full`` (calibrators + raw scores) and ``summary``
         (JSON-serializable calibration report).
     """
-    cache = _cache_path("cal_scores_v1.json")
+    cache = _cache_path(f"cal_scores_v1_n{len(cal_items)}.json")
     if cache.exists():
         blob = load_json(cache)
         log("calibration: loaded cached scores")
@@ -590,7 +590,7 @@ def tune_hybrid(
         Dict with per-alpha band parameters (theta curves included) plus the
         fitted candidate-level calibrator and raw candidate arrays.
     """
-    cache = _cache_path(f"hybrid_cand_v1_n{n_distract}_s{seed}.json")
+    cache = _cache_path(f"hybrid_cand_v1_n{n_distract}_s{seed}_cal{len(cal_items)}.json")
     rng = np.random.default_rng(seed)
     cand_words: list[list[str]] = []
     for it in cal_items:
