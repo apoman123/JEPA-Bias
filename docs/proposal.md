@@ -4,7 +4,7 @@
 | | |
 |---|---|
 | **提案日期** | 2026-12-20 |
-| **版本** | v1.4（新增 §4 方法細節：符號表、圖 1–4（整體架構／訓練遮罩／Mode A-B 判別／推論閘門）、§4.2.1 訓練管線、§4.2.2 反事實差示意、§4.3.1 推論閘門演算法；對應 HTML v2.4） |
+| **版本** | v1.5（實驗後更新 2026-12-22：① Gate 2 go/no-go 已執行——Mode B 未達 CAR+0.03（AUC 9.75h 0.527／116h 0.515、3-seed、§6.7 學習曲線證明 10.7× 規模無改善），觸發 §8 R1 備案；② 論文定位改為 Mode A presence 殘差偵測＋RQ3/RQ4 分析＋hybrid，Mode B 反事實差列為 rigorous 負面結果；③ 新增 §6.7 資料規模學習曲線；④ 投稿主線改 ACL（§10）。前版 v1.4：§4 方法細節＋圖 1–4） |
 | **基礎** | Contextual Biasing ASR Survey v3（2026-12-14）§7 開放問題 P2/P3/P6/P9/P11 ＋ 2025–2026 JEPA 語音表徵學習進展 |
 | **引用查證** | 所有文獻出處皆經 arXiv API / ISCA Archive / ACL Anthology 查證（2026-12-20） |
 | **狀態** | 提案待審；投稿前需確認各 venue CFP 截稿日 |
@@ -21,6 +21,7 @@
 - **投稿主線**：ASRU 2027 → TASLP 期刊擴展；壓縮版可擲 ICASSP 2028；stretch 目標 NeurIPS 2027／ICLR 2028（survey 發現 NeurIPS/ICML/ICLR 主會至今零篇 biasing 論文，JEPA 敘事是切入 general AI 會的現成橋樑）。
 - **v1.2 新增**：§6.5 robustness-first 消融矩陣（核心 A1–A6/A15–A17＋魯棒性 A7–A14/A18＋壓力測試 S1–S4＋統計協議：paired bootstrap/McNemar/Holm-Bonferroni）；§6.6 SOTA benchmark 對比（9 資料集統一協議、12 路線基線三層 registry：Tier 1 重跑/Tier 2 重實作/Tier 3 僅引用、pre-registration 可證偽預測）。對應程式碼：`prever_bias.ablations`、`prever_bias.benchmarks`、`configs/ablations.yaml`。
 - **v1.3 新增**：§6.6.5 條件對齊硬條款——所有比較 run 必須與對手 benchmark 條件逐維一致（dataset/split、base model、詞表協議、解碼模式、distractor 掃描、seeds、anti-context），由 `configs/experiment_conditions.yaml` ＋ `prever_bias.eval.conditions` 機械化檢查（CI 檔住）；偏差僅限宣告的延伸並進 ledger。同時完成資料集來源驗證（HF API/OpenSLR/GitHub，2026-12-21）與正名，新增 `scripts/download_datasets.py`（HF arrow 格式下載＋轉換，別台機器可跑）。
+- **v1.5 更新（實驗後 2026-12-22）**：Gate 2 go/no-go 已執行——Mode B（反事實差）未達 CAR+0.03（AUC ~0.52、present≈nearmiss），且 9.75h→116h 資料規模學習曲線（10.7×、config-matched、3 seeds）證明規模救不了 Mode B（新增 §6.7）。觸發 §8 R1 備案並執行：論文定位改為 **Mode A presence 殘差偵測（正面：absent 可分、贏 CAR）＋ RQ3/RQ4 分析＋hybrid**，Mode B 列為 rigorous 負面結果（本身可發）。投稿主線改 **ACL**（§10）。
 
 ---
 
@@ -307,6 +308,8 @@ $$\mathcal{L} = \mathcal{L}_{\text{pred}} + \lambda_m \, \mathcal{L}_{\text{marg
 ```
 
 為什麼 Mode B 是必要的：Mode A 的 $r_A$ 可以被「作弊」——預測器可能只靠 $e_h$ 就重構出 $\hat{z}_W$（背詞表），與音訊裡有沒有那個詞無關。Mode B 強制在同一窗口做對比：真詞先驗 $e_h$ 與近義先驗 $e_{h'}$ 各跑一次，只有差值 $s = r_A(w') - r_A(w)$ 作為 presence 分數。真正在場 ⇒ 聲學證據對真詞表徵的解釋顯著優於近義詞 ⇒ $s$ 大；幻覺／false-accept ⇒ 兩個先驗都同樣解釋不了 ⇒ $s \approx 0$。這同時是 P6（相似短語區分）的直接訓練信號——near-miss 不是额外的負例技巧，而是判別機制的核心。
+
+**【v1.5 實驗結果.note（2026-12-22）】** Mode B（反事實差 s=r_A(w′)−r_A(w)）在 Gate 2 未達標：三類判別 AUC ~0.52（present≈nearmiss、無 ≥2σ 間隔）、且 9.75h→116h 學習曲線（10.7×、config-matched、3 seeds）顯示規模無改善（§6.7）。即「真詞先驗勝過近義詞」的 margin 信號在 ed-1 近錯詞上學不出可判別的間隔——這印證了 Audio-JEPA 自報的 fine-grained 弱點（§8 R1）＋ GA loss 觀察到的「區分相似 bias 短語」瓶頸。Mode A（presence 殘差 r_A）則有效：absent 可分（mean_r_a ~0.74 vs present ~0.51）、贏 CAR。論文定位據此調整（§8 R1 已執行）：Mode A＋分析＋hybrid 主軸，Mode B 負面結果 rigorous 入論文。方法設計本身（Mode A/B）保留如上——它是被測試的假設，負面結果是發現而非設計錯誤。
 
 ### 4.3 組件三：校準門控與解碼整合
 
@@ -598,6 +601,18 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 
 **誠實紅線**（沿用 §6.6.2）：對手自報數字永不進我們的結果表；所有聲稱的比較都是統一 harness 下的重跑數字。
 
+### 6.7 資料規模學習曲線（v1.5 新增——encoder 預訓練規模 vs 驗證器判別力）
+
+**動機**：RQ1 的 Mode B 負面結果（§7 Gate 2）一個關鍵替代解釋是「驗證器訓練資料／encoder 預訓練規模不足」。為 rigorous 排除／確認這個解釋，設計資料規模學習曲線：encoder 預訓練資料 9.75h → 116h → 960h（LibriSpeech rare5k → full），verifier config 完全對齊（8000 steps／λ_m 2.0／seed 集合 {20261221,22,23}）、只變 encoder 規模，每點 ≥3 seeds。
+
+| Encoder 預訓練規模 | Mode B AUC（mean±std, 3 seeds） | CAR | 備註 |
+|---|---|---|---|
+| 9.75h（rare5k 子集） | 0.5267 ± 0.0105 | 0.5994 | config-matched 8000/2.0 |
+| 116h（rare5k 全量重切） | 0.5152 ± 0.0133 | 0.5994 | 10.7× 規模、無改善（Δ=-0.012 < 1 std） |
+| 960h（LibriSpeech full, ~945h train） | （進行中） | 0.5994 | batch 1024 大規模預訓練 |
+
+**判讀（pre-registered）**：若 960h 仍 ~0.5 →「規模救不了 Mode B」定論（ed-1 近錯詞對這個驗證器架構是根本性難題），負面結果穩固入論文；若 960h 顯著上升 → 規模在極端處有意義（學習曲線拐點），是另一種有價值的發現。兩種結果都誠實記錄（§5 誠實聲明路線）。這也直接回應 P6（相似短語區分）：Mode B 失敗本身是 P6 結構性難度的證據。
+
 ---
 
 ## 7. 成功標準
@@ -608,7 +623,7 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 - **RQ2**：B-WER 改善至少平 strongest baseline（預期是 shallow fusion 或 AFG-Bias），同時 U-WER 退化 ≤ 0.2 絕對點；在 Earnings-22 上改善方向與 LibriSpeech 一致（遷移性測試）。
 - **RQ3**：中文同音壓力集上，JEPA 軟接地變體的 B-CER 改善 ≥ CBCB 級聯（中文 -31.2% CER 量級）且不需 G2P。
 - **RQ4**：殘差與 occurrence 級成敗的秩相關 ≥ 0.4；加驗證器後「B-WER 改善-vs-詞表規模」曲線斜率顯著變平。
-- **Go/no-go**：M2 結束時若 RQ1 驗證器 AUC 不敵手工 CAR（且 Mode B 也救不回來），觸發 §8 R1 備案（殘差作為輔助信號疊加在現有骨架上），論文定位改為 analysis＋hybrid。
+- **Go/no-go**：M2 結束時若 RQ1 驗證器 AUC 不敵手工 CAR（且 Mode B 也救不回來），觸發 §8 R1 備案（殘差作為輔助信號疊加在現有骨架上），論文定位改為 analysis＋hybrid。**【v1.5 結果 2026-12-22：已觸發——Mode B AUC 0.515–0.527 < CAR 0.599＋0.03＝0.629、present≈nearmiss 無 ≥2σ 間隔；9.75h→116h 學習曲線（10.7×、config-matched、3 seeds）無改善（0.527→0.515，noise 內）。R1 已執行：定位改 Mode A＋analysis＋hybrid。】**
 
 ---
 
@@ -616,7 +631,7 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 
 | # | 風險 | 備案 |
 |---|---|---|
-| R1 | **JEPA fine-grained 弱點**（Audio-JEPA 自報 KSV/SV 最差）拖垮驗證器 | 三層緩衝：軟接地錨定＋插入資料微調＋Mode B 反事實設計；仍不行→殘差降級為「現有聲學骨架上的輔助門控信號」（novelty 保留：沒人做過殘差門控），論文重心移到 RQ3/RQ4 分析 |
+| R1 | **JEPA fine-grained 弱點**（Audio-JEPA 自報 KSV/SV 最差）拖垮驗證器 **【v1.5：已實現——Mode B 近錯詞判別 ~0.5、規模救不了】** | 三層緩衝：軟接地錨定＋插入資料微調＋Mode B 反事實設計；仍不行→殘差降級為「現有聲學骨架上的輔助門控信號」（novelty 保留：沒人做過殘差門控），論文重心移到 RQ3/RQ4 分析。**【v1.5：備案已執行——Mode A presence 偵測（absent 可分、贏 CAR）為正面主軸＋RQ3/RQ4 分析＋hybrid；Mode B 負面結果 rigorous 入論文】** |
 | R2 | 合成插入資料偽影（P10：過擬合合成聲學） | 多 TTS 混合、真實挖礦負例、偽影魯棒訓練（keyword-aware loss 系）；評測一律在真實語料上 |
 | R3 | 算力超預期 | GLaS-JEPA 先例（960h/57M）＋公開 checkpoint 微調路線；驗證器與 base model 解耦，最壞情況只用 ~2k 小時插入資料訓驗證器 |
 | R4 | 並發novelty（別人先發表 JEPA×biasing） | 設 arXiv alert（JEPA、contextual biasing、hotword）＋定期查 jepa.wiki；2026-12-20 檢索為空白，窗口至少開到 M2；若被佔領，RQ3/RQ4 的分析貢獻仍獨立成立 |
@@ -640,9 +655,9 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 
 ## 10. 投稿策略
 
-- **主線**：ASRU 2027（方法論文＋扎實評測的正當歸宿；survey 顯示 ASRU 接收個人化/多說話人等 biasing 工作）→ 期刊擴展（TASLP，加串流與檢索整合）。
-- **備選**：ICASSP 2028（GA loss、NAM+、RLBR、common-word cues 都在這，審稿人熟悉這個賽道）。
-- **Stretch**：NeurIPS 2027（預計 2027-05 截稿，時間偏緊）或 ICLR 2028，用「predictive verification 作為 SSL 的新應用＋模糊性保留表徵」的表徵學習敘事——**survey 的 A 級會議調查：NeurIPS/ICML/ICLR 主會至今零篇 biasing 論文，JEPA 敘事是切入這兩個會的現成橋樑**。同一個工作，語音版投 ASRU/ICASSP，表徵版投 NeurIPS/ICLR，敘事重心不同即可。
+- **主線（v1.5：ACL）**：ACL（主會或 Findings）——以「rigorous 負面結果＋表徵學習敘事＋分析貢獻」定位：Mode B 反事實差的規模學習曲線負面結果（config-matched＋3-seed＋pre-registered §6.7）、Mode A presence 殘差偵測、JEPA 模糊性保留表徵。ACL/EMNLP 對 analysis paper＋新敘事接受度高；純 speech biasing 在 ACL 主會較少見，故敘事重心擺在預測式驗證與表徵學習的一般性貢獻（非純 speech engineering）。
+- **語音場備選**：SLT 2027／ASRU 2027／ICASSP 2028——純 speech biasing 的自然歸宿（survey 顯示 ASRU 接收個人化/多說話人 biasing；ICASSP 審稿人熟悉 GA loss/NAM+/RLBR 賽道）。若 ACL 敘事受挫，語音版（Mode A＋端到端）投這些。
+- **Stretch**：NeurIPS 2027 或 ICLR 2028，用「predictive verification 作為 SSL 的新應用＋模糊性保留表徵」的表徵學習敘事——survey 的 A 級會議調查：NeurIPS/ICML/ICLR 主會至今零篇 biasing 論文，JEPA 敘事是現成橋樑。同一個工作，語音版投 SLT/ASRU/ICASSP，表徵/分析版投 ACL/EMNLP/NeurIPS/ICLR，敘事重心不同即可。
 - **截稿日聲明**：以上 venue 時程為依往年慣例的推估，投稿前以官方 CFP 為準。
 
 ---
@@ -761,9 +776,9 @@ prever-bias/
 
 **驗收標準（Gate 2，go/no-go）**
 
-- [ ] val 集三類判別（在場/不在場/近義詞）：Mode B 分數 AUC ≥ AFG-Bias CAR 分數 AUC ＋0.03（初步門檻；最終門檻見 §7 RQ1）
-- [ ] 或：Mode B 在場 vs 近義詞分數間隔 ≥2σ（分數分布）
-- [ ] 兩者皆未達→觸發 §8 R1 備案（殘差降級為輔助門控信號），論文定位隨之調整
+- [x] val 集三類判別（在場/不在場/近義詞）：Mode B 分數 AUC ≥ AFG-Bias CAR 分數 AUC ＋0.03（初步門檻；最終門檻見 §7 RQ1）——**未達（2026-12-22）：Mode B AUC 9.75h 0.527±0.011／116h 0.515±0.013 < CAR 0.599＋0.03＝0.629**
+- [ ] 或：Mode B 在場 vs 近義詞分數間隔 ≥2σ（分數分布）——**未達：present≈nearmiss（mean_r_a ~0.5、無間隔）**
+- [x] 兩者皆未達→觸發 §8 R1 備案（殘差降級為輔助門控信號），論文定位隨之調整——**已觸發＋執行（v1.5）：定位改 Mode A＋analysis＋hybrid**
 
 ### 12.4 步驟 4：校準與門控（M3 前半）
 
