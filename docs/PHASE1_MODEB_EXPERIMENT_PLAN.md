@@ -51,6 +51,16 @@ GPU1（95GB RTX PRO 6000）上 **3 个 run 并发**（模型 5.5M params、batch
 - 指标：present-vs-rest AUC + **present-vs-nearmiss AUC**（s / disc_logit / s_contrast 各报）、separation、per-class r_a。
 - 早期信号：20-step smoke test 判别头 present-vs-rest 已 0.746（待 4000-step 定论）。
 
+**【Phase 1a 验证结果（2026-12-22，4000 steps、seed 20261221、3 run 完成）】**
+
+| run | s pv-rest | s pv-nearmiss | disc pv-rest | disc pv-nearmiss | s_contrast pv-nm |
+|-----|-----------|---------------|--------------|------------------|------------------|
+| baseline | 0.5274 | 0.5228 | — | — | 0.5035 |
+| improved | 0.5462 | 0.5354 | **0.744** | 0.4967 | 0.4903 |
+| improved+CED | 0.5604 | 0.5425 | 0.7427 | 0.4944 | 0.4944 |
+
+**判定（依 §3 pre-registered 准则）**：present-vs-nearmiss（Mode B 核心）AUC 0.4944–0.5425 **< 0.55 → 负面**——改进未 rescue Mode B 近错词判别。**RC1（声学等价）获多重验证**：残差差 s ~0.52–0.54、判别头 0.4967、CED s_contrast ~0.50 全部 ~随机——三种不同机制都分不开 ed-1/ed-2 近错词（声学等价）。**正面发现**：判别头 present-vs-rest **0.744**（负例+头学会 present-vs-absent 判别——Mode A 相关、presence 检测改善）；nearmiss 项被误判为 present-like（w′≈w 声学等价→false accept）。**s_contrast（CED-to-score）~0.50 没帮上**——CED 设计（拉 ced_proj toward e_h_pos）不训练判别，需重新设计或放弃。
+
 ### 2.2 Ablation（Phase 1b — 验证为正后）
 Leave-one-out 隔离每个改进的贡献（每 config 1 seed 先筛、胜出的再上多 seed）：
 
