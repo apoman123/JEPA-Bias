@@ -161,13 +161,17 @@ def test_paired_bootstrap_ci_direction():
     assert out["ci95"][0] > 0.0
 
 
-def test_pooled_wer_boot_point_estimate():
-    """The pooled-WER bootstrap point estimate matches the ED-weighted WERs."""
-    ed_a, ref_a = [2, 1], [10, 10]
-    ed_b, ref_b = [4, 3], [10, 10]
-    out = v2._pooled_wer_boot(ed_a, ref_a, ed_b, ref_b, n_boot=200, seed=3)
-    expected = (2 + 1) / 20.0 - (4 + 3) / 20.0
+def test_pooled_wer_boot_split_point_estimate():
+    """The split bootstrap point estimate matches the ED-weighted pooled WERs."""
+    # arm A: pos ED 2/1 over refs 10/10, anti ED 1/0 over refs 5/5 -> 4/30
+    # arm B: pos ED 4/3 over refs 10/10, anti ED 2/2 over refs 5/5 -> 11/30
+    out = v2._pooled_wer_boot_split(
+        [2, 1], [10, 10], [1, 0], [5, 5],
+        [4, 3], [10, 10], [2, 2], [5, 5],
+        n_boot=200, seed=3)
+    expected = 4 / 30.0 - 11 / 30.0
     assert abs(out["diff_mean"] - round(expected, 4)) < 1e-9
+    assert out["n_pos"] == 2 and out["n_anti"] == 2
 
 
 def test_retrieval_recall_at_k():

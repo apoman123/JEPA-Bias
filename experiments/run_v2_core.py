@@ -1100,42 +1100,66 @@ def paired_bootstrap_ci(per_item_a: list, per_item_b: list,
     }
 
 
-def _pooled_wer_boot(ed_a: list, ref_a: list, ed_b: list, ref_b: list,
-                     n_boot: int = BOOT_N, seed: int = 0) -> dict:
+def _pooled_wer_boot_split(ed_pos_a: list, ref_pos_a: list, ed_anti_a: list,
+                           ref_anti_a: list, ed_pos_b: list, ref_pos_b: list,
+                           ed_anti_b: list, ref_anti_b: list,
+                           n_boot: int = BOOT_N, seed: int = 0) -> dict:
     """Paired bootstrap CI for the difference of two pooled (ED-weighted) WERs.
 
+    Pools the positive and anti item sets (the overall-WER definition); the two
+    sets are resampled independently but with identical indices for both arms
+    (paired), which keeps the CI valid when the set sizes differ.
+
     Args:
-        ed_a: Per-item edit distances, arm A.
-        ref_a: Per-item reference lengths, arm A.
-        ed_b: Per-item edit distances, arm B.
-        ref_b: Per-item reference lengths, arm B.
+        ed_pos_a: Per-pos-item edit distances, arm A.
+        ref_pos_a: Per-pos-item reference lengths, arm A.
+        ed_anti_a: Per-anti-item edit distances, arm A.
+        ref_anti_a: Per-anti-item reference lengths, arm A.
+        ed_pos_b: Per-pos-item edit distances, arm B.
+        ref_pos_b: Per-pos-item reference lengths, arm B.
+        ed_anti_b: Per-anti-item edit distances, arm B.
+        ref_anti_b: Per-anti-item reference lengths, arm B.
         n_boot: Number of bootstrap resamples.
         seed: RNG seed.
 
     Returns:
-        Dict with diff_mean, ci95, n_boot, n_items.
+        Dict with diff_mean, ci95, n_boot, n_pos, n_anti.
     """
-    ed_a = np.asarray(ed_a, dtype=np.float64)
-    ref_a = np.asarray(ref_a, dtype=np.float64)
-    ed_b = np.asarray(ed_b, dtype=np.float64)
-    ref_b = np.asarray(ref_b, dtype=np.float64)
-    n = len(ed_a)
-    if n == 0:
-        return {"diff_mean": None, "ci95": [None, None], "n_boot": n_boot, "n_items": 0}
+    arrs = [np.asarray(x, dtype=np.float64) for x in
+            (ed_pos_a, ref_pos_a, ed_anti_a, ref_anti_a,
+             ed_pos_b, ref_pos_b, ed_anti_b, ref_anti_b)]
+    (ed_pa, ref_pa, ed_aa, ref_aa, ed_pb, ref_pb, ed_ab, ref_ab) = arrs
+    n_pos, n_anti = len(ed_pa), len(ed_aa)
+    if n_pos == 0 and n_anti == 0:
+        return {"diff_mean": None, "ci95": [None, None], "n_boot": n_boot,
+                "n_pos": 0, "n_anti": 0}
 
-    def _pooled(ed: np.ndarray, ref: np.ndarray, idx: np.ndarray) -> np.ndarray:
-        return ed[idx].sum(axis=1) / np.maximum(ref[idx].sum(axis=1), 1.0)
+    def _pooled(ed_p: np.ndarray, ref_p: np.ndarray, ed_a: np.ndarray,
+                ref_a: np.ndarray, ip: np.ndarray, ia: np.ndarray) -> np.ndarray:
+        num = (ed_p[ip].sum(axis=1) if n_pos else 0.0) + \
+              (ed_a[ia].sum(axis=1) if n_anti else 0.0)
+        den = (ref_p[ip].sum(axis=1) if n_pos else 0.0) + \
+              (ref_a[ia].sum(axis=1) if n_anti else 0.0)
+        return num / np.maximum(den, 1.0)
 
     rng = np.random.default_rng(seed)
-    idx = rng.integers(0, n, size=(n_boot, n))
-    d = _pooled(ed_a, ref_a, idx) - _pooled(ed_b, ref_b, idx)
+    ip = rng.integers(0, n_pos, size=(n_boot, n_pos)) if n_pos else None
+    ia = rng.integers(0, n_anti, size=(n_boot, n_anti)) if n_anti else None
+    d = (_pooled(ed_pa, ref_pa, ed_aa, ref_aa, ip, ia)
+         - _pooled(ed_pb, ref_pb, ed_ab, ref_ab, ip, ia))
     lo, hi = np.quantile(d, [0.025, 0.975])
-    point = float(ed_a.sum() / max(ref_a.sum(), 1.0) - ed_b.sum() / max(ref_b.sum(), 1.0))
+    point = float(
+        (ed_pa.sum() + (ed_aa.sum() if n_anti else 0.0))
+        / max(ref_pa.sum() + (ref_aa.sum() if n_anti else 0.0), 1.0)
+        - (ed_pb.sum() + (ed_ab.sum() if n_anti else 0.0))
+        / max(ref_pb.sum() + (ref_ab.sum() if n_anti else 0.0), 1.0)
+    )
     return {
         "diff_mean": round(point, 4),
         "ci95": [round(float(lo), 4), round(float(hi), 4)],
         "n_boot": n_boot,
-        "n_items": n,
+        "n_pos": n_pos,
+        "n_anti": n_anti,
     }
 
 
@@ -1605,15 +1629,22 @@ def stage_analyze(args: argparse.Namespace) -> int:
                     round(float(np.mean([b["per_item"][metric][i] for b in blocks])), 4)
                     for i in range(n_items)
                 ]
-            per_arm_items[arm]["_ed"] = [
-                float(np.mean([b["per_item"]["pos_ed"][i] + b["per_item"]["anti_ed"][i]
-                               for b in blocks]))
+            per_arm_items[arm]["_ed_pos"] = [
+                float(np.mean([b["per_item"]["pos_ed"][i] for b in blocks]))
                 for i in range(n_items)
             ]
-            per_arm_items[arm]["_ref"] = [
-                float(np.mean([b["per_item"]["pos_ref_len"][i] + b["per_item"]["anti_ref_len"][i]
-                               for b in blocks]))
+            per_arm_items[arm]["_ref_pos"] = [
+                float(np.mean([b["per_item"]["pos_ref_len"][i] for b in blocks]))
                 for i in range(n_items)
+            ]
+            n_anti = len(blocks[0]["per_item"]["anti_ed"])
+            per_arm_items[arm]["_ed_anti"] = [
+                float(np.mean([b["per_item"]["anti_ed"][i] for b in blocks]))
+                for i in range(n_anti)
+            ]
+            per_arm_items[arm]["_ref_anti"] = [
+                float(np.mean([b["per_item"]["anti_ref_len"][i] for b in blocks]))
+                for i in range(n_anti)
             ]
         for a_arm, b_arm in CONTRASTS:
             if a_arm not in per_arm_items or b_arm not in per_arm_items:
@@ -1624,9 +1655,12 @@ def stage_analyze(args: argparse.Namespace) -> int:
                 if metric in per_arm_items[a_arm] and metric in per_arm_items[b_arm]:
                     boot[str(n)][key][metric] = paired_bootstrap_ci(
                         per_arm_items[a_arm][metric], per_arm_items[b_arm][metric], seed=n)
-            boot[str(n)][key]["overall_wer"] = _pooled_wer_boot(
-                per_arm_items[a_arm]["_ed"], per_arm_items[a_arm]["_ref"],
-                per_arm_items[b_arm]["_ed"], per_arm_items[b_arm]["_ref"], seed=n)
+            boot[str(n)][key]["overall_wer"] = _pooled_wer_boot_split(
+                per_arm_items[a_arm]["_ed_pos"], per_arm_items[a_arm]["_ref_pos"],
+                per_arm_items[a_arm]["_ed_anti"], per_arm_items[a_arm]["_ref_anti"],
+                per_arm_items[b_arm]["_ed_pos"], per_arm_items[b_arm]["_ref_pos"],
+                per_arm_items[b_arm]["_ed_anti"], per_arm_items[b_arm]["_ref_anti"],
+                seed=n)
     results["bootstrap"] = boot
 
     # ---- CAR top-K retrieval diagnostic ------------------------------------
