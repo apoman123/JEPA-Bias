@@ -982,6 +982,9 @@ def stage_e2e(args: argparse.Namespace) -> int:
                      "seed_results": {}}
     if out_path.exists() and not args.no_cache:
         results = load_json(out_path)
+    # merge (never clobber) the sweep list across incremental e2e runs
+    prev_ns = [int(x) for x in results["meta"].get("n_sweep", [])]
+    results["meta"]["n_sweep"] = sorted(set(prev_ns) | set(args.n_sweep))
     for n in args.n_sweep:
         results["seed_results"][str(n)] = run_v2_e2e_config(seed, n, ctx, thr)
         save_json(out_path, results)
@@ -1523,7 +1526,8 @@ def stage_analyze(args: argparse.Namespace) -> int:
     gm_path = V2_DIR / f"gate_metrics__{tag}.json"
     gate_metrics = load_json(gm_path) if gm_path.exists() else None
     seeds = args.seeds
-    n_sweep = results["meta"]["n_sweep"]
+    n_sweep = sorted(set(args.n_sweep)
+                     | {int(x) for x in results["meta"].get("n_sweep", [])})
 
     # ---- cross-seed mean+-std per (N, arm) --------------------------------
     summary: dict = {}
@@ -1536,7 +1540,7 @@ def stage_analyze(args: argparse.Namespace) -> int:
             ]
             if not per_seed:
                 continue
-            agg = {}
+            agg = {"n_seeds": len(per_seed)}
             for k in KEY_METRICS:
                 vals = [b[k] for b in per_seed
                         if k in b and not isinstance(b[k], (dict, list)) and b[k] is not None]
