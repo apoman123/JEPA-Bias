@@ -7,11 +7,13 @@ utterance so the pretrain encoder sees the full corpus. Writes to a separate
 curve (9.75h -> 116h -> 960h).
 
 Usage:
-    python experiments/build_scale_segments.py
+    python experiments/build_scale_segments.py            # Stage B (~116h, rare5k)
+    python experiments/build_scale_segments.py --full    # Stage C (~960h, +train.360/500)
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -23,11 +25,11 @@ import pyarrow.parquet as pq  # noqa: E402
 
 from common import DATA_DIR, SAMPLE_RATE, log  # noqa: E402
 from build_experiment_data import (  # noqa: E402
+    RAW_DIR,
     _decode_row_audio,
     _shard_paths,
 )
 
-OUT_DIR = DATA_DIR / "segments_116h"
 # Duration rules mirror stage_segments: train/dev need >= 4.3s (4s crops);
 # test keeps <= 12s utterances. No count cap (that is the whole point).
 RULES: tuple[tuple[str, float, float | None], ...] = (
@@ -35,6 +37,27 @@ RULES: tuple[tuple[str, float, float | None], ...] = (
     ("dev", 4.3, None),
     ("test", 0.0, 12.0),
 )
+# --full (Stage C, ~960h) train pool: the three LibriSpeech train splits.
+FULL_TRAIN_SUBDIRS = ("clean/train.100", "clean/train.360", "other/train.500")
+
+
+def _shards_for(split: str, full: bool) -> list[Path]:
+    """Parquet shard paths for a split; ``--full`` widens train to ~960h.
+
+    Args:
+        split: Split name (train/dev/test).
+        full: When True, the train split pools train.100 + train.360 +
+            train.500 (~960h); other splits are unchanged.
+
+    Returns:
+        Sorted list of parquet paths.
+    """
+    if full and split == "train":
+        shards: list[Path] = []
+        for sub in FULL_TRAIN_SUBDIRS:
+            shards.extend(sorted((RAW_DIR / sub).glob("*.parquet")))
+        return shards
+    return _shard_paths(split)
 
 
 def _save_npz_fast(path: Path, waveforms: list[np.ndarray], items: list[dict]) -> None:
@@ -65,20 +88,22 @@ def _save_npz_fast(path: Path, waveforms: list[np.ndarray], items: list[dict]) -
         json.dump(items, f, ensure_ascii=False)
 
 
-def build_split(split: str, min_dur: float, max_dur: float | None) -> None:
-    """Decode and cache every rare5k utterance of ``split`` (no count cap).
+def build_split(shards: list[Path], out_path: Path, tag: str,
+                min_dur: float, max_dur: float | None) -> None:
+    """Decode and cache every utterance across ``shards`` (no count cap).
 
     Args:
-        split: Split name (maps to rare5k parquet shards via ``_shard_paths``).
+        shards: Parquet shard paths to read (from :func:`_shards_for`).
+        out_path: Base output path (``.npz``/``.json`` siblings written).
+        tag: Log label (``segments_116h`` / ``segments_960h``).
         min_dur: Minimum utterance duration in seconds.
         max_dur: Maximum utterance duration in seconds (None = no upper cap).
     """
-    out_path = OUT_DIR / split
     if out_path.with_suffix(".npz").exists():
-        log(f"segments_116h[{split}]: exists, skip")
+        log(f"{tag}[{out_path.stem}]: exists, skip")
         return
     cand: list[dict] = []
-    for shard in _shard_paths(split):
+    for shard in shards:
         table = pq.read_table(str(shard), columns=["id", "text", "audio"])
         cand.extend(table.to_pylist())
     waveforms: list = []
@@ -100,19 +125,25 @@ def build_split(split: str, min_dur: float, max_dur: float | None) -> None:
         })
         hours += dur
     _save_npz_fast(out_path, waveforms, items)
-    log(f"segments_116h[{split}]: kept {len(waveforms)}/{len(cand)} "
+    log(f"{tag}[{out_path.stem}]: kept {len(waveforms)}/{len(cand)} "
         f"utterances (~{hours / 3600:.1f}h)")
 
 
 def main() -> int:
-    """CLI entry: build full-rare5k segments for all splits.
+    """CLI entry: build scale-up segments (Stage B ~116h, or --full ~960h).
 
     Returns:
         Exit code (0 ok).
     """
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--full", action="store_true",
+                        help="Stage C ~960h: pool train.100+train.360+train.500 "
+                             "into segments_960h (default: Stage B rare5k ~116h)")
+    args = parser.parse_args()
+    out_dir = DATA_DIR / ("segments_960h" if args.full else "segments_116h")
+    out_dir.mkdir(parents=True, exist_ok=True)
     for split, lo, hi in RULES:
-        build_split(split, lo, hi)
+        build_split(_shards_for(split, args.full), out_dir / split, out_dir.name, lo, hi)
     return 0
 
 
