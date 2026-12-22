@@ -41,7 +41,13 @@ datasets:
       - "clean/validation/*"        # dev-clean
       - "other/test/*"              # test-other
       - "clean/train.100/*"         # vocab frequency + false-accept mining
-    subset_estimate_gb: 8           # approx; measured at download time
+      # Improvement 6 scale-up (2026-12-22): full LibriSpeech train audio for
+      # the Mode B pretrain learning curve (~960h total). Benchmark eval stays
+      # test-clean/other + dev-clean; vocab stays train.100-only — these two
+      # splits feed pretrain segments ONLY, never the eval/bench tables.
+      - "clean/train.360/*"         # train-clean-360 (~360h, pretrain scale)
+      - "other/train.500/*"         # train-other-500 (~500h, pretrain scale)
+    subset_estimate_gb: 64          # ~8 (eval subset) + ~56 (train.360/500 pretrain)
     baselines_using: ["cbias-unified-eval", "動態詞表激活 (Dyn Vocab)", "SAP²", "CTC-WS"]
     claim_validated: "main WER/B-WER table; Rare5k false-accept stress (P3); RQ2 transfer baseline"
     vocab_protocol: "Rare5k: low-frequency words after removing top-5000 training words (Pundak 2018 / Han 2022 lineage, cbias-aligned); built by --make-vocabs from train-clean-100 transcripts"
