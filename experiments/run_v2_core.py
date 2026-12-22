@@ -1872,7 +1872,10 @@ def _summary_markdown(results: dict, summary: dict, gate_metrics: dict | None,
     """
     lines = ["# V2.0 core experiment summary", ""]
     meta = results["meta"]
-    lines.append(f"- seeds: {meta.get('seeds') or meta.get('seed')}, N sweep: {meta['n_sweep']}")
+    seed_list = results.get("seeds")
+    seeds_str = (", ".join(sorted(seed_list))
+                 if isinstance(seed_list, dict) and seed_list else meta.get("seed"))
+    lines.append(f"- seeds: {seeds_str}, N sweep: {meta['n_sweep']}")
     lines.append(f"- deploy target FPR: {meta['deploy_fpr']}, alpha_gate: {meta['alpha_gate']}")
     lines.append(f"- subsets (pos/anti): {meta['subsets']}")
     lines.append("")

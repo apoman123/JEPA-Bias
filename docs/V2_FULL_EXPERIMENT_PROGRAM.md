@@ -23,9 +23,46 @@
 
 ## 1. 工作流（Workstreams）
 
-### WS1 — 核心實驗（校準闸 vs heuristic 闸）【跑中】
-- 见 `docs/V2_PRECISION_PLAN.md` Phase 0–3（subagent sa-0-bbf3c60a）。
+### WS1 — 核心實驗（校準闸 vs heuristic 闸）【wave-1 完成；wave-2（N=500/1000）跑中】
+- 见 `docs/V2_PRECISION_PLAN.md` Phase 0–3。harness：`experiments/run_v2_core.py`（288 unit tests green）。
 - 核心問題：JEPA 校準闸是否勝 heuristic 闸的 precision/false-accept（FPR@95%TPR −30% 或 AUC +0.05、ECE<0.05、recall 保持、N=1000 不消失）。
+
+**【wave-1 結果 2026-12-22 16:54 UTC，N∈{0,100}×3 seeds，全部實跑數字】**
+
+Gate-level（校準 split；isotonic 校準，CV5 ECE；deploy target FPR=1%）：
+
+| gate | AUC | FPR@95%TPR | ECE(iso) | recall@FPR1% |
+|---|---|---|---|---|
+| jepa_utt N=0 | **0.9761** | **0.1125** | 0.0385 | **0.815** |
+| car_utt N=0 | 0.5973 | 0.9225 | 0.0568 | 0.020 |
+| jepa_utt N=100 | **0.9891** | **0.0550** | 0.0256 | **0.9075** |
+| car_utt N=100 | 0.5819 | 0.8250 | 0.0763 | 0.0275 |
+| jepa_word | 0.7612 | 0.4934 | 0.0152 | —（raw 空间 1%FPR 不可行：22.6% 負樣本分數飽和@1.0 → word 闸用校準 P-阈 0.08）|
+| car_word | 0.6004 | 0.9314 | 0.0024 | 0.0075 |
+
+E2E（插入音訊，whisper-large-v3 frozen，α_gate=4.0，3 seeds mean±std；400 pos / 300 anti）：
+
+| arm | recall N=0 | recall N=100 | B-WER N=0 | B-WER N=100 | overall WER N=0/100 | anti FA（轉寫級）| gate_any_fa_anti N=100 |
+|---|---|---|---|---|---|---|---|
+| no_gate | 0.117 | 0.117 | 0.905 | 0.905 | 0.116 | 0.000 | — |
+| always_boost（ceiling）| 0.338 | 0.320 | 0.698 | 0.796±0.109 | 0.383/0.396 | 0.000/0.001±0.002 | — |
+| car_word_gate | 0.122 | 0.122 | 0.900 | 0.900 | 0.117 | 0.000 | 0.260±0.009 |
+| car_utt_gate | 0.125 | 0.120±0.002 | 0.897 | 0.903±0.002 | 0.117/0.127 | 0.000 | 0.016±0.007 |
+| jepa_word_gate | 0.173±0.002 | 0.199±0.005 | 0.857±0.003 | 0.833±0.004 | 0.147/0.171 | 0.000 | 0.001±0.002 |
+| **jepa_utt_gate** | **0.307±0.002** | **0.304±0.002** | **0.730±0.002** | 0.812±0.110 | 0.328/0.359 | 0.000 | **0.019±0.006** |
+
+paired bootstrap（jepa_utt − car_utt，95% CI）：recall Δ=+0.1817 [+0.1450,+0.2200]（N=0）/ +0.1842 [+0.1475,+0.2217]（N=100）——CI 不含 0；B-WER Δ=−0.1675 [−0.2042,−0.1325]（N=0 顯著）/ −0.0917 [−0.1933,+0.0825]（N=100 **不顯著**，seed 間變異大 ±0.110）。
+
+**判據核對（plan §4，開跑前寫死）**：
+- 主判據 Gate-Precision：FPR@95%TPR 降低 −87.8%（N=0）/ −93.3%（N=100）≥30% ✓✓；AUC +0.379/+0.407 ≥ +0.05 ✓✓；ECE(iso) 0.0385/0.0256 < 0.05 ✓；recall 保持（Δrecall CI 不含 0，jepa_utt = always_boost ceiling 的 90-95%）✓ → **N∈{0,100} 主判據 GO**。**N=1000 不消失**：待 wave-2（跑中）。
+- E2E 判據：B-WER 改善 ≥ heuristic 基线——N=0 ✓（heuristic ≈ no_gate 無改善；jepa −0.168 顯著）；N=100 ✗ 不顯著（變異大）。overall WER 退化 ≤0.2 绝对点——**+0.212（N=0）/+0.243（N=100）vs no_gate，超出 0.2 ✗（α=4.0 下 borderline FAIL，照實報）**；anti-background WER 不变（0.026 ✓）。退化來源 = u_wer 0.182→0.60-0.70（注入對背景轉寫的代價）→ α/更嚴 FPR target 的 ablation 列為後續（Phase 4）。
+- 誠實註記：① 轉寫級 anti_false_accept 全臂 ≈0（floor effect，與 s3 pivot 一致——frozen Whisper-large-v3 + α=4.0 不在乾淨 anti 音訊插入詞）；precision 區分體現在 gate-level FPR 控制 + candidate 級 anti-fire（car_word 0.260 vs jepa_utt 0.019）。② CAR 骨架自身 retrieval 瓶頸：N=100 時 CAR top-K 只召回真詞 R@5=0.078 / R@50=0.503（heuristic 臂受 gate+retrieval 雙重限制）。③ word 级 JEPA 闸 raw 空间 1%FPR 不可行（分數飽和）→ 部署信号为 utt 级闸（與 s3 結論一致）。
+
+**事故記錄（照實）**：wave-1 calscore 15:51 UTC crash（pivot hybrid 快取名稱慣實不匹配 n21 vs n20，修复 `7a0f549` + 2 回歸測試）；N=100 校準打分未浪費（快取已寫入），15:53 重啟後 ~1 min 通過。wave-1 全链 15:53→16:54 UTC 完成（calscore→score→b0→calibrate→gate-eval→smoke→e2e×3→analyze，全 exit=0）。
+
+**產物**：`outputs/experiments/v2_core/`（`v2_summary__v2.md`、`gate_metrics__v2.json/csv`、`bootstrap_ci__v2.json`、`v2_results__v2*.json/csv`、`calibration_v2__v2.json`、`retrieval_diag__v2.json`、圖）；logs `logs/v2w1_*.log`。
+
+**wave-2（N=500/1000，跑中）**：wave-2a 校準打分（N=500 進行中）→ score workers（3 per-seed，16:24 UTC 由先前 automation 先行啟動；watcher 等其結束再 idempotent top-up）→ wave-2 主链（b0→e2e×3→gate-eval→analyze 全 N 合并）。watcher：`experiments/v2_wave2_cont.sh`（race-safe，log `logs/v2_wave2_cont.log`）。結果落地後補「N=1000 不消失」判據。
 
 ### WS2 — 多 SOTA 同基準比較
 - [ ] **S2.1** Tier 1 rerun：LM shallow fusion、CTC-WS、無 biasing base（統一 harness；cbias/NeMo 或重實作）

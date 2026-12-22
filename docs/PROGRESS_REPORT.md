@@ -52,9 +52,15 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 ## 结果（随实验完成更新——所有数字来自实际 run）
 
 ### WS1 核心：校準闸 vs heuristic 闸（precision/false-accept）
-> 待结果。核心问题：JEPA 校準闸是否胜 heuristic 闸（FPR@95%TPR −30% 或 AUC +0.05、ECE<0.05、recall 保持、N=1000 不消失）？
+> **wave-1 完成（2026-12-22 16:54 UTC，N∈{0,100}×3 seeds，全部實跑）**；wave-2（N=500/1000）跑中。詳表見 `V2_FULL_EXPERIMENT_PROGRAM.md` WS1 節。
 >
-> （harness 就绪 + run 完成后填：方法 × 指标表、≥3 seeds mean±std、paired bootstrap CI）
+> **Gate-level（校準 split，deploy FPR=1%）**：jepa_utt N=0/100：AUC **0.9761/0.9891** vs car_utt 0.5973/0.5819；FPR@95%TPR **0.1125/0.0550** vs 0.9225/0.8250（−87.8%/−93.3%，判據 ≥30% ✓✓）；recall@1%FPR **0.815/0.9075** vs 0.020/0.0275；ECE(iso) **0.0385/0.0256** < 0.05 ✓（car 0.0568/0.0763 ✗ 未校準）。jepa_word AUC 0.7612 vs car_word 0.6004（word 级 raw-1%FPR 不可行——分數飽和，部署信号为 utt 闸）。
+>
+> **E2E（α=4.0，3 seeds）**：jepa_utt_gate recall **0.307±0.002 / 0.304±0.002** = always_boost ceiling（0.338/0.320）的 90-95%，car_utt 仅 0.125/0.120（≈no_gate 0.117）；paired bootstrap Δrecall(jepa−car) +0.182/+0.184，CI 不含 0 ✓。B-WER：N=0 jepa 0.730±0.002（vs car 0.897，Δ 顯著）；N=100 0.812±0.110（Δ CI 含 0，變異大——照實報）。**overall WER 退化 +0.212/+0.243 vs no_gate（>0.2 判據 borderline FAIL @α=4.0，照實報；α/更嚴 FPR ablation 列後續）**；anti-background WER 不变 0.026 ✓。轉寫級 anti_FA 全臂 ≈0（floor effect，與 s3 一致）；candidate 級 anti-fire：car_word 0.260 vs jepa_utt 0.019。
+>
+> **判據狀態**：主判據（Gate-Precision）N∈{0,100} **GO**；「N=1000 不消失」待 wave-2（wave-2a 校準打分跑中，watcher 自動化接續）。
+>
+> **事故（照實）**：wave-1 calscore 曾於 15:51 UTC crash（pivot hybrid 快取名稱慣實 n21 vs n20 不匹配）——修复 `7a0f549` + 回归测试，重启后全链 61 min 完成（全 stage exit=0）。
 
 ### WS4 Scaling：9.75h → 116h → 960h（1k hr 最终最大点）
 > 待结果。核心问题：校準闸 precision/false-accept 是否随 encoder 预训练规模 scale（上升/平台/下降）？

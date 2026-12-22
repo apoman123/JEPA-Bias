@@ -1,7 +1,7 @@
 # V2.0 實驗計畫：JEPA 校準式預測驗證 × SOTA biasing — 解 precision/false-accept
 
 > **Status**: 🔄 進行中（會隨執行進度更新 checkbox — 做完一項回去打勾）
-> **Last updated**: 2026-12-22（v2.0 方向錨定：對應 proposal v2.0 + `docs/RESEARCH_DIRECTION_SURVEY.md`）
+> **Last updated**: 2026-12-23 01:10 CST（wave-1 完成：P1.x/P2.x/P3.1/P3.2/P3.4 打勾；P3.3 部分（N=500/1000 wave-2 跑中）；結果見 `V2_FULL_EXPERIMENT_PROGRAM.md` WS1 節）
 > **主軸**：把 **JEPA 校準式預測驗證器**以 **plug-in 方式加在 SOTA biasing 骨架（AFG-Bias 式 CAR retrieval + 注入凍結 Whisper）之上**，專攻領域公認瓶頸——**precision/false-accept/over-biasing**（當今所有 gating 全是 heuristic、無校準、無 false-accept 概率保證）。不重造 recall/retrieval 紅海。
 > **算力**: RTX PRO 6000 Blackwell（97887 MiB），**只用 GPU1**（`CUDA_VISIBLE_DEVICES=1`）；GPU0 他人使用勿動
 > **工作流**: 本地 `~/PreVer-Bias` develop → `git push` → server（551a-t, apoman@**192.168.39.171**）`git pull` → 跑實驗
@@ -67,23 +67,23 @@ bias 詞表 B ──► [SOTA 骨架] CAR retrieval（候選選擇，AFG-Bias-st
 - [x] **P0.4** E2E 協議回归（b_tokens>0、anti-context U-side  intact）
 
 ### Phase 1 — SOTA 骨架整合（AFG-Bias-style plug-in）
-- [ ] **P1.1** CAR retrieval（候選选择）接入 biasing pipeline（top-K 候选 + 分数）
-- [ ] **P1.2** plug-in 注入冻结 Whisper（logits-domain fusion / shallow fusion；AFG-Bias 式 sparse mask 可选）
-- [ ] **P1.3** heuristic gate 基线（CAR cosine 阈值 / BCE-style）实作——作为对照（同一骨架）
-- [ ] **P1.4** 骨架 smoke test：注入生效、b_tokens>0、recall>0
+- [x] **P1.1** CAR retrieval（候選选择）接入 biasing pipeline（top-K 候选 + 分数）——2026-12-22：`car_scores_sliding` 进 v2 harness（`run_v2_core.py`），CAR 臂 + top-K retrieval 诊断（`retrieval_diag__v2.json`：N=100 R@5=0.078/R@50=0.503，骨架瓶頸照實記錄）
+- [x] **P1.2** plug-in 注入冻结 Whisper（logits-domain fusion / shallow fusion；AFG-Bias 式 sparse mask 可选）——2026-12-22：whisper-large-v3 frozen + α_gate=4.0 注入；smoke `injection_nonempty=True`；s3 假設快取復用逐-list 验证
+- [x] **P1.3** heuristic gate 基线（CAR cosine 阈值 / BCE-style）实作——作为对照（同一骨架）——2026-12-22：`car_word_gate` + `car_utt_gate` 臂（同骨架/同阈值协议，target-FPR quantile）
+- [x] **P1.4** 骨架 smoke test：注入生效、b_tokens>0、recall>0——2026-12-22：`smoke__v2.json` pass=True（n_items=12, injection_nonempty=True, recall_always_boost=0.167）
 
 ### Phase 2 — JEPA 校準式預測驗證闸（核心 novelty）
-- [ ] **P2.1** Mode A 预测残差 → presence score（复用 disc head + utt-gate）
-- [ ] **P2.2** 校準（isotonic/Platt）→ P(在場)（held-out 校準集，與 gate/e2e 詞表 disjoint）
-- [ ] **P2.3** target-FPR 阈值 → gate 决策（在目标 false-accept 率下运行）
-- [ ] **P2.4** 校准闸接入骨架（替换/ augment P1.3 的 heuristic gate）
-- [ ] **P2.5** ECE + reliability diagram（校準品質）
+- [x] **P2.1** Mode A 预测残差 → presence score（复用 disc head + utt-gate）——2026-12-22：disc-head sliding 分數 + utt-max 統計进 v2 harness（校準 split AUC 0.9761@N=0 / 0.9891@N=100）
+- [x] **P2.2** 校準（isotonic/Platt）→ P(在場)（held-out 校準集，與 gate/e2e 詞表 disjoint）——2026-12-22：`fit_all_gates`（isotonic+Platt，CV5 ECE）；pivot_cal split 词表與 e2e disjoint（P0 已验证 0 overlap）；ECE(iso) 0.0385/0.0256 < 0.05
+- [x] **P2.3** target-FPR 阈值 → gate 决策（在目标 false-accept 率下运行）——2026-12-22：per-N `threshold_at_fpr`（deploy 1%）；word 闸 CalibratedGate P-阈（raw 空间 1%FPR 不可行→照實記錄）；e2e anti-fire 0.019@1% target（N=100）
+- [x] **P2.4** 校准闸接入骨架（替换/ augment P1.3 的 heuristic gate）——2026-12-22：`jepa_word_gate` + `jepa_utt_gate` 臂，同骨架/同 α/同協議對照 car 臂
+- [x] **P2.5** ECE + reliability diagram（校準品質）——2026-12-22：`gate_metrics__v2.json` reliability bins + analyze 图（adaptive panels）；ECE 进主表
 
 ### Phase 3 — precision/false-accept 評測（核心實驗）
-- [ ] **P3.1** 指標实作：false-accept rate、recall@fixed-FPR、FPR@95%TPR、ECE、B-WER、overall WER、anti-context score（Zhao 2019）
-- [ ] **P3.2** 主对比（同一骨架/協議）：JEPA 校准闸 vs CAR heuristic 闸 vs no-gate vs always-boost
-- [ ] **P3.3** distractor 扫描 N ∈ {0, 100, 500, 1000}
-- [ ] **P3.4** ≥3 seeds {20261221,22,23} + paired bootstrap CI / McNemar
+- [x] **P3.1** 指標实作：false-accept rate、recall@fixed-FPR、FPR@95%TPR、ECE、B-WER、overall WER、anti-context score（Zhao 2019）——2026-12-22：全指標进 `gate_metrics__v2.json` + `v2_summary__v2.md`（anti_false_accept 轉寫級 + gate_any_fa_anti candidate 級雙軌；recall@FPR1%/5%、FPR@95%TPR、ECE iso/platt CV5、b_wer/u_wer/overall_wer/anti_bg_wer）
+- [x] **P3.2** 主对比（同一骨架/協議）：JEPA 校准闸 vs CAR heuristic 闸 vs no-gate vs always-boost——2026-12-22 wave-1：6 臂（word/utt × jepa/car + no_gate + always_boost）× N∈{0,100} × 3 seeds 全跑完（詳 `V2_FULL_EXPERIMENT_PROGRAM.md` WS1 結果節；主判據 N∈{0,100} GO）
+- [~] **P3.3** distractor 扫描 N ∈ {0, 100, 500, 1000}——N∈{0,100} ✓（wave-1 完成）；N=500/1000 跑中（wave-2a 校準打分 + score workers + 主链，watcher 自動化；「N=1000 不消失」判據待此）
+- [x] **P3.4** ≥3 seeds {20261221,22,23} + paired bootstrap CI / McNemar——2026-12-22：3 seeds × paired bootstrap（BOOT_N=10000，per-item 配對，pos/anti 分層重取樣）CI 进主表；McNemar 未实作（以 paired bootstrap 覆盖，照實註記）
 
 ### Phase 4 — 消融（robustness-first）
 - [ ] **P4.1** 校准 vs heuristic gate（核心消融）
