@@ -70,6 +70,8 @@ class VerifierConfig:
     lr_tower: float = 1e-3
     lam_m: float = 0.5
     margin: float = 0.5
+    lam_c: float = 0.0  # CED contrastive weight (Phase 2 improvement 1); 0 = off
+    tau: float = 0.1  # CED InfoNCE temperature
     anchor_weight_start: float = 1.0
     anchor_weight_end: float = 0.1
     anchor_decay_frac: float = 0.3
@@ -170,6 +172,11 @@ class VerifierModel(nn.Module):
             ffn_mult=config.ffn_mult,
             max_win=config.max_win,
         )
+        # CED contrastive projection (Phase 2 improvement 1): maps the pooled
+        # predictor window representation (d_model) into the hotword-embedding
+        # space (d_out) so PARCO-style InfoNCE contrasts it against e_h(pos)
+        # vs e_h(near-miss). Unused (random init) when lam_c == 0.
+        self.ced_proj = nn.Linear(config.d_model, config.d_out)
 
     def _predict_residual(
         self,
@@ -289,6 +296,10 @@ class VerifierModel(nn.Module):
         z_nm = residual_normalize(r_nm, r_controls)
         s = z_nm - z_a  # Mode B presence score (proposal §4.2)
 
+        # CED (Phase 2 improvement 1): pooled predictor representation projected
+        # into the hotword-embedding space, contrasted against e_h(pos/nm).
+        ced_anchor = self.ced_proj(pred_pos.mean(dim=1))  # (B, d_out)
+
         return {
             "r_a_raw": r_a,
             "r_nm_raw": r_nm,
@@ -301,6 +312,9 @@ class VerifierModel(nn.Module):
             # waste a forward pass; with dropout > 0 the two would differ).
             "pred_pos": pred_pos,
             "pred_nm": pred_nm,
+            "ced_anchor": ced_anchor,
+            "e_h_pos": e_h_pos,
+            "neg_embs": e_h_nm.unsqueeze(1),  # (B, 1, d_out): K=1 hard negative
         }
 
     def forward(
@@ -330,11 +344,16 @@ def build_param_groups(model: VerifierModel, config: VerifierConfig) -> list[dic
     Returns:
         List of param-group dicts for torch.optim.AdamW.
     """
-    return [
+    groups = [
         {"params": list(model.predictor.parameters()), "lr": config.lr_predictor},
         {"params": list(model.tower.parameters()), "lr": config.lr_tower},
         {"params": list(model.encoder.parameters()), "lr": config.lr_encoder},
     ]
+    # CED projection (improvement 1) must be optimized; tie it to the
+    # predictor LR (it maps the predictor representation into e_h space).
+    if hasattr(model, "ced_proj"):
+        groups.append({"params": list(model.ced_proj.parameters()), "lr": config.lr_predictor})
+    return groups
 
 
 def lr_lambda(step: int, warmup_steps: int, total_steps: int) -> float:
@@ -431,6 +450,11 @@ def train_verifier(
                 lam_m=config.lam_m,
                 lam_k=lam_k if posteriors is not None else 0.0,
                 margin=config.margin,
+                ced_repr=outputs.get("ced_anchor"),
+                pos_emb=outputs.get("e_h_pos"),
+                neg_embs=outputs.get("neg_embs"),
+                lam_c=config.lam_c,
+                tau=config.tau,
             )
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
@@ -485,7 +509,9 @@ def load_checkpoint(path: str | Path, config: VerifierConfig, device: str = "cpu
     """
     blob = torch.load(path, map_location=device, weights_only=False)
     model = VerifierModel(config)
-    model.load_state_dict(blob["model_state"])
+    # strict=False: Phase 1 checkpoints predate ced_proj (improvement 1); the
+    # unused random-init projection does not affect Mode A/B scoring.
+    model.load_state_dict(blob["model_state"], strict=False)
     model.to(device)
     model.eval()
     return model

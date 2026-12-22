@@ -254,6 +254,8 @@ def main() -> int:
         help="Initialize the encoder from an S-JEPA pretraining checkpoint (Phase 2)",
     )
     parser.add_argument("--lam-m", type=float, default=None, help="Override margin loss weight")
+    parser.add_argument("--lam-c", type=float, default=None, help="CED contrastive weight (improvement 1)")
+    parser.add_argument("--ced-tau", type=float, default=None, help="CED InfoNCE temperature")
     args = parser.parse_args()
 
     device, gpu_name = common.get_device()
@@ -267,6 +269,10 @@ def main() -> int:
         cfg["training"]["steps"] = args.steps
     if args.lam_m is not None:
         cfg["training"]["lam_m"] = args.lam_m
+    if args.lam_c is not None:
+        cfg["training"]["lam_c"] = args.lam_c
+    if args.ced_tau is not None:
+        cfg["training"]["tau"] = args.ced_tau
     common.set_seed(int(cfg["seed"]))
 
     vocab = common.read_json(common.DATA_DIR / "vocab" / "vocab.json")
