@@ -1,8 +1,12 @@
-"""Verifier losses: latent prediction, counterfactual margin, GMM anchor KL.
+"""Verifier losses: latent prediction, counterfactual margin, GMM anchor KL,
+and (Phase 2 improvement 1) a PARCO-style phoneme contrastive term.
 
-Proposal §4.2: L = L_pred + lam_m * L_margin + lam_k(t) * L_anchor.
-No contrastive embedding term -- ambiguity preservation is a design
-decision validated by ablation A1 (proposal §6.5).
+Proposal §4.2: L = L_pred + lam_m * L_margin + lam_k(t) * L_anchor
+                        + lam_c * L_ced  (Phase 2 improvement 1).
+The contrastive entity-disambiguation term (CED, PARCO arXiv 2509.04357) was
+added in Phase 2 to teach the predictor fine-grained phoneme discrimination
+(ed-1 near-misses); ablation A1 now compares CED on vs off (the original
+"no contrastive term" design decision is revisited, proposal §6.5).
 """
 
 from __future__ import annotations
@@ -104,6 +108,44 @@ def anchor_weight_schedule(
     return start + (end - start) * (t / d)
 
 
+def contrastive_entity_loss(
+    d_repr: torch.Tensor,
+    pos_emb: torch.Tensor,
+    neg_embs: torch.Tensor,
+    tau: float = 0.1,
+) -> torch.Tensor:
+    """PARCO-style Contrastive Entity Disambiguation (InfoNCE) loss.
+
+    Pulls the representation toward the correct word's phoneme embedding and
+    pushes it away from phonetically similar hard negatives (ed-1/2), teaching
+    the fine-grained phoneme discrimination the margin loss alone could not.
+
+    Args:
+        d_repr: (B, d) representation (predictor window latent or e_h).
+        pos_emb: (B, d) correct-word phoneme embedding.
+        neg_embs: (B, K, d) K hard-negative phoneme embeddings.
+        tau: InfoNCE temperature.
+
+    Returns:
+        Scalar InfoNCE loss.
+
+    Raises:
+        ValueError: on shape mismatch between d_repr and pos_emb.
+    """
+    if d_repr.shape != pos_emb.shape:
+        raise ValueError(
+            f"shape mismatch: d_repr {tuple(d_repr.shape)} vs pos_emb {tuple(pos_emb.shape)}"
+        )
+    d = F.normalize(d_repr, dim=-1)
+    p = F.normalize(pos_emb, dim=-1)
+    n = F.normalize(neg_embs, dim=-1)  # (B, K, d)
+    sim_pos = (d * p).sum(dim=-1) / tau  # (B,)
+    sim_neg = (n * d.unsqueeze(1)).sum(dim=-1) / tau  # (B, K)
+    logits = torch.cat([sim_pos.unsqueeze(1), sim_neg], dim=1)  # (B, 1+K)
+    # -log( exp(sim_pos) / sum_j exp(logits_j) ), stable via logsumexp
+    return (torch.logsumexp(logits, dim=1) - sim_pos).mean()
+
+
 def verifier_loss(
     pred: torch.Tensor,
     target: torch.Tensor,
@@ -113,6 +155,11 @@ def verifier_loss(
     lam_m: float = 0.5,
     lam_k: float = 0.0,
     margin: float = 0.5,
+    ced_repr: torch.Tensor | None = None,
+    pos_emb: torch.Tensor | None = None,
+    neg_embs: torch.Tensor | None = None,
+    lam_c: float = 0.0,
+    tau: float = 0.1,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Combine verifier losses.
 
@@ -125,6 +172,13 @@ def verifier_loss(
         lam_m: Margin loss weight.
         lam_k: Anchor KL weight (already schedule-scaled by caller).
         margin: Margin hinge value.
+        ced_repr: Optional (B, d) representation for the CED contrastive term
+            (Phase 2 improvement 1); ignored unless lam_c > 0.
+        pos_emb: Optional (B, d) correct-word phoneme embedding (CED).
+        neg_embs: Optional (B, K, d) hard-negative phoneme embeddings (CED).
+        lam_c: CED contrastive loss weight (0 disables; keeps the Phase 1
+            behaviour by default).
+        tau: CED InfoNCE temperature.
 
     Returns:
         Tuple (total_loss, parts) where parts holds detached float components.
@@ -138,5 +192,9 @@ def verifier_loss(
             l_anchor = anchor_kl_loss(anchor_logits, gmm_posteriors)
             total = total + lam_k * l_anchor
             parts["l_anchor"] = float(l_anchor.detach())
+    if lam_c > 0 and ced_repr is not None and pos_emb is not None and neg_embs is not None:
+        l_ced = contrastive_entity_loss(ced_repr, pos_emb, neg_embs, tau)
+        total = total + lam_c * l_ced
+        parts["l_ced"] = float(l_ced.detach())
     parts["total"] = float(total.detach())
     return total, parts
