@@ -42,7 +42,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 
 - [~] **WS1 核心实验**（校準闸 vs heuristic 闸，precision/false-accept）— 跑中（wave-1 解码阶段 + wave-2a 校準打分 + wave-2 watcher；harness 完成、288 tests green）
 - [ ] **WS2 多 SOTA 同基准**（Tier 1/2/3 可比性）— 待核心 harness 就绪
-- [~] **WS3 Bilingual**（EN rare5k + zh AISHELL-1）— 数据 prep 跑中；实验待 harness
+- [x] **WS3 Bilingual**（EN rare5k + zh AISHELL-1）— **S3.1/S3.2 数据 prep 完成**（2026-12-22 夜，全量实测见 `docs/WS3_BILINGUAL_DATA_PREP.md`）；S3.3 实验待 harness
 - [~] **WS4 Scaling laws**（9.75h → 116h → 960h=1k hr 最终最大点）— 跑中
 - [ ] **WS5 完整评测 suite**（WER/B-WER/U-WER/anti-context/recall/F1/KER + precision false-accept/FPR@95%TPR/ECE）
 - [ ] **WS6 Tables + figures + report**（matplotlib base64 HTML）
@@ -65,7 +65,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 > 待结果（待核心 harness）。统一 harness 下校準闸 vs Tier 1/2 baselines；Tier 3 文献表单独列 + caveats。
 
 ### WS3 Bilingual
-> 数据 prep 中（AISHELL-1）。实验待 harness。双语方向一致性待验证。
+> **S3.2 中文數據 prep 完成（2026-12-22 夜，全量實測）**：AISHELL-1 官方 OpenSLR-33 全量下载（HF 镜像不完整 100/400 spk → 已绕开 + manifest WARNING）；verify 141,925 wav（100% 16 kHz mono、speakers/轉寫計數逐 split 精確吻合論文）；convert 141,600 rows/178.97 h unified arrow（`data/hf/aishell1/`，回读验证）；背景池 aishell_{train,dev,test}.npz；中文熱詞表 1500 詞（jieba NE + n-gram、TRAIN-only、blocks 900/300/300 disjoint 斷言、distractors 1000 0-overlap）+ SeACo-AISHELL1-NE 對齊資產（計數復驗全 match）。詳見 `docs/WS3_BILINGUAL_DATA_PREP.md`。实验（S3.3）待 harness；gap = 中文插入音頻需 zh TTS voice。双语方向一致性待验证。
 
 ---
 
@@ -78,8 +78,9 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 - WS1 Phase 0 资产验证（词表隔离 0 overlap、缓存验证）
 - WS1 v2 harness（`run_v2_core.py`：verify/calscore/score/b0/calibrate/gate-eval/smoke/e2e/analyze 全 stage 链 + core-verdict + paired bootstrap + 图；288 unit tests green）+ wave-1 calscore N=100 缓存 + score 缓存（s3 复用）
 - WS4 基建（gate ladder runner + scaling-curve analysis + chain script，tests 206 green）+ 960h 预训练启动
+- **WS3 S3.2 中文数据 prep 完成**（2026-12-22 夜）：AISHELL-1 官方 OpenSLR-33 全量下载 + 验证（141,925 wav、计数逐 split 吻合论文）+ unified arrow 转换（141,600 rows/178.97h，回读验证）+ EN-mirror 背景池 + 中文热词表 1500 词（disjoint blocks 断言通过）+ SeACo 对齐资产（计数复验全 match）；基建 3 脚本 + 5 unit tests；详见 `docs/WS3_BILINGUAL_DATA_PREP.md`
 
-**进行中**：WS1 wave-1 解码阶段（b0 → e2e×3 seeds → analyze；15:51 UTC 曾因 hybrid 缓存文件名 bug crash，已修复 `7a0f549` + 回归测试并重启——照實记录）、WS1 wave-2a（N=500/1000 校準打分）+ wave-2 watcher、WS4 960h 预训练（~17:00 UTC）+ 9.75h/116h gate ladder、WS3 AISHELL-1 数据 prep。
+**进行中**：WS1 wave-1 解码阶段（b0 → e2e×3 seeds → analyze；15:51 UTC 曾因 hybrid 缓存文件名 bug crash，已修复 `7a0f549` + 回归测试并重启——照實记录）、WS1 wave-2a（N=500/1000 校準打分）+ wave-2 watcher、WS4 960h 预训练（~17:00 UTC）+ 9.75h/116h gate ladder。~~WS3 AISHELL-1 数据 prep~~ → **已完成（2026-12-22 夜，S3.2 全量跑完：下载/验证/转换/背景池/热词表，详见 WS3 Bilingual 节）**。
 
 **待办**：WS1 结果提取（wave-1 analyze 落地后填 WS1 结果表 + 打勾 P1.x/P2.x/P3.x）、wave-2（N=500/1000）结果、WS2 多 SOTA（待 harness）、WS5 完整 suite、WS6 最终 report（HTML + tables/figures）、GitHub push（本会话被审批策略拦截，待使用者执行）。
 

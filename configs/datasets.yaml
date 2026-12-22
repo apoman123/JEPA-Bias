@@ -90,6 +90,17 @@ datasets:
     official_url: "https://www.openslr.org/33/"
     license: "Apache-2.0"
     size_gb_verified: 3.72          # HF tree API 2026-12-21
+    # WARNING (verified 2026-12-22): the HF mirror is PARTIAL — only 100 of 400
+    # speaker tarballs (S0002-S0101). The official OpenSLR-33 data_aishell.tgz
+    # (15,582,913,665 B ≈ 14.51 GiB) ships 400 nested per-speaker tar.gz files
+    # and is the complete corpus. Full-corpus prep pipeline:
+    #   scripts/ws3_aishell_download.sh  (parallel resumable OpenSLR download
+    #                                     + nested per-speaker extraction)
+    #   scripts/ws3_aishell_prep.py      (verify / convert / segments)
+    #   scripts/ws3_zh_hotwords.py       (hotword list, AFG-Bias/SeACo-aligned)
+    # Converted 2026-12-22: 141,600 rows / 178.97 h -> data/hf/aishell1/
+    # (train 120,098 / dev 14,326 / test 7,176; 325 wavs without transcript).
+    size_gb_official: 14.51         # OpenSLR-33 data_aishell.tgz, measured 2026-12-22
     baselines_using: ["AFG-Bias", "CBCB", "CopyNE", "LLM-HB"]
     claim_validated: "Mandarin main table; homophone-stress vocab source; AFG-Bias F1 +5.4 alignment"
     vocab_protocol: "hotword candidates from transcripts (--make-vocabs), 500-2000 words aligned with AFG-Bias protocol"

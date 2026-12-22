@@ -101,3 +101,5 @@ uv run python scripts/download_datasets.py --verify          # 驗證 arrow → 
 | KeyASRBench 狀態 → pending_release | arXiv 2611.10852（2026-11）；HF/GitHub 查無公開資料 |
 | 新增 st_cmds、musan_noise 兩個 registry entry | CopyNE 對齊需要 ST-CMDS；S2 需要 MUSAN noise |
 | LLM-HB 加入基線 registry（tier 3） | survey v3：IS 2026，MER/B-MER/B-CER，AISHELL/SlideSpeech CS 場景 |
+| **aishell1 HF 镜像不完整（100/400 speakers）** | HF tree API 2026-12-22 实测：AISHELL/AISHELL-1 仅 S0002–S0101 tarballs（3.71 GB）；官方 OpenSLR-33 data_aishell.tgz = 15,582,913,665 B（400 嵌套 per-speaker tar.gz）。改用 `scripts/ws3_aishell_download.sh` + `ws3_aishell_prep.py`；全量已转换（141,600 rows/178.97h → `data/hf/aishell1/`，2026-12-22） |
+| **aishell 热词表升级为 M1（真断词）** | `scripts/ws3_zh_hotwords.py`：jieba POS 專名（nr/ns/nt/nrt）+ M0 n-gram 池 → 1500 词、train 900/val 300/test 300 disjoint blocks + 1000 distractors（断言验证）；SeACo-AISHELL1-NE 原表 verbatim 对齐（`data/vocabs/seaco_aishell1/`）；产物 `data/vocabs/aishell_hotwords_zh.json` + `experiments/data/vocab/vocab_zh.json`（2026-12-22，WS3 S3.2） |
