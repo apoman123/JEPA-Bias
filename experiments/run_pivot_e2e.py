@@ -639,7 +639,6 @@ def tune_hybrid(
     l_all = np.asarray(labels)
     conf_flat = np.asarray([v for row in blob["conf"] for v in row])
     iso = IsotonicCalibrator().fit(s_all, l_all)
-    probs = iso.predict(s_all)
 
     out = {
         "n_candidates": int(len(s_all)),
@@ -656,7 +655,10 @@ def tune_hybrid(
         curve = []
         best = None
         for theta in THETA_GRID:
-            injected = (probs >= p_hi) | ((probs >= p_lo) & (conf_flat >= theta))
+            # raw-space decisions (exact calibration-split FPR control)
+            injected = (s_all >= thr_hi_raw) | (
+                (s_all >= thr_lo_raw) & (conf_flat >= theta)
+            )
             tp = float((injected & (l_all == 1)).sum())
             fp = float((injected & (l_all == 0)).sum())
             fn = float((~injected & (l_all == 1)).sum())
@@ -670,7 +672,7 @@ def tune_hybrid(
             })
             if best is None or (f1, -fp / max(1.0, n_neg_total)) > (best[0], -best[1]):
                 best = (f1, fp / max(1.0, n_neg_total), theta)
-        inj_g = probs >= p_hi
+        inj_g = s_all >= thr_hi_raw
         tp = float((inj_g & (l_all == 1)).sum())
         fp = float((inj_g & (l_all == 0)).sum())
         fn = float((~inj_g & (l_all == 1)).sum())
@@ -707,21 +709,26 @@ def tune_hybrid(
 def apply_gate(
     disc_scores: list[np.ndarray],
     bias_lists: list[list[str]],
-    calibrator,
-    thr_hi_prob: float,
+    thr_hi_raw: float,
     conf_per_item: list[np.ndarray] | None = None,
-    thr_lo_prob: float | None = None,
+    thr_lo_raw: float | None = None,
     theta: float | None = None,
 ) -> tuple[list[list[str]], dict]:
-    """Apply the calibrated gate (and optional LM band rule) per item.
+    """Apply the presence gate (and optional LM band rule) per item.
+
+    Decisions run in RAW score space: the isotonic calibrator is a step
+    function, so probability-space thresholds would invert the target-FPR
+    guarantee (plateaus extend the accept region -- observed 24x FPR
+    violation in smoke). The raw threshold from :func:`pivot_protocol.
+    threshold_at_fpr` carries the exact calibration-split FPR control; the
+    probability mapping is reporting-only.
 
     Args:
         disc_scores: Per-item sliding-window disc-head max scores.
         bias_lists: Per-item candidate word lists.
-        calibrator: Fitted IsotonicCalibrator (score -> probability).
-        thr_hi_prob: Clear-accept probability threshold.
+        thr_hi_raw: Clear-accept raw score threshold (target-FPR).
         conf_per_item: Per-item LM/context confirmation scores (hybrid only).
-        thr_lo_prob: Band-entry probability threshold (hybrid only).
+        thr_lo_raw: Band-entry raw score threshold (hybrid only).
         theta: Confirmation threshold (hybrid only).
 
     Returns:
@@ -729,16 +736,16 @@ def apply_gate(
     """
     injected: list[list[str]] = []
     stats = {"n_band": 0, "n_band_rescued": 0, "n_candidates": 0, "n_injected": 0}
-    hybrid = conf_per_item is not None and thr_lo_prob is not None and theta is not None
+    hybrid = conf_per_item is not None and thr_lo_raw is not None and theta is not None
     for i, (scores, words) in enumerate(zip(disc_scores, bias_lists)):
         if len(words) == 0:
             injected.append([])
             continue
-        probs = calibrator.predict(np.asarray(scores, dtype=np.float64))
-        keep_hi = probs >= thr_hi_prob
+        s = np.asarray(scores, dtype=np.float64)
+        keep_hi = s >= thr_hi_raw
         if hybrid:
             conf = np.asarray(conf_per_item[i], dtype=np.float64)
-            band = (~keep_hi) & (probs >= thr_lo_prob)
+            band = (~keep_hi) & (s >= thr_lo_raw)
             rescued = band & (conf >= theta)
             keep = keep_hi | rescued
             stats["n_band"] += int(band.sum())
@@ -1079,11 +1086,13 @@ def run_e2e_config(
     disc_anti, car_anti = _scores("anti", anti_waves, bias_anti)
 
     # ---- calibration objects ------------------------------------------------
-    iso_cand = ctx["iso_cand"]  # candidate-level calibrator (pivot_cal, gate words)
+    # raw-space thresholds (exact calibration-split FPR control; the isotonic
+    # calibrator is a step function -- probability-space decisions would
+    # invert the guarantee via plateaus)
     cal_sum = ctx["calibration_summary"]
     car_thr = cal_sum["car_pivot_cal"]["operating_points"][str(gate_fpr)]["threshold"]
     hyb = ctx["hybrid_summary"]["per_alpha"][str(gate_fpr)]
-    tau_hi, tau_lo, theta = hyb["tau_hi_prob"], hyb["tau_lo_prob"], hyb["theta_best"]
+    tau_hi, tau_lo, theta = hyb["tau_hi_raw"], hyb["tau_lo_raw"], hyb["theta_best"]
     alpha_gate = ctx["alpha_gate"]
 
     # ---- first-pass hypotheses (b0; cached, seed-independent) --------------
@@ -1138,9 +1147,9 @@ def run_e2e_config(
         "b2_car_gate", pos_refs, hyps_pos2, pos_items, bias_pos, inj_pos2,
         anti_refs, hyps_anti2, anti_items, bias_anti, inj_anti2,
     )
-    # b3: Mode A gate-only (calibrated disc head, target FPR)
-    inj_pos3, _ = apply_gate(disc_pos, bias_pos, iso_cand, tau_hi)
-    inj_anti3, _ = apply_gate(disc_anti, bias_anti, iso_cand, tau_hi)
+    # b3: Mode A gate-only (raw-score threshold at the target FPR)
+    inj_pos3, _ = apply_gate(disc_pos, bias_pos, tau_hi)
+    inj_anti3, _ = apply_gate(disc_anti, bias_anti, tau_hi)
     hyps_pos3 = _hyps("b3", pos_waves, inj_pos3, "pos", alpha_gate)
     hyps_anti3 = _hyps("b3", anti_waves, inj_anti3, "anti", alpha_gate)
     blocks["b3_modea_gate"] = evaluate_block(
@@ -1151,12 +1160,12 @@ def run_e2e_config(
     conf_pos = ctx["conf_e2e_pos"](pos_items, bias_pos, hyps_pos0, g2p)
     conf_anti = ctx["conf_e2e_anti"](anti_items, bias_anti, hyps_anti0, g2p)
     inj_pos4, band_pos = apply_gate(
-        disc_pos, bias_pos, iso_cand, tau_hi,
-        conf_per_item=conf_pos, thr_lo_prob=tau_lo, theta=theta,
+        disc_pos, bias_pos, tau_hi,
+        conf_per_item=conf_pos, thr_lo_raw=tau_lo, theta=theta,
     )
     inj_anti4, band_anti = apply_gate(
-        disc_anti, bias_anti, iso_cand, tau_hi,
-        conf_per_item=conf_anti, thr_lo_prob=tau_lo, theta=theta,
+        disc_anti, bias_anti, tau_hi,
+        conf_per_item=conf_anti, thr_lo_raw=tau_lo, theta=theta,
     )
     hyps_pos4 = _hyps("b4", pos_waves, inj_pos4, "pos", alpha_gate)
     hyps_anti4 = _hyps("b4", anti_waves, inj_anti4, "anti", alpha_gate)
@@ -1166,7 +1175,7 @@ def run_e2e_config(
     )
     blocks["b4_gate_lm"]["band_stats"] = {
         "pos": band_pos, "anti": band_anti,
-        "theta": theta, "tau_hi_prob": tau_hi, "tau_lo_prob": tau_lo,
+        "theta": theta, "tau_hi_raw": tau_hi, "tau_lo_raw": tau_lo,
     }
     log(
         f"N={n_bias} seed={seed}: recall "
@@ -1378,7 +1387,7 @@ def main() -> int:
             "anti_waves": anti_waves, "anti_items": anti_items,
             "pos_refs": pos_refs, "anti_refs": anti_refs,
             "calibration_summary": results["calibration"],
-            "hybrid_summary": hybrid_summary, "iso_cand": iso_cand,
+            "hybrid_summary": hybrid_summary,
             "alpha_gate": alpha_gate, "tag": tag_suffix,
             "conf_e2e_pos": conf_fn, "conf_e2e_anti": conf_fn,
             "no_cache": args.no_cache,

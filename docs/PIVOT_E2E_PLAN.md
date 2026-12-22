@@ -66,8 +66,10 @@ B-WER/recall 的可测性）。
   - `conf(w)`： utterance **无偏首过转写**（Whisper first pass）tokens 与 w 的
     **CMU 音素编辑距离相似度** `max_t phonesim(w, t)`（OOV 字符级回退）——首过转写中
     的音素痕迹（如 hotword 的误听形式）佐证 presence。
-- 决策规则：`inject w  iff  p(w) ≥ τ_hi  或  (p(w) ≥ τ_lo 且 conf(w) ≥ θ)`
-  - `τ_hi` = target FPR α 的校准阈值（与 gate-only 同一运算点，precision 保证不变）；
+- 决策规则（**原始分数空间**——isotonic 是阶梯函数，probability 空间阈值会因平台
+  反转 FPR 保证（smoke 实测 24× 违例），故决策用 raw 阈值、概率映射仅作报告）：
+  `inject w  iff  s(w) ≥ τ_hi  或  (s(w) ≥ τ_lo 且 conf(w) ≥ θ)`
+  - `τ_hi` = target FPR α 的 raw 阈值（与 gate-only 同一运算点，precision 保证不变）；
   - `τ_lo` = 宽松带入口阈值（FPR 25% 处）；
   - `θ` 在 pivot_cal（gate 词）上以**候选级 F1** 网格搜索（0.40–0.90 步长 0.05；
     平局取低 FPR）——零 e2e 词泄漏。
