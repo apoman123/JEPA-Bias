@@ -17,8 +17,14 @@ discipline, same fusion path, same Whisper):
 - ``b0_no_bias``      frozen Whisper, no biasing (base)
 - ``b1_always_boost`` every bias word boosted (over-biasing negative control)
 - ``b2_car_gate``     CAR heuristic gate at the same target-FPR operating point
-- ``b3_modea_gate``   calibrated Mode-A disc-head gate (pivot, gate-only)
-- ``b4_gate_lm``      gate + LM/context band-rule disambiguation (pivot hybrid)
+- ``b3_modea_gate``   calibrated Mode-A disc-head gate, WORD level (pivot as
+                      pre-registered; the word-level score saturates on
+                      inserted-word audio -- reported honestly)
+- ``b3u_modea_utt``   Mode-A gate at the UTTERANCE level (insertion detection:
+                      inject all candidates iff the max disc score >= tau_utt)
+- ``b4_gate_lm``      word-level gate + LM/context band-rule disambiguation
+- ``b5_utt_lm``       utterance-level gate + LM/context word selection
+                      (inject w iff insertion detected AND conf(w) >= theta)
 
 Calibration splits use GATE-block words (disjoint from e2e words): the 4 s
 gate set and an e2e-length calibration set built from test-clean utterances
@@ -72,7 +78,10 @@ CAL_SEED = 20261224
 HYBRID_N_DISTRACT = 20  # distractor candidates per calibration utterance (tuning)
 SEEDS_DEFAULT = (20261221,)
 N_SWEEP_DEFAULT = (0, 100)
-METHODS = ("b0_no_bias", "b1_always_boost", "b2_car_gate", "b3_modea_gate", "b4_gate_lm")
+METHODS = (
+    "b0_no_bias", "b1_always_boost", "b2_car_gate", "b3_modea_gate",
+    "b3u_modea_utt", "b4_gate_lm", "b5_utt_lm",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -647,6 +656,52 @@ def tune_hybrid(
     }
     n_neg_total = float((l_all == 0).sum())
     n_pos_total = float((l_all == 1).sum())
+    # ---- utterance-level gate statistic (max over candidates per utterance) --
+    # The word-level disc score saturates on inserted-word audio (insertion
+    # artifact: any window covering the TTS word fires for any query), so the
+    # usable Mode A signal is utterance-level: "was an insertion detected?".
+    utt_stat = np.asarray([max(row) for row in blob["disc"]])
+    utt_labels = np.asarray(
+        [1 if it["class"] == "present" else 0 for it in cal_items]
+    )
+    utt_auc = round(pp.auc_score(utt_stat, utt_labels), 4)
+    out["utt_gate"] = {
+        "auc": utt_auc,
+        "statistic": "max over candidates (sliding disc-head max)",
+        "operating_points": {},
+    }
+    for a in target_fprs:
+        thr_u, tpr_u, fpr_u = pp.threshold_at_fpr(utt_stat, utt_labels, a)
+        out["utt_gate"]["operating_points"][str(a)] = {
+            "tau_utt_raw": float(thr_u), "tpr": round(tpr_u, 4), "fpr": round(fpr_u, 4),
+        }
+    # theta for the utt-gated LM word-selection rule (b5): inject w iff
+    # insertion detected AND conf(w) >= theta; F1 over calibration candidates.
+    utt_det = utt_stat >= out["utt_gate"]["operating_points"][str(target_fprs[0])]["tau_utt_raw"]
+    utt_det_expanded = np.repeat(utt_det, [len(row) for row in blob["disc"]])
+    best5 = None
+    for theta in THETA_GRID:
+        injected = utt_det_expanded & (conf_flat >= theta)
+        tp = float((injected & (l_all == 1)).sum())
+        fp = float((injected & (l_all == 0)).sum())
+        fn = float((~injected & (l_all == 1)).sum())
+        prec = tp / max(1.0, tp + fp)
+        rec = tp / max(1.0, tp + fn)
+        f1 = 2 * prec * rec / max(1e-9, prec + rec)
+        if best5 is None or (f1, -fp / max(1.0, n_neg_total)) > (best5[0], -best5[1]):
+            best5 = (f1, fp / max(1.0, n_neg_total), theta, rec, prec)
+    out["utt_lm_select"] = {
+        "theta_best": best5[2], "f1": round(best5[0], 4),
+        "fpr": round(best5[1], 4), "tpr": round(best5[3], 4),
+        "precision": round(best5[4], 4),
+        "note": "inject w iff utterance insertion detected AND conf(w) >= theta",
+    }
+    log(
+        f"utt gate: AUC {utt_auc} | tau_utt@{target_fprs[0]} = "
+        f"{out['utt_gate']['operating_points'][str(target_fprs[0])]['tau_utt_raw']:.4f} "
+        f"(TPR {out['utt_gate']['operating_points'][str(target_fprs[0])]['tpr']}) | "
+        f"utt+LM theta*={best5[2]} F1={best5[0]:.4f}"
+    )
     for a in target_fprs:
         thr_hi_raw, _, _ = pp.threshold_at_fpr(s_all, l_all, a)
         thr_lo_raw, _, _ = pp.threshold_at_fpr(s_all, l_all, BAND_FPR)
@@ -1176,6 +1231,49 @@ def run_e2e_config(
     blocks["b4_gate_lm"]["band_stats"] = {
         "pos": band_pos, "anti": band_anti,
         "theta": theta, "tau_hi_raw": tau_hi, "tau_lo_raw": tau_lo,
+    }
+    # ---- utterance-level variants (the level at which the Mode A score
+    # actually discriminates: word-level saturates on inserted-word audio) ----
+    tau_utt = hyb["utt_gate"]["operating_points"][str(gate_fpr)]["tau_utt_raw"]
+    theta5 = hyb["utt_lm_select"]["theta_best"]
+
+    def _utt_detect(disc: list[np.ndarray]) -> list[bool]:
+        return [bool(len(s) and float(max(s.tolist())) >= tau_utt) for s in disc]
+
+    det_pos_u, det_anti_u = _utt_detect(disc_pos), _utt_detect(disc_anti)
+    # b3u: inject ALL candidates when insertion detected, else nothing
+    inj_pos3u = [list(bl) if d else [] for bl, d in zip(bias_pos, det_pos_u)]
+    inj_anti3u = [list(bl) if d else [] for bl, d in zip(bias_anti, det_anti_u)]
+    hyps_pos3u = _hyps("b3u", pos_waves, inj_pos3u, "pos", alpha_gate)
+    hyps_anti3u = _hyps("b3u", anti_waves, inj_anti3u, "anti", alpha_gate)
+    blocks["b3u_modea_utt"] = evaluate_block(
+        "b3u_modea_utt", pos_refs, hyps_pos3u, pos_items, bias_pos, inj_pos3u,
+        anti_refs, hyps_anti3u, anti_items, bias_anti, inj_anti3u,
+    )
+    blocks["b3u_modea_utt"]["utt_detect"] = {
+        "pos_rate": round(float(np.mean(det_pos_u)), 4),
+        "anti_rate": round(float(np.mean(det_anti_u)), 4),
+        "tau_utt_raw": tau_utt,
+    }
+    # b5: utterance gate + LM/context word selection (conf >= theta5)
+    inj_pos5 = [
+        [w for w, c in zip(bl, conf_pos[i].tolist()) if det_pos_u[i] and c >= theta5]
+        for i, bl in enumerate(bias_pos)
+    ]
+    inj_anti5 = [
+        [w for w, c in zip(bl, conf_anti[i].tolist()) if det_anti_u[i] and c >= theta5]
+        for i, bl in enumerate(bias_anti)
+    ]
+    hyps_pos5 = _hyps("b5", pos_waves, inj_pos5, "pos", alpha_gate)
+    hyps_anti5 = _hyps("b5", anti_waves, inj_anti5, "anti", alpha_gate)
+    blocks["b5_utt_lm"] = evaluate_block(
+        "b5_utt_lm", pos_refs, hyps_pos5, pos_items, bias_pos, inj_pos5,
+        anti_refs, hyps_anti5, anti_items, bias_anti, inj_anti5,
+    )
+    blocks["b5_utt_lm"]["utt_detect"] = {
+        "pos_rate": round(float(np.mean(det_pos_u)), 4),
+        "anti_rate": round(float(np.mean(det_anti_u)), 4),
+        "theta5": theta5, "tau_utt_raw": tau_utt,
     }
     log(
         f"N={n_bias} seed={seed}: recall "
