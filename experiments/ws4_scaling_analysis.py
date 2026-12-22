@@ -268,13 +268,15 @@ def collect() -> list[dict]:
 
 
 def reference_rows() -> dict:
-    """Collect reference series (Mode-B s AUCs, random-init disc reference).
+    """Collect reference series (Mode-B s AUCs, random-init disc references).
 
     Returns:
-        Dict with ``modeb_s`` (per-scale s AUC lists) and the random-init
-        disc-head AUC (present-vs-rest) when that run exists.
+        Dict with ``modeb_s`` (per-scale s AUC lists), ``rand_init_disc``
+        (present-vs-absent/rest/nearmiss AUCs of the disc head on a RANDOM
+        encoder -- ``verifier_p1_improved``, the 0.744 reference run) when
+        that run exists.
     """
-    ref: dict = {"modeb_s": {}, "rand_init_disc_pvr": None}
+    ref: dict = {"modeb_s": {}, "rand_init_disc": {}}
     for scale, dirs in REF_DIRS.items():
         vals = []
         for name in dirs:
@@ -287,10 +289,18 @@ def reference_rows() -> dict:
         ref["modeb_s"][scale] = vals
     d = OUT_DIR / RAND_INIT_REF
     if (d / "gate2_scores.npz").exists():
-        import json as _json
-
-        res = _json.loads((d / "gate2_results.json").read_text())
-        ref["rand_init_disc_pvr"] = res.get("modeb", {}).get("present_vs_rest_disc_logit")
+        z = np.load(d / "gate2_scores.npz")
+        cid = np.asarray(z["class_ids"])
+        if "disc_logit" in z:
+            ref["rand_init_disc"]["pva"] = round(
+                _auc_subset(z["disc_logit"], cid, ("present", "absent")), 4
+            )
+            ref["rand_init_disc"]["pvr"] = round(
+                _auc_subset(z["disc_logit"], cid, ("present", "absent", "nearmiss")), 4
+            )
+            ref["rand_init_disc"]["pvn"] = round(
+                _auc_subset(z["disc_logit"], cid, ("present", "nearmiss")), 4
+            )
     return ref
 
 
@@ -403,9 +413,13 @@ def plot_curves(rows: list[dict], ref: dict, hours: dict[str, float],
         for xi, mi in zip(xs, ms):
             ax.annotate(f"{mi:.3f}", (xi, mi), textcoords="offset points",
                         xytext=(0, 7), ha="center", fontsize=8)
-    if ref.get("rand_init_disc_pvr") is not None:
-        ax.axhline(ref["rand_init_disc_pvr"], ls="--", c="gray",
-                   label=f"random-init ref (p-v-r {ref['rand_init_disc_pvr']})")
+    rid = ref.get("rand_init_disc", {})
+    if rid.get("pvr") is not None:
+        ax.axhline(rid["pvr"], ls="--", c="gray",
+                   label=f"random-init ref p-v-r ({rid['pvr']})")
+    if rid.get("pva") is not None:
+        ax.axhline(rid["pva"], ls=":", c="gray",
+                   label=f"random-init ref p-v-a ({rid['pva']})")
     ax.set_ylabel("disc-head ROC AUC")
     ax.set_title("Gate discrimination (precision proxy)")
     ax.legend(fontsize=8)
@@ -418,6 +432,9 @@ def plot_curves(rows: list[dict], ref: dict, hours: dict[str, float],
     xs, ms, ss = series(scale_order, "auc_s_pvn")
     ax.errorbar(xs, ms, yerr=ss, marker="v", ls="--", label="Mode B s present-vs-nearmiss", capsize=3)
     ax.axhline(0.5, ls=":", c="gray")
+    if rid.get("pvn") is not None:
+        ax.axhline(rid["pvn"], ls="--", c="gray",
+                   label=f"random-init ref ({rid['pvn']})")
     ax.set_ylim(0.4, 0.75)
     ax.set_ylabel("AUC")
     ax.set_title("Near-miss cut (RC1 boundary: chance = 0.5)")
