@@ -288,11 +288,18 @@ def bias_lists_for(seed: int, n_bias: int, ctx: dict) -> tuple[list, list, dict]
     bias_pos = build_bias_lists(ctx["pos_items"], vocab, n_bias, seed=seed)
     bias_anti = build_bias_lists(ctx["anti_items"], vocab, n_bias, seed=seed + 7919)
     nm_map = make_nm_map(vocab, bias_pos + bias_anti)
+    # s3 near-miss fix-up, set-accelerated: identical results (membership and
+    # first-match order preserved) but O(N) per word instead of O(N^2), which
+    # is what made N=500/1000 lists stall for tens of minutes.
+    distractors = vocab["distractors"]
     for bl in bias_pos + bias_anti:
+        bl_set = set(bl)
         for w in bl:
-            if nm_map.get(w) in bl:
-                alt = [d for d in vocab["distractors"] if d != w and d not in bl]
-                nm_map[w] = alt[0] if alt else w
+            if nm_map.get(w) in bl_set:
+                alt = next(
+                    (d for d in distractors if d != w and d not in bl_set), w
+                )
+                nm_map[w] = alt
     return bias_pos, bias_anti, nm_map
 
 
