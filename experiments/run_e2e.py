@@ -44,8 +44,10 @@ from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 from prever_bias.data.hotwords import distractor_sampling
 from prever_bias.eval.e2e_eval import (
     anti_context_score,
+    b_wer,
     hotword_recall_f1,
     occurrence_ker,
+    u_wer,
     wer,
 )
 from prever_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
@@ -54,7 +56,7 @@ from whisper_asr import WhisperASR, tokenize_words
 
 E2E_DIR = OUT_DIR / "e2e"
 ALPHA_MAIN = 0.01
-N_SWEEP = (10, 25, 50)
+N_SWEEP = (0, 100, 1000)  # competitive-parity distractor counts (PARCO/UGPCB report up to 5000; Whisper bias-list size caps it here)
 # Whisper-large-v3 logit scale probe (std ~= 1.5, max ~= 14): the proposal's
 # AFG-Bias-style grid {0.1..1.0} is sub-sigma on this base model and never
 # flips an argmax — rescaled to the 0.7-5 sigma band (documented deviation).
@@ -172,14 +174,21 @@ def calibrate_gates_sliding(
             frontend, control_windows=8, batch_size=128, seed=101 + i,
         )
         v_scores.append(float(res["s_max"][0]))
-        n_ph = max(1, len(g2p_fn(word)))
-        win = max(2, min(int(n_ph * 7), mel.shape[1]))
-        spans = car_baseline.car_sliding_spans(mel.shape[1], win, 0.5)
-        vecs = car_baseline._window_vectors(frontend, wav, spans)
-        tmpl = templates.get(word)
-        c_scores.append(
-            car_baseline.car_score_word(vecs, tmpl, top_k=3) if tmpl is not None else 0.0
-        )
+        tmpl = templates.get(word)  # sequence template (n_mels, L)
+        if tmpl is None:
+            c_scores.append(0.0)
+        else:
+            mel_np = frontend(torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)).numpy()[0]
+            t_np = mel_np.shape[1]
+            n_ph = max(1, len(g2p_fn(word)))
+            win = max(2, min(n_ph * 7, t_np))
+            spans = car_baseline.car_sliding_spans(t_np, win, 0.5)
+            # frame-level coverage similarity (max over sliding windows)
+            span_scores = [
+                car_baseline.car_score_coverage(mel_np[:, s:e], tmpl, center=True)
+                for (s, e) in spans
+            ]
+            c_scores.append(max(span_scores) if span_scores else 0.0)
     v_scores = np.asarray(v_scores)
     c_scores = np.asarray(c_scores)
     labels = np.asarray([1 if it["class"] == "present" else 0 for it in gate_items])
@@ -275,15 +284,19 @@ def gate_b2(
         t = mel.shape[1]
         scores = []
         for w in words:
-            tmpl = templates.get(w)
+            tmpl = templates.get(w)  # sequence template (n_mels, L)
             if tmpl is None:
                 scores.append(0.0)
                 continue
             n_ph = max(1, len(g2p_fn(w)))
-            win = max(2, min(int(n_ph * 70 / 10) , t))  # ~70 ms/phoneme in frames
+            win = max(2, min(n_ph * 7, t))  # ~70 ms/phoneme in frames (100 frames/s)
             spans = car_baseline.car_sliding_spans(t, win, stride_frac)
-            vecs = car_baseline._window_vectors(frontend, wav, spans)
-            scores.append(car_baseline.car_score_word(vecs, tmpl, top_k=3))
+            # frame-level coverage similarity (mean-pool collapsed to AUC 0.34)
+            span_scores = [
+                car_baseline.car_score_coverage(mel[:, s:e], tmpl, center=True)
+                for (s, e) in spans
+            ]
+            scores.append(max(span_scores) if span_scores else 0.0)
         keep = [w for w, s in zip(words, scores) if s >= threshold]
         verified.append(keep)
         all_scores.extend(scores)
@@ -313,7 +326,7 @@ def evaluate_method(
     Returns:
         Metrics dict (recall, F1, KER, anti false-accept, background WERs).
     """
-    recalls, f1s, kers, pos_wers = [], [], [], []
+    recalls, f1s, kers, pos_wers, b_wers, u_wers = [], [], [], [], [], []
     for it, hyp, bl in zip(pos_items, hyps_pos, bias_lists_pos):
         ref = tokenize_words(it["text"])
         bias_set = set(bl)
@@ -323,6 +336,8 @@ def evaluate_method(
         f1s.append(f1)
         kers.append(occurrence_ker(occ, hyp))
         pos_wers.append(wer(ref, hyp))
+        b_wers.append(b_wer(ref, hyp, bias_set))
+        u_wers.append(u_wer(ref, hyp, bias_set))
     # per-item false-accept: a bias word of THIS item's list appears in the
     # hypothesis although the reference does not contain it (Zhao 2019
     # convention applied per utterance, not against the union of lists)
@@ -345,6 +360,8 @@ def evaluate_method(
         "hotword_f1": round(float(np.mean(f1s)), 4),
         "occurrence_ker": round(float(np.mean(kers)), 4),
         "pos_background_wer": round(float(np.mean(pos_wers)), 4),
+        "b_wer": round(float(np.mean(b_wers)), 4),
+        "u_wer": round(float(np.mean(u_wers)), 4),
         "anti_false_accept": round(float(anti_score), 4),
         "anti_background_wer": round(float(np.mean(anti_wers)), 4),
         "n_pos": len(pos_items),
@@ -397,6 +414,8 @@ def main() -> int:
     parser.add_argument("--only-n", type=int, default=None,
                         help="run a single bias-list size (parallel splitting)")
     parser.add_argument("--tag", default="", help="output file suffix for parallel runs")
+    parser.add_argument("--checkpoint-dir", type=str, default=None,
+                        help="verifier checkpoint dir (default outputs/experiments/verifier_v0)")
     parser.add_argument("--merge", default=None,
                         help="comma-separated tags to merge into e2e_results.json")
     args = parser.parse_args()
@@ -428,23 +447,23 @@ def main() -> int:
     log(f"e2e sets: pos={len(pos_items)} anti={len(anti_items)}")
 
     # trained verifier (Gate-2 checkpoint)
-    vcfg = VerifierConfig.from_dict(
-        common.read_json(OUT_DIR / "verifier_v0" / "history.json")["config"]
-    )
+    ckpt_dir = Path(args.checkpoint_dir) if args.checkpoint_dir else OUT_DIR / "verifier_v0"
+    vcfg = VerifierConfig.from_dict(common.read_json(ckpt_dir / "history.json")["config"])
     vcfg.n_phonemes = len(phoneme_vocab)
     vcfg.n_chars = len(char_vocab)
-    model = load_checkpoint(OUT_DIR / "verifier_v0" / "checkpoint.pt", vcfg, device=device)
+    model = load_checkpoint(ckpt_dir / "checkpoint.pt", vcfg, device=device)
+    log(f"verifier checkpoint: {ckpt_dir}")
     model.eval()
 
     # verifier + CAR gates calibrated under the sliding-window inference
     # distribution (gate-set words are disjoint from e2e words: no leakage)
     import car_baseline
     frontend = scoring.make_frontend()
-    templates = car_baseline.build_templates(
+    templates = car_baseline.build_templates_seq(
         sorted(set(vocab["core"]) | set(vocab["distractors"])),
         voices=["piper:en_US-lessac-high", "piper:en_US-ryan-medium", "piper:en_US-amy-medium", "piper:en_US-danny-low"],
         frontend=frontend,
-        cache_path=common.DATA_DIR / "car_templates_e2e.npz",
+        cache_path=common.DATA_DIR / "car_templates_e2e_seq.npz",
     )
     gate_waves, gate_items = scoring.load_set("gate")
     gate_nm = make_nm_map(vocab, [[it["word"]] for it in gate_items])
