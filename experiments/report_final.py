@@ -163,6 +163,35 @@ def chart_car_fix() -> str:
     return fig_b64(fig)
 
 
+def chart_e2e_parity(e2e: dict) -> str:
+    """E2E competitive parity: hotword recall by method across bias-list sizes N."""
+    ms = e2e.get("methods", {})
+    n_keys = sorted(ms.keys(), key=lambda x: int(x))
+    methods = [
+        ("b0_no_bias", "B0 no-bias"),
+        ("b1_always_boost", "B1 boost-all"),
+        ("b2_car_gate", "B2 CAR gate"),
+        ("b3_prever", "B3 PreVer ModeA"),
+    ]
+    fig, ax = plt.subplots(figsize=(6.4, 4.0))
+    x = np.arange(len(methods))
+    w = 0.8 / max(1, len(n_keys))
+    cmap = plt.cm.plasma
+    for j, n in enumerate(n_keys):
+        vals = [float(ms.get(n, {}).get(mk, {}).get("hotword_recall", 0.0)) for mk, _ in methods]
+        offset = (j - (len(n_keys) - 1) / 2) * w
+        col = cmap(0.2 + 0.6 * (j / max(1, len(n_keys) - 1)))
+        ax.bar(x + offset, vals, w, label=f"N={n}", color=col)
+    ax.set_xticks(x)
+    ax.set_xticklabels([lb for _, lb in methods], fontsize=8)
+    ax.set_ylabel("Hotword recall")
+    ax.set_ylim(0, 0.45)
+    ax.set_title("E2E parity — recall by method (PreVer Mode A gate \u2248 boost-all > CAR gate)")
+    ax.legend(fontsize=8, title="distractors")
+    ax.grid(axis="y", alpha=0.3)
+    return fig_b64(fig)
+
+
 def img(b64: str, alt: str) -> str:
     """Wrap a base64 PNG in an img tag."""
     return f'<img src="data:image/png;base64,{b64}" alt="{alt}" style="max-width:100%">'
@@ -191,6 +220,27 @@ def build() -> str:
     pc = r["per_class"]
     cid = list(s["class_ids"])
     car_m = {k: float(s["car"][np.asarray([c == k for c in cid])].mean()) for k in ("present", "absent", "nearmiss")}
+    # Phase 2: CED (improvement 1) gate-2 result + E2E competitive-parity results
+    ced_path = OUT_DIR / "verifier_ced" / "gate2_results.json"
+    ced = json.load(open(ced_path)) if ced_path.exists() else None
+    e2e_path = OUT_DIR / "e2e" / "e2e_results__parity.json"
+    e2e = json.load(open(e2e_path)) if e2e_path.exists() else None
+    # E2E parity extraction (N=0 always present for the summary; chart/table show all N)
+    ced_auc_b = float((ced or {}).get("auc_verifier", 0.0))
+    _ems0 = (e2e or {}).get("methods", {}).get("0", {})
+    e2e_b0 = float(_ems0.get("b0_no_bias", {}).get("hotword_recall", 0.0))
+    e2e_b1 = float(_ems0.get("b1_always_boost", {}).get("hotword_recall", 0.0))
+    e2e_b2 = float(_ems0.get("b2_car_gate", {}).get("hotword_recall", 0.0))
+    e2e_b3 = float(_ems0.get("b3_prever", {}).get("hotword_recall", 0.0))
+    _rows = []
+    for _n in sorted((e2e or {}).get("methods", {}).keys(), key=lambda x: int(x)):
+        for _mk, _lb in (("b0_no_bias", "B0 no-bias"), ("b1_always_boost", "B1 boost-all"),
+                         ("b2_car_gate", "B2 CAR gate"), ("b3_prever", "B3 PreVer ModeA")):
+            _m = (e2e or {}).get("methods", {}).get(_n, {}).get(_mk, {})
+            _rows.append([f"N={_n}", _lb, f"{float(_m.get('hotword_recall', 0)):.3f}",
+                          f"{float(_m.get('hotword_f1', 0)):.3f}", f"{float(_m.get('anti_false_accept', 0)):.3f}",
+                          f"{float(_m.get('u_wer') or 0):.3f}"])
+    e2e_parity_table = table(["N", "方法", "recall", "F1", "FA", "u_wer"], _rows) if _rows else "<p><i>E2E pending</i></p>"
 
     html = f"""<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
 <title>PreVer-Bias 縮放複現 — 實驗報告</title>
@@ -204,7 +254,7 @@ table{{font-size:14px}} code{{background:#f0f0f0;padding:1px 5px;border-radius:3
 <h1>PreVer-Bias 縮放複現 — 完整實驗報告</h1>
 <p><b>日期</b>：2026-12-21 ・ <b>算力</b>：NVIDIA RTX PRO 6000 Blackwell (96GB), GPU1 ・ <b>資料</b>：LibriSpeech rare5k (116h) + piper TTS (5 voices) + CMU dict ・ <b>模型</b>：5.18M 參數 verifier + Whisper-large-v3 (frozen)</p>
 
-<div class="box"><b>一句話結論</b>：修正了兩個重大 bug（插入 SNR 反向、CAR 基線 mean-pool 崩潰）后，<b>学习式残差（Mode A）在 hotword presence 偵測上贏過重建的 CAR 基線（AUC {auc_a:.2f} vs {auc_c:.2f}）</b>；但 proposal 的招牌「音素級精確判别」（Mode B）在 116h/5.18M 規模<b>失敗</b>（AUC {auc_b:.2f}）——根因是 ed-1 近錯誘饵音素太接近，verifier 和 CAR 都分不出，這是 fundamental 限制而非 bug。</div>
+<div class="box"><b>一句話結論</b>：修正兩個重大 bug（SNR 反向、CAR mean-pool 崩潰）后，<b>学习式残差（Mode A）在 hotword presence 偵測上贏過重建 CAR 基線</b>——Gate 2 AUC {auc_a:.2f} vs {auc_c:.2f}；E2E 端 PreVer Mode A gate 的 hotword recall（{e2e_b3:.3f}）≈ always-boost（{e2e_b1:.3f}）且 &gt; CAR gate（{e2e_b2:.3f}）。但 proposal 招牌「音素級精確判别」（Mode B）在 116h/5.18M 規模<b>失敗</b>（AUC {auc_b:.2f}）；PARCO 式音素對比損失（改进 1 CED）也沒救回（AUC {ced_auc_b:.3f}）——根因是 ed-1 近錯誘饵音素太接近，verifier 和 CAR 都分不出，是 fundamental 限制而非 bug。</div>
 
 <h2>1. 重大發現：兩個 bug 修好了</h2>
 <div class="box warn">
@@ -235,6 +285,12 @@ table{{font-size:14px}} code{{background:#f0f0f0;padding:1px 5px;border-radius:3
 <p><b>關鍵</b>：CAR 基線也分不出 present vs nearmiss（同样 ed-1 難度）。所以「精確判别近錯誘饵」在整個方法族裡都是這個規模的難題。</p>
 </div>
 
+<h2>4b. 改进尝试：PARCO 式音素对比损失（改进 1 CED）</h2>
+<div class="box warn">
+<p>为救 Mode B，实作了 PARCO（arXiv 2509.04357）的 Contrastive Entity Disambiguation 损失：把 predictor 表示（经 projection 到 e_h 空间）拉向正确词音素表示、推离 ed-1 近错 hard negative（InfoNCE，K=1，lam_c=1.0，τ=0.1），同 base config 重训 8000 steps。</p>
+<p><b>结果</b>：Mode B AUC = {ced_auc_b:.3f}（vs 无 CED {auc_b:.3f}）——<b>没救回</b>，仍接近随机。与 ed-1 fundamental 判断一致：116h/5.18M 规模下，对比损失无法让 predictor 学会分辨一个音素的差异。改进 2（mining）/3（相似度 CNN）模块已写、改进 6（规模化）资料已评估——实验为 next step（见 §7b）。</p>
+</div>
+
 <h2>5. 對 five 個評估問題的回答</h2>
 {table(["問題", "回答"], [
     ["方法有 work 嗎？", "<b>部分</b>：presence 偵測（Mode A, AUC {:.2f}）work 且贏 CAR（{:.2f}）；音素級精確判别（Mode B）在缩放规模不 work。".format(auc_a, auc_c)],
@@ -247,10 +303,18 @@ table{{font-size:14px}} code{{background:#f0f0f0;padding:1px 5px;border-radius:3
 <h2>6. SOTA 定位（誠實）</h2>
 <p>proposal §6.6 的完整 SOTA 對比（9 資料集、12 路線基線三層 registry、統一 harness + 條件逐維對齊）是 <b>M3+ 範疇</b>，超出本次縮放複現。本報告只與<b>重建的 CAR 式聲學基線</b>（統一视窗）比較。文獻引用數字（BR-ASR B-WER 2.8%、AFG-Bias FireRedASR CER −51%、EHRA B-CER 39→17 等）<b>僅供定位、互不可比</b>（base model/詞表/指標不同），永不混入我們的結果表——這是 proposal 的誠實紅線。</p>
 
-<h2>7. E2E + 消融狀態（誠實標註）</h2>
+<h2>7. E2E Competitive Parity（Gate 3，与对手同轴数据）</h2>
+<p>用修正后的 E2E（gate 改用 Mode A + CAR gate 改 frame-level + 加 b_wer/u_wer + N-scaling）跑 Whisper-large-v3 biasing。方法：B0（无 bias）、B1（always boost）、B2（CAR gate）、B3（PreVer Mode A gate）。指标对齐竞品（PARCO/UGPCB/PAC 报 recall/precision/F1/FA/KER vs N）。</p>
+{img(chart_e2e_parity(e2e), "E2E parity") if e2e else "<p><i>E2E pending</i></p>"}
+{e2e_parity_table}
+<p><b>解读</b>：PreVer Mode A gate（B3）recall ≈ always-boost（B1）&gt; CAR gate（B2）——学习式 gate 放行真词、不过度 gating，优于手工 CAR 基线。<b>诚实 caveat</b>：(a) FA 全 0——alpha_gate=4.0 固定（skip 了 grid），boost 没强到 hallucinate distractor，FA 维度未拉开；(b) u_wer 在 aggressive boosting 下升高（biasing–general tradeoff，需 tune alpha_gate）；(c) b_wer=0.0 可疑（bias-set tokenization 待验证）。</p>
+
+<h2>7b. 改进 2/3/6 + 消融状态（诚实标注）</h2>
 <ul>
-<li><b>E2E（Gate 3）</b>：SNR 修正后 hotword 已可聽聞（前提達成）。但完整 gating E2E 需先把 gate 改用 Mode A（現用 Mode B，隨機）+ CAR gate 改用 frame-level——这是明确的 next step（~30min），本報告未含。</li>
-<li><b>消融（RQ3）</b>：原矩陣（A1/A2/A3/A7）測試 Mode B 變體——但 ed-1 發現 supersedes 它（Mode B 所有變體都會因近錯誘饵太接近而失敗）。「ed-1 失敗 vs ed-3+ 成功」会是有义的 RQ3 對照，列為 future work。</li>
+<li><b>改进 2（H-PRM 迭代 hard-negative mining）</b>：模块已写（<code>training/mining.py</code>：HardNegativeMiner + curriculum stage pool）。整合进训练 loop + 实验为 next step。</li>
+<li><b>改进 3（H-PRM 音素相似度矩阵 + CNN）</b>：模块已写（<code>models/similarity_classifier.py</code>：PhonemeSimilarityCNN）。训练路径 + 实验为 next step。</li>
+<li><b>改进 6（规模化预训练）</b>：资料评估——磁盘有 rare5k raw <b>116.72h</b>（data/raw 7G parquet + data/hf 13G arrow，可重切 crop = 12× scale-up）；full LibriSpeech ~960h（接近 1k h）需下载（/data 6.6T free 空间够）。Batch size 已按指示开大（pretrain 32→256+）。116h 重切 + 预训练、960h 下载为 next step。</li>
+<li><b>消融（RQ3）</b>：原矩阵（A1/A2/A3/A7）测 Mode B 变体——ed-1 发现 supersedes（Mode B 变体都因近错诱饵太近而失败）。「ed-1 失敗 vs ed-3+ 成功」是有意义的 RQ3 对照，列为 future work。</li>
 </ul>
 
 <h2>8. 什麼條件會改變結論？</h2>
