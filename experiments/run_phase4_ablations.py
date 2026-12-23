@@ -369,11 +369,18 @@ def _write_recal_tidy(results: dict) -> None:
 # stage: components (CPU) -- P4.2 gate-component ablation
 # ---------------------------------------------------------------------------
 
-def _auc_stat(stat: np.ndarray, labels: np.ndarray) -> dict:
-    """AUC + operating points for one gate statistic on one split."""
+def _auc_stat(stat: np.ndarray, labels: np.ndarray) -> dict | None:
+    """AUC + operating points for one gate statistic on one split.
+
+    Returns None when the split is degenerate for AUC (e.g. the N=0 anti
+    rows are empty -> -inf -> filtered, leaving a single class); callers
+    record that honestly instead of fabricating a number.
+    """
     from prever_bias.eval.verifier_eval import fpr_at_tpr, roc_auc
     fin = np.isfinite(stat)
     s, l = stat[fin], labels[fin]
+    if l.sum() == 0 or (l == 0).sum() == 0:
+        return None
     auc = float(roc_auc(s, l))
     fpr95 = float(fpr_at_tpr(s, l))
     op = strict_threshold(s.tolist(), l.tolist(), 0.01)
