@@ -1,14 +1,14 @@
 # PreVer-Bias v2.0 — 進展報告（living report）
 
 > **用途**：使用者就寢期間的自動進展報告。醒來讀這個就知道所有實驗進展 + 結果 + 诚实状态。
-> **Last updated**: 2026-12-23 07:05 CST（overnight backstop tick：**wave-2 全鏈完成（22:47 UTC / 06:47 CST，早於 ETA ~08:30-10:30）+ 最終報告 REPORT_V2_FINAL.html 已建**；GPU1 現已空闲，所有自動鏈結束）
+> **Last updated**: 2026-12-23 11:05 CST（overnight backstop tick：**一切收斂——wave-2 + 960h chain 全部干净結束、所有產物在盤、最終報告 REPORT_V2_FINAL.html 已建且複验、先前 push 落後已於 10:58 CST 同步；本 tick 更新 commit 待使用者 push（cron 策略拦截，照實記錄）**；GPU1 空閑 11:05 複验；過去數小時無新產物、無新結果）
 > **原則**：實驗照實做、照 plan 做（`docs/V2_FULL_EXPERIMENT_PROGRAM.md` + `docs/V2_PRECISION_PLAN.md`），**不偷懶、不造假**。所有數字來自實際 run（server GPU1）。
 
 ---
 
 ## ★ 最終報告（WS6 — 已建成，醒來先讀這個）
 
-**路徑**：`docs/REPORT_V2_FINAL.html`（672 KB；tables + 4 張 figures base64 內嵌，瀏覽器直接打開；由 `scripts/ws6_build_final_report.py` 從 server 實際產物直接解析生成——無手工轉錄、結構+數字+圖片完整性已驗證）
+**路徑**：`docs/REPORT_V2_FINAL.html`（676 KB / 691,768 bytes；tables + 4 張 figures base64 內嵌，瀏覽器直接打開；由 `scripts/ws6_build_final_report.py` 從 server 實際產物直接解析生成——無手工轉錄、結構+數字+圖片完整性已驗證；11:05 CST 複验：關鍵數字（0.9819 / N=1000）+ 4×base64 圖均在盤）
 
 **三行摘要**：
 1. **WS1 核心主判據 GO（N∈{0,100,500,1000}）**：JEPA 校準 utt 闸全規模 decisively 勝 heuristic CAR 闸（ΔAUC +0.38~+0.41、FPR@95%TPR 降低 86.7-93.3%、ECE(iso) 0.026-0.044 皆 <0.05）；e2e recall 收益 N≤500 保持（Δrecall bootstrap CI 不含 0：+0.182/+0.184/+0.157）。
@@ -30,7 +30,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 
 ---
 
-## 当前状态（2026-12-23 07:05 CST 更新）
+## 当前状态（2026-12-23 11:05 CST 更新）
 
 ### 所有自動鏈已完成（GPU1 空闲，utilization 0%、無殘留進程——06:59 CST 實查）
 | 工作流 | 状态 |
@@ -43,9 +43,9 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 > **协调说明（照实）**：三个原始 subagent（WS1/WS3/WS4）为跨会话启动——本会话 delegate list 不显示它们；transcript mtime 证实 WS3/WS4/WS1 分别于 00:17/00:55/01:06 干净完成（各自向父会话交付了 final report）。本会话 dispatch 的 WS1 orchestration continuation（deleg_b5a158c5）亦已完成。server 端 watcher/chain 均由 setsid 脱管运行，全部自然结束（无 kill、无 crash、无重启）。
 
 ### Server（551a-t，apoman@192.168.39.171，GPU1）
-- **GPU0 他人使用（basalt serve）——勿动**。GPU1：**所有链已完成，现空闲**（06:59 CST 实查 utilization 0%、無殘留進程；wave-2 + 960h + score workers 全部自然结束）。
+- **GPU0 他人使用（basalt serve，11:05 複验 62.9 GB 占用——勿动）**。GPU1：**所有链已完成，现空闲**（11:05 CST 複验 utilization 0%、僅 2 MiB、無殘留進程；wave-2 + 960h + score workers 全部自然结束）。
 - **事故记录（已修复）**：wave-1 calscore 15:51 UTC crash（exit=1）——`hybrid_blob` 找不到 pivot hybrid 缓存：文件名约定不匹配（pivot 按 distractor 数命名 `..._n20_...`，v2 代码误用总候选数 21 拼 `..._n21_...`）。N=100 校準打分本身已完成并缓存（无 GPU 时间浪费）。修复 `7a0f549`（`HYBRID_N_DISTRACT = HYBRID_N_CAND - 1` + 3 处路径 + 2 个回归测试，288 tests green），15:53 UTC 重启链，calscore ~1 min 通过（缓存命中 + hybrid CAR pass）。
-- **推送状态**：此前各轮（至 04:57 CST）push 均成功；**本 tick（07:10 CST）push 被 cron 审批策略拦截（照實記錄）**——commit `6e785a3`（wave-2 结果 + 最終報告 + builder script）已在本地 main（ahead 1），**待使用者 push**（`git push origin main`）。Server git 发散 reconcile 仍待办（见待办节；现在链已跑完，可以安全做——待使用者确认）。
+- **推送状态**：先前落後已解决——10:58:31 CST push 成功（git reflog origin/main「update by push」+ fetch 複验 origin/main == `af5fe8f`，含 `6e785a3` wave-2 结果 + 最終報告 + builder script）；⚠️ **本 tick（11:05 CST）11:05 更新 commit 的 push 被 cron 审批策略拦截（照實記錄，未繞路重試）**——本地 main 將 ahead 1，**待使用者 `git push origin main`**。Server git 发散 reconcile 仍待办（见待办节；现在链已跑完，可以安全做——待使用者确认）。
 
 ---
 
@@ -133,16 +133,16 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 - WS4 基建（gate ladder runner + scaling-curve analysis + chain script，tests 206 green）+ **9.75h/116h gate ladder 完成（backstop 对照 CSV 复验 ✓）** + **960h 预训练 + chain 完成（18:52 UTC；三点全部落地；backstop 独立复验 ✓——见 WS4 Scaling 节）**
 - **WS3 S3.2 中文数据 prep 完成 + backstop 独立复验通过**（2026-12-22 夜：下载/嵌套解压/验证/转换/背景池/热词表/SeACo 对齐，详见 WS3 Bilingual 节）
 - **WS6 interim report**（`docs/REPORT_v2_INTERIM.html`：wave-1 + WS4 **三点** tables + 4 figures base64 内嵌；PENDING 节标注 ETA；02:55 CST 已含 960h——保留作歷史記錄）
-- **WS6 FINAL report 已建成（07:00 CST）**：**`docs/REPORT_V2_FINAL.html`**（672 KB；全 N×6 臂 E2E + gate-level 全 N + bootstrap + retrieval + WS4 三点 + 4 figures base64 + N=1000 操作點細節 + caveats + done/pending；`scripts/ws6_build_final_report.py` 從產物直接解析生成，結構+數字+圖片完整性驗證通過）
+- **WS6 FINAL report 已建成（07:00 CST；11:05 複验在盤）**：**`docs/REPORT_V2_FINAL.html`**（676 KB / 691,768 bytes；全 N×6 臂 E2E + gate-level 全 N + bootstrap + retrieval + WS4 三点 + 4 figures base64 + N=1000 操作點細節 + caveats + done/pending；`scripts/ws6_build_final_report.py` 從產物直接解析生成，結構+數字+圖片完整性驗證通過）
 
-**进行中**：**無**——所有 server 端自動鏈已完成（wave-2 06:47 CST + 960h chain 02:52 CST + WS3 data prep 昨夜），GPU1 空闲（06:59 CST 实查：utilization 0%、無殘留進程）。WS2/WS3-S3.3/WS5 = later rounds（待使用者晨间审阅最終報告后定范围/排序）。
+**进行中**：**無**——所有 server 端自動鏈已完成（wave-2 06:47 CST + 960h chain 02:52 CST + WS3 data prep 昨夜），GPU1 空闲（11:05 CST 複验：utilization 0%、僅 2 MiB、無殘留進程）。WS2/WS3-S3.3/WS5 = later rounds（待使用者晨间审阅最終報告后定范围/排序）。
 
-**待办**：WS2 多 SOTA（harness 已验证——dispatch 暂缓：待使用者晨间审阅最終報告后定 Tier 1 范围；GPU 已空闲）、WS3 S3.3 双语实验（待 harness 集成 + zh TTS voice gap）、WS5 完整 suite、WS4 S4.5 stretch（N/model-size scaling）、Phase 4 ablation（α/更嚴 FPR target + **大 N 操作點重校準**——wave-2 新发现：N=1000 1% FPR 阈值饱和）、server git 发散 reconcile（server 本地有 duplicate-content commits 3df644c≈f014371／12da606≈b6402bc／7a0f549≈66b5f25——功能等价无损失；**现在所有链已跑完，server git 可以安全 reconcile 了**——仍建议使用者确认后再动）。**推送**：⚠️ 本 tick `git push` 被 cron 审批策略拦截（照實記錄）——本地 main ahead 2（`6e785a3` + 本 commit），**待使用者 `git push origin main`**；push 成功後下一 tick 會更新此狀態。
+**待办**：WS2 多 SOTA（harness 已验证——dispatch 暂缓：待使用者晨间审阅最終報告后定 Tier 1 范围；GPU 已空闲）、WS3 S3.3 双语实验（待 harness 集成 + zh TTS voice gap）、WS5 完整 suite、WS4 S4.5 stretch（N/model-size scaling）、Phase 4 ablation（α/更嚴 FPR target + **大 N 操作點重校準**——wave-2 新发现：N=1000 1% FPR 阈值饱和）、server git 发散 reconcile（server 本地有 duplicate-content commits 3df644c≈f014371／12da606≈b6402bc／7a0f549≈66b5f25——功能等价无损失；**现在所有链已跑完，server git 可以安全 reconcile 了**——仍建议使用者确认后再动）。**推送**：先前落後（`6e785a3`+`af5fe8f`）已於 10:58:31 CST push 成功（fetch 複验 origin/main == `af5fe8f`）；⚠️ 本 tick（11:05）更新 commit 的 push 又被 cron 审批策略拦截（照實記錄、未繞路重試）——本地 main ahead 1，**待使用者 `git push origin main`**；push 成功後下一 tick 會更新此狀態。
 
 ---
 
 ## 醒来后怎么读
-1. **最終報告**（`docs/REPORT_V2_FINAL.html`）= 晨间主交付物——wake up 先開這個（瀏覽器直接打開，tables + figures 全在）。**本 tick 头条（07:05 CST）：wave-2 全鏈完成（06:47 CST，早於 ETA）+ 最終報告已建**。三行摘要見本文件頂部 ★ 节。
+1. **最終報告**（`docs/REPORT_V2_FINAL.html`）= 晨间主交付物——wake up 先開這個（瀏覽器直接打開，tables + figures 全在）。**头条（11:05 CST 複验）：wave-2 全鏈完成（06:47 CST，早於 ETA）+ 960h 完成 + 最終報告已建且複验 + 先前 push 已同步（10:58 CST）——所有工作收斂；唯一待辦＝本 tick commit 待使用者 push**。三行摘要見本文件頂部 ★ 节。
 2. **这个文件**（`docs/PROGRESS_REPORT.md`）= 進展 + 結果 + 誠實狀態的完整記錄（wave-1/wave-2/WS4 全部数字 + 事故记录 + 待办）。
 3. 所有实验照实做、照 plan 做；negative/plateau/borderline 结果诚实呈现（不造假）——特别是 N=1000 操作點细节（§WS1 wave-2 段）与 overall-WER borderline FAIL。
 4. 后续（later rounds）：WS2 多 SOTA、WS3 S3.3、WS5、Phase 4 ablation（含大 N 操作點重校準）——待晨间审阅后定；server git reconcile 现在可以安全做（所有链已跑完）。
