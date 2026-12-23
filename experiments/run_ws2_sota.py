@@ -294,14 +294,15 @@ def stage_ctccal(args: argparse.Namespace) -> int:
 
     Raises:
         RuntimeError: When the blank decode is incoherent (best scan CER
-            > 0.75) or the spoken-vs-random control AUC is at chance
-            (< 0.55), i.e. the spotter MECHANISM is broken -- fail loudly
-            instead of running garbage arms. The pooled query-vs-
-            distractor AUC is RECORDED, NOT GATED: probe-verified on this
-            benchmark, off-the-shelf base-960h alignment scores are weak
-            (pooled AUC ~0.51-0.57 for every normalization variant;
-            within-row query rank median 8.5/21). The arm still runs with
-            an FPR-controlled threshold and reports the weak signal
+            > 0.75) or the per-row spoken-vs-random control AUC is
+            < 0.65 (probe-verified real signal: 0.838 mean / 0.58 min),
+            i.e. the spotter MECHANISM is broken -- fail loudly instead
+            of running garbage arms. The pooled query-vs-distractor AUC
+            is RECORDED, NOT GATED: probe-verified on this benchmark,
+            off-the-shelf base-960h alignment scores are weak (pooled
+            AUC ~0.51-0.57 for every normalization variant; within-row
+            query rank median 8.5/21). The arm still runs with an
+            FPR-controlled threshold and reports the weak signal
             honestly.
     """
     import re
@@ -336,39 +337,50 @@ def stage_ctccal(args: argparse.Namespace) -> int:
             f"> 0.75 (blank_id={blank_id}, scan={scan})")
 
     # sanity 2 (mechanism control): base-transcript words (spoken) must
-    # out-score random pool words (absent) on RAW alignment scores.
-    ctrl_s: list = []
-    ctrl_l: list = []
+    # out-score random pool words (absent) WITHIN each utterance. Two
+    # probe-verified design choices: (a) per-row statistic -- flat
+    # pooling across rows is swamped by utterance-level score scale
+    # (pooled 0.546 vs per-row 0.838 on the same 40 rows); (b) spoken
+    # positives = ALL transcript words len>=2, NOT pool-filtered -- the
+    # pool filter leaves ~1 positive/row (sparse, noisy: probe A mean
+    # 0.55) while all-words gives ~7.6/row (probe B: mean 0.838,
+    # median 0.849, all 40 rows >= 0.58). Gate 0.65 catches a broken
+    # mechanism (wrong blank -> ~0.5) with margin over the real signal.
+    ctrl_aucs: list = []
     pool_words = sorted(set(ctx["vocab"]["core"]))
     rng = np.random.default_rng(0)
     for wav, ref in zip(cal_waves[:40], refs):
         logp = torch.log_softmax(_ctc_logits(model, processor, device, wav),
                                  dim=-1).numpy()
-        spoken = [w for w in re.findall(r"[a-z']{2,}", ref.lower())
-                  if w in set(pool_words)][:6]
+        spoken = [w for w in re.findall(r"[a-z']{2,}", ref.lower())][:8]
         if not spoken:
             continue
+        sset = set(spoken)
         rnd = [w for w in rng.choice(pool_words, size=8, replace=False)
-               if w not in set(spoken)]
+               if w not in sset]
+        if not rnd:
+            continue
         words = spoken + rnd
         char_ids, lens = ws2._word_char_ids(processor, words)
         raw = ws2.ctc_alignment_scores(logp, char_ids, lens, blank_id)
-        ctrl_s.append(raw)
-        ctrl_l.append(np.array([1] * len(spoken) + [0] * len(rnd)))
-    auc_ctrl = (float(pp.auc_score(np.concatenate(ctrl_s),
-                                   np.concatenate(ctrl_l)))
-                if ctrl_s else 0.5)
-    log(f"ctc sanity: spoken-vs-random control AUC={auc_ctrl:.4f} "
-        f"(rows={len(ctrl_s)})")
-    if len(ctrl_s) < 5:
-        # Sparse pool/transcript overlap is a data quirk, not a broken
+        ctrl_aucs.append(float(pp.auc_score(
+            raw, np.array([1] * len(spoken) + [0] * len(rnd)))))
+    auc_ctrl = float(np.mean(ctrl_aucs)) if ctrl_aucs else 0.5
+    log(f"ctc sanity: spoken-vs-random per-row control AUC={auc_ctrl:.4f} "
+        f"(rows={len(ctrl_aucs)}; min={min(ctrl_aucs):.3f})"
+        if ctrl_aucs else
+        "ctc sanity: WARNING no control rows; skipping spoken-vs-random "
+        "gate")
+    if len(ctrl_aucs) < 5:
+        # Sparse transcript/pool overlap is a data quirk, not a broken
         # mechanism; the decode-CER gate above still covers the mechanism.
         log("ctc sanity: WARNING control rows < 5; skipping spoken-vs-"
             "random gate")
-    elif auc_ctrl < 0.55:
+    elif auc_ctrl < 0.65:
         raise RuntimeError(
-            f"CTC spotter mechanism sanity failed: spoken-vs-random "
-            f"control AUC={auc_ctrl:.4f} < 0.55 (blank_id={blank_id})")
+            f"CTC spotter mechanism sanity failed: mean per-row spoken-"
+            f"vs-random control AUC={auc_ctrl:.4f} < 0.65 "
+            f"(blank_id={blank_id})")
 
     # sanity 3 (RECORDED, not gated): pooled query-vs-distractor AUC on
     # length-normalized scores -- the honest weakness probe.
@@ -410,7 +422,9 @@ def stage_ctccal(args: argparse.Namespace) -> int:
                                                     s_word, lab_word))
     out = {
         "model": ws2.CTC_MODEL_DIRNAME, "blank_id": int(blank_id),
-        "blank_scan_auc": scan, "sanity_auc": round(auc_san, 4),
+        "blank_scan_cer": scan, "sanity_auc": round(auc_san, 4),
+        "control_auc_per_row": round(auc_ctrl, 4),
+        "control_rows": int(len(ctrl_aucs)),
         "threshold_deploy_fpr": round(thr, 6),
         "threshold_005": round(thr05, 6),
         "n_negatives": int(len(neg)),
