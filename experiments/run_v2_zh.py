@@ -694,7 +694,9 @@ def compute_gate_thresholds_zh(ctx: dict, deploy_fpr: float = DEPLOY_FPR,
     )
     word_gate.fit(s_word, lab_word)
     thr["jepa_word_gate"] = word_gate
-    del ctx_classes
+    # NOTE: a stray `del ctx_classes` lived here (leftover from the walrus
+    # refactor) and would raise UnboundLocalError at calibrate/gate-eval/e2e
+    # time -- ctx_classes is not a name in this scope. Removed 2026-12-23.
     return thr
 
 
