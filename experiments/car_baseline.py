@@ -5,7 +5,7 @@ model — its trained cross-modal retrieval space is not public. It is a
 clearly-labeled **simplified reimplementation** of the CAR *idea*: a
 hand-crafted acoustic-evidence similarity (sliding windows + max-style
 aggregation) with a hand-tuned decision, gated here through the SAME
-calibration protocol (target FPR) as PreVer-Bias so the learned-vs-
+calibration protocol (target FPR) as JEPA-Bias so the learned-vs-
 heuristic contrast is measured under one harness.
 
 Similarity: each hotword gets a mel template from its TTS renderings
@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common
 from common import DATA_DIR
 
-from prever_bias.audio.frontend import LogMelFrontend
+from jepa_bias.audio.frontend import LogMelFrontend
 
 
 def _mel_meanpool(frontend: LogMelFrontend, waveform: np.ndarray) -> np.ndarray:

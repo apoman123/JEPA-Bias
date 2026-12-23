@@ -17,7 +17,7 @@
 | `outputs/experiments/ws7_homophone/coverage_stats.json` | aggregated EN+zh coverage stats |
 
 `outputs/` is gitignored by repo convention (machine-local artifacts); the data is
-additionally synced to the server at `~/PreVer-Bias/outputs/experiments/ws7_homophone/`
+additionally synced to the server at `~/JEPA-Bias/outputs/experiments/ws7_homophone/`
 for S3 harness work. Inputs (gitignored, copied from server):
 `experiments/data/ws7_homophone/inputs/` — `vocab.json`, `vocab_zh_nm.json`,
 `cmudict-0.7b`, `aishell_transcript_v0.8.txt`, `segments/test.json`,
@@ -79,7 +79,7 @@ boundary for the experiment (reported per-target in the JSON, `n_distractors`).
   - **T2**: toneless sequence identical, TONE3 differs (tone-only difference).
   - **T3**: toneless syllable-sequence Levenshtein == 1 (sub/ins/del), retrieved via
     deletion-variant inverted index (sub/ins) + full-word index on deletion variants
-    (del), exact ED verified with `prever_bias.data.hotwords.levenshtein`.
+    (del), exact ED verified with `jepa_bias.data.hotwords.levenshtein`.
 - **nm_map reuse**: variants enter the pool as candidates and are re-verified by
   recomputed pinyin (tier assigned by recomputation, not construction intent); per-item
   `source` field records `nm_map` vs `transcript` provenance.

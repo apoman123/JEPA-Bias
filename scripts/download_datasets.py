@@ -39,7 +39,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from prever_bias.data.download import (  # noqa: E402
+from jepa_bias.data.download import (  # noqa: E402
     build_anti_context_sets,
     convert_lhotse_cuts,
     convert_paired_wavs,
@@ -60,7 +60,7 @@ from prever_bias.data.download import (  # noqa: E402
 )
 
 DEFAULT_MANIFEST = REPO_ROOT / "configs" / "datasets.yaml"
-USER_AGENT = {"User-Agent": "PreVer-Bias-dataset-script/0.1"}
+USER_AGENT = {"User-Agent": "JEPA-Bias-dataset-script/0.1"}
 
 
 def fetch_text(url: str, timeout: int = 60) -> str:

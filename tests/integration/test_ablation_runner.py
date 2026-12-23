@@ -4,14 +4,14 @@ import json
 
 import pytest
 
-from prever_bias.ablations.matrix import (
+from jepa_bias.ablations.matrix import (
     AblationLevel,
     AblationMatrix,
     AblationSpec,
     expand_runs,
     merge_overrides,
 )
-from prever_bias.ablations.runner import config_hash, run_matrix
+from jepa_bias.ablations.runner import config_hash, run_matrix
 
 
 def _mini_matrix() -> AblationMatrix:

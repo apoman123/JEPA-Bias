@@ -5,7 +5,7 @@ Stages
 protocol   (CPU)  S5.1 cbias-style unified protocol: per-item bias lists
                  (fixed base model + fixed vocab construction + fixed
                  distractor seeds) scored through the extended
-                 ``prever_bias.eval.cbias_harness`` over the REAL v2 e2e
+                 ``jepa_bias.eval.cbias_harness`` over the REAL v2 e2e
                  sets. Hypotheses are replayed from the cached v2/phase-4
                  decode artifacts (same frozen Whisper-large-v3, same
                  injection policy) -- no re-decode; the harness recomputes
@@ -15,7 +15,7 @@ protocol   (CPU)  S5.1 cbias-style unified protocol: per-item bias lists
 conditions (CPU)  S5.1 condition-alignment ledger: the v2 protocol RunSpec
                  checked against every profile in
                  configs/experiment_conditions.yaml via
-                 ``prever_bias.eval.conditions`` -- violations reported
+                 ``jepa_bias.eval.conditions`` -- violations reported
                  honestly (greedy-only decoding, distractor sweep capped by
                  the 1500-word pool), never massaged.
 rtf        (GPU)  S5.2 real-time-factor latency of the gated decode: timed
@@ -51,8 +51,8 @@ import run_pivot_e2e as rpe
 from common import OUT_DIR, log
 from run_phase4_ablations import P4_CACHE, gpu_snapshot, gpu_wait
 
-from prever_bias.eval.cbias_harness import ProtocolConfig, Sample, run_protocol
-from prever_bias.eval.conditions import RunSpec, check_alignment, load_profiles
+from jepa_bias.eval.cbias_harness import ProtocolConfig, Sample, run_protocol
+from jepa_bias.eval.conditions import RunSpec, check_alignment, load_profiles
 
 WS5_DIR = OUT_DIR / "v2_ws5_suite"
 REPO = Path(__file__).resolve().parents[1]
@@ -380,18 +380,18 @@ def stage_audit(args: argparse.Namespace) -> int:
         proto = yaml.safe_load(f) or {}
     listed = list(proto.get("metrics") or [])
     implemented = {
-        "wer": "prever_bias.eval.e2e_eval.wer (unit-tested)",
-        "b_wer": "prever_bias.eval.e2e_eval.b_wer via alignment attribution",
-        "u_wer": "prever_bias.eval.e2e_eval.u_wer (over-biasing guard)",
+        "wer": "jepa_bias.eval.e2e_eval.wer (unit-tested)",
+        "b_wer": "jepa_bias.eval.e2e_eval.b_wer via alignment attribution",
+        "u_wer": "jepa_bias.eval.e2e_eval.u_wer (over-biasing guard)",
         "anti_context": "e2e_eval.anti_context_score + per-item "
                         "anti_false_accept (Zhao 2019 style)",
         "occurrence_ker": "e2e_eval.occurrence_ker (KeyASRBench-style, "
                           "count-aware; wired into evaluate_block + harness)",
         "hotword_recall": "e2e_eval.hotword_recall_f1",
         "hotword_f1": "e2e_eval.hotword_recall_f1 (F1, regression-tested)",
-        "fpr_at_95tpr": "prever_bias.eval.verifier_eval.fpr_at_tpr",
-        "roc_auc": "prever_bias.eval.verifier_eval.roc_auc",
-        "ece": "prever_bias.eval.verifier_eval ECE (gate_metrics__v2.json)",
+        "fpr_at_95tpr": "jepa_bias.eval.verifier_eval.fpr_at_tpr",
+        "roc_auc": "jepa_bias.eval.verifier_eval.roc_auc",
+        "ece": "jepa_bias.eval.verifier_eval ECE (gate_metrics__v2.json)",
         "rtf": "MEASURED HERE: ws5_rtf.json (decode + gated-pipeline RTF, "
                "GPU1, this suite)",
     }

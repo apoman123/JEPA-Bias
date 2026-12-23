@@ -14,8 +14,8 @@ import json
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
-from prever_bias.ablations.matrix import AblationMatrix, expand_runs
-from prever_bias.ablations.stats import mean_std, paired_bootstrap_ci
+from jepa_bias.ablations.matrix import AblationMatrix, expand_runs
+from jepa_bias.ablations.stats import mean_std, paired_bootstrap_ci
 
 
 def config_hash(config: dict) -> str:

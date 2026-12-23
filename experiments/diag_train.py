@@ -26,9 +26,9 @@ import scoring
 from common import log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 
-from prever_bias.eval.verifier_eval import roc_auc, score_separation
-from prever_bias.models.text_tower import build_vocab
-from prever_bias.training.train_verifier import VerifierConfig, VerifierModel, set_global_seed
+from jepa_bias.eval.verifier_eval import roc_auc, score_separation
+from jepa_bias.models.text_tower import build_vocab
+from jepa_bias.training.train_verifier import VerifierConfig, VerifierModel, set_global_seed
 
 from run_ablations_real import BASE_CFG, custom_train_step
 from train_verifier_exp import fit_gmm, make_gmm_posterior_fn

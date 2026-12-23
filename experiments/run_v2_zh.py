@@ -86,10 +86,10 @@ from run_v2_core import (
 from train_verifier_zh import build_zh_vocab
 from whisper_asr import WhisperASR
 
-from prever_bias.data.hotwords import distractor_sampling
-from prever_bias.eval.e2e_eval import edit_distance
-from prever_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
-from prever_bias.training.train_verifier import VerifierConfig, load_checkpoint
+from jepa_bias.data.hotwords import distractor_sampling
+from jepa_bias.eval.e2e_eval import edit_distance
+from jepa_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
+from jepa_bias.training.train_verifier import VerifierConfig, load_checkpoint
 from zh_lang import ZH_FRAMES_PER_SYLLABLE, ZH_MS_PER_SYLLABLE
 
 V2_ZH_DIR = OUT_DIR / "v2_ws3_bilingual"

@@ -13,7 +13,7 @@ from typing import Sequence
 
 import numpy as np
 
-from prever_bias.models.text_tower import char_tokens, stub_g2p
+from jepa_bias.models.text_tower import char_tokens, stub_g2p
 
 
 def levenshtein(a: Sequence, b: Sequence) -> int:

@@ -1,4 +1,4 @@
-"""Shared scoring/batching helpers for PreVer-Bias experiments.
+"""Shared scoring/batching helpers for JEPA-Bias experiments.
 
 Wraps the repo pipeline primitives (frontend, collation, masking) with the
 experiment-dataset conventions from ``build_experiment_data.py``:
@@ -24,10 +24,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common
 from common import DATA_DIR, SAMPLE_RATE
 
-from prever_bias.audio.frontend import LogMelFrontend
-from prever_bias.data.insertion import InsertionResult, Occurrence
-from prever_bias.models.text_tower import build_vocab, char_tokens, encode_sequences
-from prever_bias.training.masking import sample_control_windows
+from jepa_bias.audio.frontend import LogMelFrontend
+from jepa_bias.data.insertion import InsertionResult, Occurrence
+from jepa_bias.models.text_tower import build_vocab, char_tokens, encode_sequences
+from jepa_bias.training.masking import sample_control_windows
 
 HOP = 160  # 10 ms at 16 kHz
 
@@ -116,7 +116,7 @@ def build_training_batches(
     discarded negatives. Negatives carry no recorded span, so a candidate
     window is CONSTRUCTED for them: a uniform random start frame over the
     utterance at the phoneme-count duration estimate (§12.3,
-    :func:`prever_bias.data.insertion.sample_negative_span_s`), sampled
+    :func:`jepa_bias.data.insertion.sample_negative_span_s`), sampled
     deterministically from ``seed``; the synthetic anchor occurrence is
     recorded as kind="pos" only so ``build_training_batch`` accepts it --
     it does not claim the word is present. Batches are then deterministically
@@ -157,7 +157,7 @@ def build_training_batches(
     Returns:
         List of batch dicts (repo ``build_training_batch`` format).
     """
-    from prever_bias.data.insertion import build_training_batch, sample_negative_span_s
+    from jepa_bias.data.insertion import build_training_batch, sample_negative_span_s
 
     records: list[tuple[int, int]] = []  # (item index, presence label)
     explicit_labels = False  # any item carries an explicit presence_label?
@@ -279,7 +279,7 @@ def score_gate_set(
         diagnostics), plus disc_logit / disc_prob / s_contrast arrays
         (None when the model/config does not produce them).
     """
-    from prever_bias.data.insertion import collate_scoring_batch
+    from jepa_bias.data.insertion import collate_scoring_batch
 
     class_ids = {"present": 1, "absent": 0, "nearmiss": 0}
     scores, r_as, labels, spans_out = [], [], [], []
@@ -472,7 +472,7 @@ def score_utterance_sliding(
         when the model carries a ``disc_head``; else None), and ``win_lens``
         (list of window frame counts).
     """
-    from prever_bias.training.masking import estimate_window_frames
+    from jepa_bias.training.masking import estimate_window_frames
 
     del frontend, waveform  # mel-driven path only
     t = mel.shape[1]

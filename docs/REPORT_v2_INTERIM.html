@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang='zh-Hant'><head><meta charset='utf-8'>
-<title>PreVer-Bias v2.0 — Interim Report</title>
+<title>JEPA-Bias v2.0 — Interim Report</title>
 <style>
 body{font-family:-apple-system,'Segoe UI',Roboto,'Noto Sans TC',sans-serif;
      margin:0 auto;max-width:1100px;padding:24px;color:#1a202c;line-height:1.55}
@@ -22,7 +22,7 @@ img{max-width:100%;border:1px solid #e2e8f0;border-radius:6px}
 .small{font-size:0.85em;color:#4a5568}
 code{background:#edf2f7;padding:1px 5px;border-radius:4px;font-size:0.9em}
 </style></head><body>
-<h1>PreVer-Bias v2.0 — 中期報告（INTERIM）</h1>
+<h1>JEPA-Bias v2.0 — 中期報告（INTERIM）</h1>
 <p class='small'>JEPA 校準式預測驗證闸 × SOTA biasing（AFG-Bias 式 CAR retrieval + plug-in 注入凍結 Whisper）— precision/false-accept。生成時間：2026-12-23 02:55 CST（overnight backstop tick）。</p>
 <div class='banner'><b>⚠️ INTERIM 狀態（照實）</b>：本報告只含<b>實際跑完</b>的結果——WS1 wave-1（N∈{0,100}×3 seeds）+ WS4 scaling（9.75h/116h/960h 三點，各 3 seeds；960h 於 18:52 UTC 落地）。<b>PENDING</b>：wave-2（N=500/1000，ETA ~12:00-14:00 CST）、WS2 多 SOTA、WS5 完整 suite。所有數字直接解析自 server 實際產物（<code>v2_summary__v2.md</code> / <code>gate_metrics__v2.csv</code> / <code>ws4_gate_scaling_summary.csv</code>）——無手工轉錄、無造假。</div>
 <h2>1. 核心問題與判據（wave-1，N∈{0,100}×3 seeds）</h2>
@@ -48,6 +48,6 @@ code{background:#edf2f7;padding:1px 5px;border-radius:4px;font-size:0.9em}
 <div class='pending'><ul><li><b>Wave-2（N=500/1000，3 seeds）</b>：跑中（截至 02:55 CST）——calscore N=500 已缓存（18:52 UTC），N=1000（300 items × 1000 cands）打分中；3 个 per-seed score workers 已落地 N=500 pos 缓存（18:27 UTC），anti + N=1000 待续；race-safe watcher（server PID 858401，活）自动化就位。score batch 为 critical path（ETA ~10:30-11:30 CST），wave-2 全部数字 ETA ~12:00-14:00 CST。产出「N=1000 不消失」判据。</li>
 <li><b>WS2 多 SOTA 同基準</b>：harness 已驗證；dispatch 暂缓（GPU 飽合 + 待使用者审阅 wave-1 結果後定 Tier 1 範圍）。</li><li><b>WS3 S3.3 双语实验</b>：數據 prep 完成（S3.2，backstop 复验通过）；实验待 harness 集成 + 中文插入音頻 zh TTS voice gap。</li><li><b>WS5 完整評測 suite / WS6 最終 report</b>：待 wave-2 落地後生成最終版（本 interim 版已含 960h 三點，2026-12-23 02:55 CST 重新生成）。</li></ul></div>
 <h2>5. Artifacts 與重現</h2>
-<p class='small'>Server <code>~/PreVer-Bias/outputs/experiments/</code>：<code>v2_core/{v2_summary__v2.md, gate_metrics__v2.{json,csv}, v2_results__v2.json, v2_results__v2_tidy.csv, bootstrap_ci__v2.json, calibration_v2__v2.json, retrieval_diag__v2.json, figures/v2_*.png}</code>；<code>ws4_scaling/{ws4_gate_scaling_runs.csv, ws4_gate_scaling_summary.csv, scaling_curves.png}</code>。本 HTML 由 <code>scripts/ws6_build_interim_report.py</code> 從上述產物直接解析生成（無手工轉錄）。詳細記錄：<code>docs/PROGRESS_REPORT.md</code> + <code>docs/V2_FULL_EXPERIMENT_PROGRAM.md</code>。</p>
+<p class='small'>Server <code>~/JEPA-Bias/outputs/experiments/</code>：<code>v2_core/{v2_summary__v2.md, gate_metrics__v2.{json,csv}, v2_results__v2.json, v2_results__v2_tidy.csv, bootstrap_ci__v2.json, calibration_v2__v2.json, retrieval_diag__v2.json, figures/v2_*.png}</code>；<code>ws4_scaling/{ws4_gate_scaling_runs.csv, ws4_gate_scaling_summary.csv, scaling_curves.png}</code>。本 HTML 由 <code>scripts/ws6_build_interim_report.py</code> 從上述產物直接解析生成（無手工轉錄）。詳細記錄：<code>docs/PROGRESS_REPORT.md</code> + <code>docs/V2_FULL_EXPERIMENT_PROGRAM.md</code>。</p>
 <p class='small'>Generated 2026-12-23 02:55 CST — all figures/tables parsed from actual server runs (GPU1); no fabricated numbers. Negative/plateau results reported as-is.</p>
 </body></html>

@@ -1,4 +1,4 @@
-# PreVer-Bias v2.0 — 進展報告（living report）
+# JEPA-Bias v2.0 — 進展報告（living report）
 
 > **用途**：使用者就寢期間的自動進展報告。醒來讀這個就知道所有實驗進展 + 結果 + 诚实状态。
 > **Last updated**: 2026-12-23 16:40 CST（WS3 **S3.3 双语链完成**——16:33 CST 全链 DONE（GPU0 并行 + serve 保护 watchdog；11 stages 全 exit=0）：zh verifier train 6.3 min（disc-logit pvr AUC 0.7637≈EN 0.744）、gate-level jepa_utt_n0 AUC 0.9645 / jepa_word 0.7572、E2E N∈{0,100}×3 seeds 全跑——**校準闸 precision 优势双语复现**（zh Δrecall jepa−car N=0 +0.217 utt / +0.048 word，anti-FA gated 全 seeds ≤0.0033（均值 0.001）vs always_boost 0.005±0.006（单 seed 最高 0.0133））；如实异常照记（zh utt N=100 阈值饱和未触发、zh 基线更难）。产物 `outputs/experiments/v2_ws3_bilingual/`。WS2 多 SOTA 鏈仍運行中（GPU1，beta β=8.0 當選 + N-sweep 進行中）。前情：13:13 CST 巡检时 WS2+WS3 双鏈運行中、Phase 4 + WS5 已完成（详见下方各节历史记录））
@@ -83,7 +83,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 >
 > **核心結論（definitive，3 seeds 全實跑）**：**YES——JEPA 校準 utt 闸 decisively 胜 heuristic CAR 闸**，主判據 N∈{0,100} **GO**（Δrecall bootstrap CI 不含 0；candidate 級 anti-fire **0.019±0.006 ≈ target** vs car_word **0.260**、car_utt inert TPR 0.9%）。诚实 caveats 補充（①②見上 E2E 段）：**③ CAR 骨架檢索瓶頸是 recall 上限**（N=100 top-K R@5=0.078／R@50=0.503——限制 recall 的是檢索不是闸）；**⑤ Platt 在 utt 闸失败**（ECE 0.10–0.13）→ **isotonic 是正確 calibrator**。① overall WER 退化 +0.21/+0.24 >0.2 borderline FAIL 源於 injection-policy U-WER 成本（always-boost 同样 +0.267/+0.280）＝骨架/注入策略問題非闸校準（ablation 列 Phase 4）。
 >
-> **Artifacts**（server `~/PreVer-Bias/outputs/experiments/v2_core/`）：`v2_summary__v2.md`（全表+verdict）、`gate_metrics__v2.json/csv`、`v2_results__v2.json`+`v2_results__v2_tidy.csv`（421 行）、`bootstrap_ci__v2.json`、`calibration_v2__v2.json`、`retrieval_diag__v2.json`、`figures/v2_{n_scaling,reliability,retrieval}__v2.png`、per-seed `v2_results_s{20261221,22,23}__v2.json`。全表見 `V2_FULL_EXPERIMENT_PROGRAM.md` WS1 節。**Backstop 复验（01:40 CST）**：`v2_summary__v2.md` + `gate_metrics__v2.csv` 已拉回本地对照——上表全部数字与产物一致 ✓。
+> **Artifacts**（server `~/JEPA-Bias/outputs/experiments/v2_core/`）：`v2_summary__v2.md`（全表+verdict）、`gate_metrics__v2.json/csv`、`v2_results__v2.json`+`v2_results__v2_tidy.csv`（421 行）、`bootstrap_ci__v2.json`、`calibration_v2__v2.json`、`retrieval_diag__v2.json`、`figures/v2_{n_scaling,reliability,retrieval}__v2.png`、per-seed `v2_results_s{20261221,22,23}__v2.json`。全表見 `V2_FULL_EXPERIMENT_PROGRAM.md` WS1 節。**Backstop 复验（01:40 CST）**：`v2_summary__v2.md` + `gate_metrics__v2.csv` 已拉回本地对照——上表全部数字与产物一致 ✓。
 >
 > **事故（照實）**：wave-1 calscore 曾於 15:51 UTC crash（pivot hybrid 快取名稱慣實 n21 vs n20 不匹配）——修复 `7a0f549` + 回归测试，重启后全链 61 min 完成（全 stage exit=0）。
 
@@ -132,7 +132,7 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 >
 > **Mode B 行 source note（诚实更正）**：表中 0.527/0.515 来自 **v1.5 Mode-B 学习曲线**（scaling_curves.png footer 参考值），非 ws4 CSV；v1.5 曲线无 960h 点。三点可比的 Mode-B 式 s AUC 见 ws4 CSV `auc_s_pvr_mean`：0.526→0.518→0.511（≈ chance，RC1 边界不随规模改善）。
 >
-> **Artifacts**（server `~/PreVer-Bias`，outputs/ gitignored by convention）：`outputs/experiments/ws4_scaling/ws4_gate_scaling_runs.csv`（**9 runs** 全指标）+ `ws4_gate_scaling_summary.csv`（**3 行** per-scale mean±std）+ `scaling_curves.png`（4-panel：AUC p-v-a/p-v-r、near-miss RC1、ECE、target-FPR gate；random-init+CAR+Mode-B 参考线；**三点 final 版**，18:52 UTC）+ `logs/ws4_chain_960h.log`（鏈 log 含最終 summary）。Server 一句話重算：`cd ~/PreVer-Bias && .venv-gpu/bin/python experiments/ws4_scaling_analysis.py`。**Backstop 复验（03:00 CST）**：CSV 拉回本地、per-scale 重算 mean/std（ddof=0 惯例）对照 summary + chain 输出一致 ✓（960h raw：pva [0.9960, 0.9958, 0.9966]、gate TPR@1% [0.8696, 0.8763, 0.8729]、pvn [0.5022, 0.4952, 0.4983]）；新 scaling_curves.png 目检确认 4 panel × 3 点渲染完整。
+> **Artifacts**（server `~/JEPA-Bias`，outputs/ gitignored by convention）：`outputs/experiments/ws4_scaling/ws4_gate_scaling_runs.csv`（**9 runs** 全指标）+ `ws4_gate_scaling_summary.csv`（**3 行** per-scale mean±std）+ `scaling_curves.png`（4-panel：AUC p-v-a/p-v-r、near-miss RC1、ECE、target-FPR gate；random-init+CAR+Mode-B 参考线；**三点 final 版**，18:52 UTC）+ `logs/ws4_chain_960h.log`（鏈 log 含最終 summary）。Server 一句話重算：`cd ~/JEPA-Bias && .venv-gpu/bin/python experiments/ws4_scaling_analysis.py`。**Backstop 复验（03:00 CST）**：CSV 拉回本地、per-scale 重算 mean/std（ddof=0 惯例）对照 summary + chain 输出一致 ✓（960h raw：pva [0.9960, 0.9958, 0.9966]、gate TPR@1% [0.8696, 0.8763, 0.8729]、pvn [0.5022, 0.4952, 0.4983]）；新 scaling_curves.png 目检确认 4 panel × 3 点渲染完整。
 >
 > **B-WER**：deferred to WS1 core E2E integration（by design）；compatibility verified（`run_v2_core.py --stage verify` accepts ws4 gate checkpoints）。per-scale B-WER = swap `--checkpoint-dir` per scale when e2e stage stable。
 

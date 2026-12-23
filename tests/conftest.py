@@ -1,4 +1,4 @@
-"""Shared fixtures and marker auto-assignment for the PreVer-Bias test suite.
+"""Shared fixtures and marker auto-assignment for the JEPA-Bias test suite.
 
 Tests are marked by directory: tests/unit -> ``unit``, tests/integration ->
 ``integration``, tests/system -> ``system`` (see pyproject markers).
@@ -12,8 +12,8 @@ import numpy as np
 import pytest
 import yaml
 
-from prever_bias.audio.frontend import LogMelFrontend
-from prever_bias.data.synthetic import make_synthetic_background
+from jepa_bias.audio.frontend import LogMelFrontend
+from jepa_bias.data.synthetic import make_synthetic_background
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

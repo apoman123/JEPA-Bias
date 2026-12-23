@@ -1,6 +1,6 @@
 """Final experiment report: one portable HTML file with matplotlib charts.
 
-Renders the honest PreVer-Bias scaled-replication story: the SNR insertion
+Renders the honest JEPA-Bias scaled-replication story: the SNR insertion
 bug (found + fixed), S-JEPA encoder pretraining, the rebuilt frame-level CAR
 baseline, and the Gate-2 verdict (Mode B phonetic-precision fails on ed-1
 near-misses; Mode A raw-residual presence detection beats the CAR baseline).
@@ -243,7 +243,7 @@ def build() -> str:
     e2e_parity_table = table(["N", "方法", "recall", "F1", "FA", "u_wer"], _rows) if _rows else "<p><i>E2E pending</i></p>"
 
     html = f"""<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
-<title>PreVer-Bias 縮放複現 — 實驗報告</title>
+<title>JEPA-Bias 縮放複現 — 實驗報告</title>
 <style>
 body{{font-family:-apple-system,"Microsoft JhengHei","PingFang TC",sans-serif;max-width:960px;margin:24px auto;padding:0 18px;line-height:1.7;color:#222}}
 h1{{border-bottom:3px solid #2ca02c;padding-bottom:8px}} h2{{border-bottom:1px solid #ddd;padding-bottom:4px;margin-top:32px}}
@@ -251,7 +251,7 @@ h1{{border-bottom:3px solid #2ca02c;padding-bottom:8px}} h2{{border-bottom:1px s
 .charts{{display:flex;flex-wrap:wrap;gap:16px}} .charts img{{flex:1 1 300px}}
 table{{font-size:14px}} code{{background:#f0f0f0;padding:1px 5px;border-radius:3px}}
 </style></head><body>
-<h1>PreVer-Bias 縮放複現 — 完整實驗報告</h1>
+<h1>JEPA-Bias 縮放複現 — 完整實驗報告</h1>
 <p><b>日期</b>：2026-12-21 ・ <b>算力</b>：NVIDIA RTX PRO 6000 Blackwell (96GB), GPU1 ・ <b>資料</b>：LibriSpeech rare5k (116h) + piper TTS (5 voices) + CMU dict ・ <b>模型</b>：5.18M 參數 verifier + Whisper-large-v3 (frozen)</p>
 
 <div class="box"><b>一句話結論</b>：修正兩個重大 bug（SNR 反向、CAR mean-pool 崩潰）后，<b>学习式残差（Mode A）在 hotword presence 偵測上贏過重建 CAR 基線</b>——Gate 2 AUC {auc_a:.2f} vs {auc_c:.2f}；E2E 端 PreVer Mode A gate 的 hotword recall（{e2e_b3:.3f}）≈ always-boost（{e2e_b1:.3f}）且 &gt; CAR gate（{e2e_b2:.3f}）。但 proposal 招牌「音素級精確判别」（Mode B）在 116h/5.18M 規模<b>失敗</b>（AUC {auc_b:.2f}）；PARCO 式音素對比損失（改进 1 CED）也沒救回（AUC {ced_auc_b:.3f}）——根因是 ed-1 近錯誘饵音素太接近，verifier 和 CAR 都分不出，是 fundamental 限制而非 bug。</div>
@@ -325,7 +325,7 @@ table{{font-size:14px}} code{{background:#f0f0f0;padding:1px 5px;border-radius:3
 </ul>
 
 <h2>9. 复現資訊</h2>
-<p>代码：<code>~/PreVer-Bias</code>（git，commits 見 <code>docs/EXPERIMENT_PLAN.md</code>）。資料：<code>/data/apoman/PreVer-Bias/</code>。结果：<code>outputs/experiments/{{verifier_v0, encoder_pretrain, ...}}</code>。种子：預訓練 20261221；verifier 20261221。GPU：RTX PRO 6000 Blackwell。</p>
+<p>代码：<code>~/JEPA-Bias</code>（git，commits 見 <code>docs/EXPERIMENT_PLAN.md</code>）。資料：<code>/data/apoman/JEPA-Bias/</code>。结果：<code>outputs/experiments/{{verifier_v0, encoder_pretrain, ...}}</code>。种子：預訓練 20261221；verifier 20261221。GPU：RTX PRO 6000 Blackwell。</p>
 <p style="color:#888;font-size:12px">報告由 experiments/report_final.py 生成。圖表標籤為英文（DejaVu Sans 無 CJK glyph）；正文為繁中。</p>
 </body></html>"""
     return html

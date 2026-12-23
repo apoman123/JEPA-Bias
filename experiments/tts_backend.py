@@ -1,7 +1,7 @@
 """edge-tts backend for the repo insertion pipeline (real-speech hotwords).
 
 Implements the ``synthesize(word) -> np.ndarray`` interface documented in
-``prever_bias.data.insertion`` with a per-(voice, word) disk cache, plus an
+``jepa_bias.data.insertion`` with a per-(voice, word) disk cache, plus an
 async batch helper for pre-rendering word pools. Output is 16 kHz mono
 float32, leading/trailing silence trimmed, peak-normalized.
 
@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from prever_bias.audio.resample import resample
+from jepa_bias.audio.resample import resample
 
 TARGET_SR = 16000
 EDGE_SR = 24000  # edge-tts renders 24 kHz mono mp3

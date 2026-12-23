@@ -1,4 +1,4 @@
-# PreVer-Bias 架構文件（Architecture）
+# JEPA-Bias 架構文件（Architecture）
 
 > **方法架構圖（論文圖）：**[`docs/figures/method_architecture.svg`](figures/method_architecture.svg)
 > （點陣圖 [`method_architecture.png`](figures/method_architecture.png) 300 DPI、向量 [`method_architecture.pdf`](figures/method_architecture.pdf)；
@@ -11,7 +11,7 @@
 ## 1. 模組地圖
 
 ```
-src/prever_bias/
+src/jepa_bias/
 ├── audio/
 │   ├── frontend.py      # LogMelFrontend：waveform -> log-mel (torch.stft + mel filterbank)
 │   ├── resample.py      # 線性插值重取樣 / speed perturbation（§12.1 步驟 3）

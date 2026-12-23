@@ -1,6 +1,6 @@
 """Conditional predictor P: masked-window latents from context + hotword embedding.
 
-This is the core of PreVer-Bias (proposal §4.2): given the visible acoustic
+This is the core of JEPA-Bias (proposal §4.2): given the visible acoustic
 context and a candidate hotword embedding e_h, predict the encoder's latent
 representation of the (masked) candidate window. A small residual between
 prediction and ground-truth latent is the "is the hotword really here"
@@ -12,7 +12,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
-from prever_bias.models.encoder import PositionalEncoding
+from jepa_bias.models.encoder import PositionalEncoding
 
 
 class ConditionalPredictor(nn.Module):

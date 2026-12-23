@@ -1,4 +1,4 @@
-# PreVer-Bias Pivot 实验计划（Mode A presence 闸 + LM/上下文消歧 + hybrid biasing）
+# JEPA-Bias Pivot 实验计划（Mode A presence 闸 + LM/上下文消歧 + hybrid biasing）
 
 > **Last updated**: 2026-12-22（pivot 定案日）。本计划是 proposal v1.7 的实验配套，取代旧的 Mode B 反事实差主线（`PHASE1_MODEB_EXPERIMENT_PLAN.md` 保留为 Mode B 负面结果的诊断记录）。
 > **主線定位**：Mode A presence 偵測（正面）+ LM/上下文消歧（聲學等價候選的語言消歧）+ hybrid biasing，E2E Whisper biasing vs SOTA-style baselines，ACL 投稿。
@@ -88,7 +88,7 @@ bias 词表 w (query) ──► Mode A acoustic presence gate (calibrated)
 ## 5. Mode A 闸校準（calibration）
 
 - **校准集**：held-out `pivot_cal` split（与 e2e 词表 disjoint blocks，respect train-on-test 隔离）。
-- **校准器**：isotonic / Platt（`prever_bias.models.calibrator`）。
+- **校准器**：isotonic / Platt（`jepa_bias.models.calibrator`）。
 - **阈值**：target FPR（1% / 5%）→ threshold；报告 ECE + FPR/TPR + operating threshold。
 - **已得结果（2026-12-22，full split）**：**utt-gate AUC 0.9877**、TPR 0.815 @ 1% FPR（θ_prob_iso=0.917）、TPR 0.90 @ 1% FPR；θ5*=0.8；word-level band θ*=0.7。
   - 注：utt-gate（utterance-level）远强于 disc head word-level（0.744）——presence 侦测在 utterance-level 更可靠。

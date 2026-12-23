@@ -9,7 +9,7 @@ report cannot drift from the actual runs. Pending sections carry ETAs only
 Regeneration (from the repo root)::
 
     A=<local artifacts dir>
-    R=/home/apoman/PreVer-Bias/outputs/experiments
+    R=/home/apoman/JEPA-Bias/outputs/experiments
     scp apoman@192.168.39.171:$R/v2_core/v2_summary__v2.md "$A"/
     scp "apoman@192.168.39.171:$R/v2_core/figures/*.png" "$A"/
     scp apoman@192.168.39.171:$R/ws4_scaling/scaling_curves.png "$A"/
@@ -267,9 +267,9 @@ def build_html(art: Path, generated: str) -> str:
 
     parts = [
         "<!DOCTYPE html><html lang='zh-Hant'><head><meta charset='utf-8'>",
-        "<title>PreVer-Bias v2.0 — Interim Report</title>",
+        "<title>JEPA-Bias v2.0 — Interim Report</title>",
         f"<style>{CSS}</style></head><body>",
-        "<h1>PreVer-Bias v2.0 — 中期報告（INTERIM）</h1>",
+        "<h1>JEPA-Bias v2.0 — 中期報告（INTERIM）</h1>",
         "<p class='small'>JEPA 校準式預測驗證闸 × SOTA biasing（AFG-Bias 式 CAR retrieval + "
         "plug-in 注入凍結 Whisper）— precision/false-accept。"
         f"生成時間：{generated}（overnight backstop tick）。</p>",
@@ -350,7 +350,7 @@ def build_html(art: Path, generated: str) -> str:
         "（本 interim 版已含 960h 三點，2026-12-23 02:55 CST 重新生成）。</li>"
         "</ul></div>",
         "<h2>5. Artifacts 與重現</h2>",
-        "<p class='small'>Server <code>~/PreVer-Bias/outputs/experiments/</code>："
+        "<p class='small'>Server <code>~/JEPA-Bias/outputs/experiments/</code>："
         "<code>v2_core/{v2_summary__v2.md, gate_metrics__v2.{json,csv}, v2_results__v2.json, "
         "v2_results__v2_tidy.csv, bootstrap_ci__v2.json, calibration_v2__v2.json, "
         "retrieval_diag__v2.json, figures/v2_*.png}</code>；"

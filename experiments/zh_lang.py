@@ -1,7 +1,7 @@
 """WS3 S3.3 — Simplified-Chinese language + evaluation primitives.
 
 zh counterpart of the EN evaluation stack (``whisper_asr.tokenize_words`` +
-``pivot_protocol`` + ``prever_bias.eval.e2e_eval``), keeping the SAME metric
+``pivot_protocol`` + ``jepa_bias.eval.e2e_eval``), keeping the SAME metric
 definitions with CER replacing WER where the unit changes:
 
 - ``tokenize_zh``      AISHELL transcripts are space-separated; strip spaces
@@ -32,7 +32,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from prever_bias.eval.e2e_eval import _alignment_ops, edit_distance
+from jepa_bias.eval.e2e_eval import _alignment_ops, edit_distance
 
 # ---------------------------------------------------------------------------
 # Window-duration calibration (WS3 S3.3)

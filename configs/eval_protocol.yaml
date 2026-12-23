@@ -4,8 +4,8 @@
 #
 # STRICTNESS: per-benchmark condition profiles live in
 # configs/experiment_conditions.yaml and are machine-checked by
-# prever_bias.eval.conditions (see docs/experiment_conditions.md).
-# Dataset ids must match prever_bias.benchmarks.DATASETS and
+# jepa_bias.eval.conditions (see docs/experiment_conditions.md).
+# Dataset ids must match jepa_bias.benchmarks.DATASETS and
 # configs/datasets.yaml (cross-checked in tests).
 
 metrics:

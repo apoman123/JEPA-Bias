@@ -49,7 +49,7 @@ import common
 from common import DATA_DIR, SAMPLE_RATE, SEGMENT_SECONDS, log
 from tts_backend import make_backend
 
-from prever_bias.data.insertion import InsertionPipeline
+from jepa_bias.data.insertion import InsertionPipeline
 
 VOCAB_ZH_NM = DATA_DIR / "vocab" / "vocab_zh_nm.json"
 SEGMENTS_DIR = DATA_DIR / "segments"

@@ -44,13 +44,13 @@ import scoring
 from common import OUT_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 
-from prever_bias.ablations.matrix import AblationLevel, AblationMatrix, AblationSpec, merge_overrides
-from prever_bias.ablations.runner import run_matrix
-from prever_bias.eval.verifier_eval import fpr_at_tpr, roc_auc, score_separation
-from prever_bias.models.text_tower import build_vocab
-from prever_bias.training.losses import anchor_weight_schedule, window_residual
-from prever_bias.training.masking import residual_normalize
-from prever_bias.training.train_verifier import (
+from jepa_bias.ablations.matrix import AblationLevel, AblationMatrix, AblationSpec, merge_overrides
+from jepa_bias.ablations.runner import run_matrix
+from jepa_bias.eval.verifier_eval import fpr_at_tpr, roc_auc, score_separation
+from jepa_bias.models.text_tower import build_vocab
+from jepa_bias.training.losses import anchor_weight_schedule, window_residual
+from jepa_bias.training.masking import residual_normalize
+from jepa_bias.training.train_verifier import (
     VerifierConfig,
     VerifierModel,
     set_global_seed,

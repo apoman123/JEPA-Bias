@@ -2,7 +2,7 @@
 
 import pytest
 
-from prever_bias.ablations.stats import (
+from jepa_bias.ablations.stats import (
     holm_bonferroni,
     mcnemar_pvalue,
     mean_std,

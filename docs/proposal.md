@@ -1,4 +1,4 @@
-# 論文提案：PreVer-Bias
+# 論文提案：JEPA-Bias
 ## JEPA 條件式潛在預測驗證器，用於精確門控（precision-gated）的 Contextual Biasing ASR
 
 | | |
@@ -19,12 +19,12 @@
 - **核心 novelty**：首次把「預測式驗證（predictive verification）」引入 biasing——「何時該推、推多大力」從調 hyperparameter 變成可學習、可校準、可給出 false-accept 概率控制的決策問題；同時用 JEPA 的模糊性保留特性直接 attack 同音詞/相似短語混淆。
 - **可行性**：base model 完全凍結（AFG-Bias 式 plug-and-play 整合路徑已被文獻驗證）；驗證器僅 ~50–100M 參數；訓練資料用成熟的 TTS 插入配方＋真實 false-accept 挖礦；單一實驗室運算量級可完成。
 - **投稿主線**：ASRU 2027 → TASLP 期刊擴展；壓縮版可擲 ICASSP 2028；stretch 目標 NeurIPS 2027／ICLR 2028（survey 發現 NeurIPS/ICML/ICLR 主會至今零篇 biasing 論文，JEPA 敘事是切入 general AI 會的現成橋樑）。
-- **v1.2 新增**：§6.5 robustness-first 消融矩陣（核心 A1–A6/A15–A17＋魯棒性 A7–A14/A18＋壓力測試 S1–S4＋統計協議：paired bootstrap/McNemar/Holm-Bonferroni）；§6.6 SOTA benchmark 對比（9 資料集統一協議、12 路線基線三層 registry：Tier 1 重跑/Tier 2 重實作/Tier 3 僅引用、pre-registration 可證偽預測）。對應程式碼：`prever_bias.ablations`、`prever_bias.benchmarks`、`configs/ablations.yaml`。
-- **v1.3 新增**：§6.6.5 條件對齊硬條款——所有比較 run 必須與對手 benchmark 條件逐維一致（dataset/split、base model、詞表協議、解碼模式、distractor 掃描、seeds、anti-context），由 `configs/experiment_conditions.yaml` ＋ `prever_bias.eval.conditions` 機械化檢查（CI 檔住）；偏差僅限宣告的延伸並進 ledger。同時完成資料集來源驗證（HF API/OpenSLR/GitHub，2026-12-21）與正名，新增 `scripts/download_datasets.py`（HF arrow 格式下載＋轉換，別台機器可跑）。
+- **v1.2 新增**：§6.5 robustness-first 消融矩陣（核心 A1–A6/A15–A17＋魯棒性 A7–A14/A18＋壓力測試 S1–S4＋統計協議：paired bootstrap/McNemar/Holm-Bonferroni）；§6.6 SOTA benchmark 對比（9 資料集統一協議、12 路線基線三層 registry：Tier 1 重跑/Tier 2 重實作/Tier 3 僅引用、pre-registration 可證偽預測）。對應程式碼：`jepa_bias.ablations`、`jepa_bias.benchmarks`、`configs/ablations.yaml`。
+- **v1.3 新增**：§6.6.5 條件對齊硬條款——所有比較 run 必須與對手 benchmark 條件逐維一致（dataset/split、base model、詞表協議、解碼模式、distractor 掃描、seeds、anti-context），由 `configs/experiment_conditions.yaml` ＋ `jepa_bias.eval.conditions` 機械化檢查（CI 檔住）；偏差僅限宣告的延伸並進 ledger。同時完成資料集來源驗證（HF API/OpenSLR/GitHub，2026-12-21）與正名，新增 `scripts/download_datasets.py`（HF arrow 格式下載＋轉換，別台機器可跑）。
 - **v1.5 更新（實驗後 2026-12-22）**：Gate 2 go/no-go 已執行——Mode B（反事實差）未達 CAR+0.03（AUC ~0.52、present≈nearmiss），且 9.75h→116h 資料規模學習曲線（10.7×、config-matched、3 seeds）證明規模救不了 Mode B（新增 §6.7）。觸發 §8 R1 備案並執行：論文定位改為 **Mode A presence 殘差偵測（正面：absent 可分、贏 CAR）＋ RQ3/RQ4 分析＋hybrid**，Mode B 列為 rigorous 負面結果（本身可發）。投稿主線改 **ACL**（§10）。
 - **v1.7 更新（pivot 定案 2026-12-22）**：expB 決定性測試（真 w′-inserted 音訊訓練判別頭、1000 near-miss 負例、零 gate leakage）確認 **RC1 根本限制**——即使有 proper 数据，聲學驗證分不开聲學等價的 ed-1/ed-2 近錯詞（pv-nearmiss 0.525、l_disc 平台 0.56/chance 0.693、表征無分離 w/w′ 的聲學信號），Mode B 聲學近錯詞判别確定走死（五重獨立證據：學習曲線／ED-sweep／D1 probe／Phase 1a 三機制／expB）。**pivot 定案為主軸（option A）**：Mode A presence 闸（校準 isotonic/Platt、陽性 0.74 present-vs-absent）決定注入哪些 bias 詞＋**LM/上下文消歧**（語言決定聲學等價候選——「聲學模糊、語言消歧」）＋hybrid biasing；E2E Whisper biasing 評測 vs SOTA-style baselines（no-biasing／CAR／always-boost、同协议、修 b_tokens=0 bug），rigorous 負面結果＋完整診斷鏈入論文（ACL analysis 貢獻），results 以 tables+figures 呈現。
 - **v1.8 更新（上下文特徵升级 2026-12-22）**：查實 pivot「LM/上下文消歧」實作是 **phoneme 編輯距離 heuristic**（`pivot_protocol.py` 的 `phonesim`/`first_pass_confirmation`——拿候选词与 first-pass hypothesis tokens 算 phoneme edit distance，**非真 LM**）。phonetic 相似分不开 phonetically 等價的近錯詞（w vs w′ 正因語音相似才是 near-miss）——掉進 RC1 同坑，這解釋 hybrid recall 掉到 0.12–0.13（gate-only b3u_modea_utt 0.23–0.31）。升级為**真語言/語意上下文特徵**：① **linguistic context window**（first-pass transcript 插入點週邊 ±K 詞，捕捉上下文關係）、② **真 LM 語境適當性分數**（pretrained LM scoring P(w|context)，取代 phonesim，捕捉語意）、③ **聲學闸（Mode A，AUC 0.9877）×LM 語境融合**；新增 **near-miss 消歧评测任务**（context 能否_resolve w vs w′）。完整实验：E2E biasing＋near-miss＋ablations（context on/off、LM type、fusion、window K）＋3 seeds＋SOTA 对比。**这补上「聲學模糊、語言消歧」claim 与实作的落差——语言消歧从此名实相符，并直接 attack RC1（声学等价词靠语言而非声学决定）。**
-- **v2.0 更新（方向重新錨定 2026-12-22）**：經深度 survey + 使用者決策，**重新錨定回核心主軸**——不重造 recall/retrieval 紅海（BR-ASR/RECAST 已 SOTA），而是**把 JEPA 校準式預測驗證加在 SOTA biasing（AFG-Bias 式 CAR retrieval + plug-in 整合）之上，專攻領域公認瓶頸 precision/false-accept**：當今所有 gating 全是 heuristic（AFG-Bias BCE gate、UGPCB entropy gate、Adaptive CATT detector、CTC-WS spotter score）——無一把校准、無 false-accept 概率保證。PreVer-Bias 給這個 gate 缺的**概率原理**：JEPA 條件式預測殘差 → 校準成 P(在場) → 目標 false-accept 率下運行（詳見 §1.2/§3/§4.3）。**實測支撐**：Mode A presence 闸有效（disc head 0.744、utt-gate AUC 0.9877、TPR 0.815–0.90 @ 1% FPR）、CAR 基線已重現、E2E 協議修復（b_tokens>0）、校準基建就緒。**誠實邊界**：near-miss 聲學消歧（RC1，expB 決定性：真 w′-inserted 訓練下 pv-nearmiss 0.525、l_disc 平台 0.56）列為 rigorous 負面/邊界結果入論文——「聲學模糊、語言消歧」在 context informative 時成立、random-background insertion 時信息論為空。
+- **v2.0 更新（方向重新錨定 2026-12-22）**：經深度 survey + 使用者決策，**重新錨定回核心主軸**——不重造 recall/retrieval 紅海（BR-ASR/RECAST 已 SOTA），而是**把 JEPA 校準式預測驗證加在 SOTA biasing（AFG-Bias 式 CAR retrieval + plug-in 整合）之上，專攻領域公認瓶頸 precision/false-accept**：當今所有 gating 全是 heuristic（AFG-Bias BCE gate、UGPCB entropy gate、Adaptive CATT detector、CTC-WS spotter score）——無一把校准、無 false-accept 概率保證。JEPA-Bias 給這個 gate 缺的**概率原理**：JEPA 條件式預測殘差 → 校準成 P(在場) → 目標 false-accept 率下運行（詳見 §1.2/§3/§4.3）。**實測支撐**：Mode A presence 闸有效（disc head 0.744、utt-gate AUC 0.9877、TPR 0.815–0.90 @ 1% FPR）、CAR 基線已重現、E2E 協議修復（b_tokens>0）、校準基建就緒。**誠實邊界**：near-miss 聲學消歧（RC1，expB 決定性：真 w′-inserted 訓練下 pv-nearmiss 0.525、l_disc 平台 0.56）列為 rigorous 負面/邊界結果入論文——「聲學模糊、語言消歧」在 context informative 時成立、random-background insertion 時信息論為空。
 
 ---
 
@@ -33,7 +33,7 @@
 1. [背景與動機：三條曲線交會的地方就是論文](#1-背景與動機)
 2. [研究問題定義](#2-研究問題定義)
 3. [核心想法：從「相似度比對」到「預測式驗證」](#3-核心想法)
-4. [方法設計：PreVer-Bias 三組件](#4-方法設計)
+4. [方法設計：JEPA-Bias 三組件](#4-方法設計)
 5. [為什麼是 JEPA 而不是對比學習：證據對照](#5-為什麼是-jepa)
 6. [實驗設計](#6-實驗設計)
 7. [成功標準（可證偽）](#7-成功標準)
@@ -108,7 +108,7 @@ $$\max \; \text{B-WER 改善} \quad \text{s.t.} \quad \text{U-WER 退化} \le \e
 
 ### 2.2 對接 Survey §7 開放問題
 
-| Survey 編號 | 問題 | PreVer-Bias 如何 attack |
+| Survey 編號 | 問題 | JEPA-Bias 如何 attack |
 |---|---|---|
 | **P3**（★主戰場） | Over-biasing / false accept / anti-context 只有 heuristics，沒有原理；false accept 無概率保證；幻覺率-vs-詞表規模曲線沒人量化 | 預測殘差 → 校準 → 「在目標 false-accept 率下運行」的門控；順帶產出首條「驗證器分數 vs 詞表規模」的定量曲線 |
 | **P6** | 同音詞、多發音、發音-拼寫脫節；GA loss 觀察到 adapter 分不清相似 bias 短語 | JEPA 軟目標保留聲學模糊性（S-JEPA 證據）＋ Mode B 反事實殘差差專門拉開「語音相同但詞不同」的決策邊界，而非在 embedding 空間強行分離 |
@@ -141,12 +141,12 @@ JEPA 問的是另一個問題：**「假設這個詞真的在裡，給定上下�
 
 ### 3.2 與最相近工作的差異（novelty 防守）
 
-| 相近工作 | 它們做什麼 | PreVer-Bias 的不同 |
+| 相近工作 | 它們做什麼 | JEPA-Bias 的不同 |
 |---|---|---|
 | AFG-Bias（IS 2026） | 手工餘弦比對＋LSTM＋閘門＋sparse mask，注入凍結 LLM-ASR | 把「比對」換成「條件預測殘差」；門控分數經校準、有 false-accept 概率控制；保留其 plug-and-play 整合骨架（工程上已被驗證的路） |
-| BR-ASR（IS 2025） | speech-bias **對比學習**檢索＋curriculum | 對比學習把相似候選強行拉開——同音詞場景下這正是錯誤來源；PreVer-Bias 不用對比目標，模糊性保留到決策層（§5 有受控比較設計） |
-| JELAR（2026-09） | JEPA 表徵監督 LALM 的**訓練期**潛在推理目標 | PreVer-Bias 把預測殘差用作**解碼時**的驗證信號，決定 biasing 注入與否——應用場景與信號用法皆不同 |
-| SpeechJEPA / Audio-JEPA 等 SSL 工作 | 學通用表徵，下游評 SUPERB/X-ARES | 它們不碰 biasing；PreVer-Bias 是第一個把 JEPA 預測機制用作「詞在不在場」判別器的設計，且正面處理 Audio-JEPA 自報的 fine-grained 弱點 |
+| BR-ASR（IS 2025） | speech-bias **對比學習**檢索＋curriculum | 對比學習把相似候選強行拉開——同音詞場景下這正是錯誤來源；JEPA-Bias 不用對比目標，模糊性保留到決策層（§5 有受控比較設計） |
+| JELAR（2026-09） | JEPA 表徵監督 LALM 的**訓練期**潛在推理目標 | JEPA-Bias 把預測殘差用作**解碼時**的驗證信號，決定 biasing 注入與否——應用場景與信號用法皆不同 |
+| SpeechJEPA / Audio-JEPA 等 SSL 工作 | 學通用表徵，下游評 SUPERB/X-ARES | 它們不碰 biasing；JEPA-Bias 是第一個把 JEPA 預測機制用作「詞在不在場」判別器的設計，且正面處理 Audio-JEPA 自報的 fine-grained 弱點 |
 
 **Novelty 檢索確認（2026-12-20）**：arXiv/網頁檢索「JEPA × contextual biasing / hotword verification」無任何先例；biasing 文獻中亦無 predictive-coding 式驗證器。投稿前建議再跑一次 arXiv alert 與 jepa.wiki 確認（§8 R4）。
 
@@ -464,7 +464,7 @@ LM shallow fusion（cbias 下唯一跨模型跨域穩定者，必須打）、CTC
 1. 每個消融都要能回答「這個設計選擇在什麼條件下會壞」，而不是只報「加了更好」。
 2. 每 config ≥3 seeds（Gate 4），報 mean ± std ＋ paired bootstrap 95% CI（統計協議見 §6.5.4）。
 3. Robustness 軸 ＝ 提案 §12.9「坑」× survey 的魯棒性缺口（P9：噪聲/遠場/長音頻無人評；P10：詞表漂移）。
-4. 消融矩陣以宣告性 YAML 定義（`configs/ablations.yaml`），runner／統計／聚合實作在 `prever_bias.ablations`（本 repo 已落地，見 `docs/ablations.md`）。
+4. 消融矩陣以宣告性 YAML 定義（`configs/ablations.yaml`），runner／統計／聚合實作在 `jepa_bias.ablations`（本 repo 已落地，見 `docs/ablations.md`）。
 
 #### 6.5.1 核心消融（設計選擇）
 
@@ -509,7 +509,7 @@ LM shallow fusion（cbias 下唯一跨模型跨域穩定者，必須打）、CTC
 - **occurrence 級決策**：McNemar 檢定（gate verified/not × 方法對）；小樣本精確二項、大樣本常數近似＋連續性修正。
 - **驗證器指標**：AUC 報 bootstrap CI；ECE 報每 bin 計數（避免空 bin 誤讀）。
 - **多重比較**：A 矩陣家族內 p 值做 Holm-Bonferroni 校正（報調整後 α）。
-- **重現帳本**：每條結果綁定 config hash＋seed＋資料版本（`prever_bias.ablations.runner` 自動生成）。
+- **重現帳本**：每條結果綁定 config hash＋seed＋資料版本（`jepa_bias.ablations.runner` 自動生成）。
 
 ### 6.6 Benchmarks 與 SOTA 對比
 
@@ -558,12 +558,12 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 
 **關鍵引用數字**（僅定位用，⚠ 不可比）：BR-ASR 2000 詞表 B-WER SOTA 2.8%/7.1%（相對改善 45%）、200K 詞表僅退化 0.3/2.9%；GLCLAP top-2 最優（top-10 反傷：Media KER 11.99→15.21）、GRPO KER 8.29、句准 72.99→85.78；AFG-Bias FireRedASR 相對 CER -51.0%、OSUM -74.1%、AISHELL-1 F1 +5.4；EHRA B-CER 39.16→16.96 且 O-CER 2.09→1.88；VISH Best-F1 +11.7；NAM+ in-domain -12.6% 但 OOD +20%（域外代價）；CBCB 國語 CER -31.2%、B-CER -52%。
 
-**M1 任務**：逐一驗證 Tier 2/3 的程式碼可用性（arXiv 頁＋GitHub＋作者頁），據實升降層；registry 以 `prever_bias.benchmarks.registry`（程式碼）為準，文件只是快照。
+**M1 任務**：逐一驗證 Tier 2/3 的程式碼可用性（arXiv 頁＋GitHub＋作者頁），據實升降層；registry 以 `jepa_bias.benchmarks.registry`（程式碼）為準，文件只是快照。
 
 #### 6.6.3 對比協議
 
 1. **統一 harness**：cbias 式固定 base model × 固定詞表構造 × 固定 distractor 取樣種子 × 固定指標集（`configs/eval_protocol.yaml`）。
-2. **主表**：行＝方法（PreVer-Bias＋Tier 1＋Tier 2 重實作），列＝資料集 × {B-WER, U-WER, WER, anti-context, occurrence KER, hotword F1} ＋ RTF；cell＝mean ± std（3 seeds），bootstrap CI 進附錄。
+2. **主表**：行＝方法（JEPA-Bias＋Tier 1＋Tier 2 重實作），列＝資料集 × {B-WER, U-WER, WER, anti-context, occurrence KER, hotword F1} ＋ RTF；cell＝mean ± std（3 seeds），bootstrap CI 進附錄。
 3. **魯棒性圖**：gate precision（FPR@固定 recall）vs N 曲線（A12）；SNR 掃描曲線（A9）；發聲人保留長條圖（A11）。
 4. **校準圖**：每個 α 運行點的 reliability diagram（A14）。
 5. **消融表**：A1–A18 全矩陣 × ≥3 seeds，Holm-Bonferroni 調整後 p 值。
@@ -573,7 +573,7 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 
 為防止「事後圓 Story」，開跑前寫下預測（runner 會把這些預測與結果一併入帳本）：
 
-- **P-a**：統一 harness 下，PreVer-Bias 的 B-WER 改善 ≥ AFG-Bias 重實作（Mode B 反事實差＋校準門控 vs 其手工 CAR 門控）。
+- **P-a**：統一 harness 下，JEPA-Bias 的 B-WER 改善 ≥ AFG-Bias 重實作（Mode B 反事實差＋校準門控 vs 其手工 CAR 門控）。
 - **P-b**：U-WER 退化 ≤ 0.2 絕對點（NAM+ 對照：其 OOD +20%）。
 - **P-c**：中文同音壓力集上，軟接地（A1-JEPA）≥ 對比路線（與提案 E 的正面對決）。
 - **P-d**：gate precision（FPR@95% recall）在 N 到 5000 前不退化（shallow fusion 對照：非單調）。
@@ -582,7 +582,7 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 
 ### 6.6.5 條件對齊硬條款（Rigor）
 
-**規則**：所有要用來與對手公開數字比較的 PreVer-Bias run，必須同時滿足該對手 benchmark 條件的**所有維度**——dataset＋split、base model 家族、詞表構造協議、distractor 掃描覆蓋、指標定義、解碼模式、seed 數、anti-context 回報。這個對齊由 `prever_bias.eval.conditions` **機械化檢查**（條件 profiles 在 `configs/experiment_conditions.yaml`，CI 檔住），不是文件層面的口頭 agreement。
+**規則**：所有要用來與對手公開數字比較的 JEPA-Bias run，必須同時滿足該對手 benchmark 條件的**所有維度**——dataset＋split、base model 家族、詞表構造協議、distractor 掃描覆蓋、指標定義、解碼模式、seed 數、anti-context 回報。這個對齊由 `jepa_bias.eval.conditions` **機械化檢查**（條件 profiles 在 `configs/experiment_conditions.yaml`，CI 檔住），不是文件層面的口頭 agreement。
 
 條件 profile 摘要（完整表與出處見 `docs/experiment_conditions.md`）：
 
@@ -683,15 +683,15 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 
 （2026-12-16 提案集，桌面 `contextual_biasing_asr_research_proposals.html`）
 
-| 既有提案 | PreVer-Bias 的關係 |
+| 既有提案 | JEPA-Bias 的關係 |
 |---|---|
-| **A** 幻覺度量＋聲學門控抑制 | A 問「幻覺率曲線長什麼樣、如何用聲學證據壓」；PreVer-Bias 給出具體的 learned verifier 實現＋校準理論鉤子——**A 的度量協議可直接復用到 RQ4** |
-| **C** Retrieval-aware biasing | 驗證器分數是檢索 top-k 的可學習門；C 的 recall@k→B-WER 損耗函數是 PreVer-Bias 接入檢索時的評測工具——互為補件 |
+| **A** 幻覺度量＋聲學門控抑制 | A 問「幻覺率曲線長什麼樣、如何用聲學證據壓」；JEPA-Bias 給出具體的 learned verifier 實現＋校準理論鉤子——**A 的度量協議可直接復用到 RQ4** |
+| **C** Retrieval-aware biasing | 驗證器分數是檢索 top-k 的可學習門；C 的 recall@k→B-WER 損耗函數是 JEPA-Bias 接入檢索時的評測工具——互為補件 |
 | **D** Biasing 強度校準理論 | 殘差→後驗 odds 修正正是 D 想要的「何時推、推多大力」的形式化載體；本論文是 D 的第一個具體實例 |
-| **E** 發音感知對比學習 | **路線對立點：**E 用對比學習對抗 prior suppression，PreVer-Bias 論點正是「對比會破壞同音模糊性」——RQ3 受控消融就是兩條路線的正面對決，無論誰贏都是好論文 |
-| **B** 統一評測基準 / **F** 串流 Pareto | 無衝突；B 的評測協議是 PreVer-Bias 的評測基建，F 是 PreVer-Bias 的串流擴展方向 |
+| **E** 發音感知對比學習 | **路線對立點：**E 用對比學習對抗 prior suppression，JEPA-Bias 論點正是「對比會破壞同音模糊性」——RQ3 受控消融就是兩條路線的正面對決，無論誰贏都是好論文 |
+| **B** 統一評測基準 / **F** 串流 Pareto | 無衝突；B 的評測協議是 JEPA-Bias 的評測基建，F 是 JEPA-Bias 的串流擴展方向 |
 
-**定位**：若把 A–F 看作六個獨立選題，PreVer-Bias 是「A 的度量＋D 的校準＋E 的反面路線」用一個 JEPA 骨架統一起來的方法論文——也是六案裡唯一有「新架構敘事」的案件，最接近能上 general AI 會的形態。
+**定位**：若把 A–F 看作六個獨立選題，JEPA-Bias 是「A 的度量＋D 的校準＋E 的反面路線」用一個 JEPA 骨架統一起來的方法論文——也是六案裡唯一有「新架構敘事」的案件，最接近能上 general AI 會的形態。
 
 ---
 
@@ -708,7 +708,7 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 - 實驗追蹤（wandb/tensorboard）；每個 RQ 一支 one-command 重現腳本（`scripts/run_rq*.sh`）
 
 ```
-prever-bias/
+jepa-bias/
 ├── configs/             # 每個實驗一份 YAML（encoder/verifier/eval）
 ├── data/
 │   ├── prep/            # 語料下載、重取樣、VAD 分段
@@ -914,7 +914,7 @@ prever-bias/
 
 ```python
 def train_step(batch, encoder, predictor, text_tower, gmm):
-    """One PreVer-Bias training step.
+    """One JEPA-Bias training step.
 
     Args:
         batch: dict with 'audio' (B,T), 'hotword_pos' (B,), 'hotword_nm'
@@ -1037,4 +1037,4 @@ def bias_with_verification(audio, hotword_list, base_asr, verifier,
 
 ---
 
-*PreVer-Bias 論文提案（Markdown 詳細版 v1.4）｜整理：Jarvis（Hermes Agent）｜2026-12-20｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP*
+*JEPA-Bias 論文提案（Markdown 詳細版 v1.4）｜整理：Jarvis（Hermes Agent）｜2026-12-20｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP*

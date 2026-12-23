@@ -1,6 +1,6 @@
 """Verifier v0 training + Gate 2 evaluation (proposal §12.3, RQ1).
 
-Trains the PreVer-Bias verifier (S-JEPA-style soft-grounded encoder +
+Trains the JEPA-Bias verifier (S-JEPA-style soft-grounded encoder +
 conditional predictor + text tower, Mode A/B residuals, GMM anchor) on the
 insertion train set, then measures the Gate-2 go/no-go criteria:
 
@@ -32,16 +32,16 @@ import scoring
 from common import OUT_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 
-from prever_bias.data.gmm import DiagonalGMM
-from prever_bias.eval.verifier_eval import ece, fpr_at_tpr, roc_auc, score_separation
-from prever_bias.models.calibrator import (
+from jepa_bias.data.gmm import DiagonalGMM
+from jepa_bias.eval.verifier_eval import ece, fpr_at_tpr, roc_auc, score_separation
+from jepa_bias.models.calibrator import (
     CalibratedGate,
     GateConfig,
     IsotonicCalibrator,
     PlattCalibrator,
 )
-from prever_bias.models.text_tower import build_vocab
-from prever_bias.training.train_verifier import (
+from jepa_bias.models.text_tower import build_vocab
+from jepa_bias.training.train_verifier import (
     VerifierConfig,
     VerifierModel,
     set_global_seed,
@@ -338,7 +338,7 @@ def main() -> int:
     checkpoint = VERIFIER_DIR / "checkpoint.pt"
     entropy = None
     if args.skip_train and checkpoint.exists():
-        from prever_bias.training.train_verifier import load_checkpoint
+        from jepa_bias.training.train_verifier import load_checkpoint
 
         model = load_checkpoint(checkpoint, vcfg, device=device)
         hist = {"history": {}, "val_history": []}

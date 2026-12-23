@@ -5,14 +5,14 @@ import math
 import numpy as np
 import pytest
 
-from prever_bias.eval.attribution import (
+from jepa_bias.eval.attribution import (
     attribution_table,
     hallucination_curve,
     pearson,
     residual_outcome_correlation,
     spearman,
 )
-from prever_bias.eval.verifier_eval import (
+from jepa_bias.eval.verifier_eval import (
     calibration_curve,
     ece,
     fpr_at_tpr,

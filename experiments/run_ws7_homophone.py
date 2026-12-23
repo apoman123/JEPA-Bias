@@ -172,7 +172,7 @@ def build_ctx_ws7(args: argparse.Namespace, need_model: bool = True,
 
         cmu = load_cmudict(ensure_cmudict(DATA_DIR / "cmu"))
         g2p = make_en_g2p(cmu)
-        from prever_bias.models.text_tower import build_vocab
+        from jepa_bias.models.text_tower import build_vocab
 
         words = sorted(
             set(vocab["core"]) | set(vocab["distractors"])
@@ -222,7 +222,7 @@ def build_ctx_ws7(args: argparse.Namespace, need_model: bool = True,
     ckpt_dir = Path(args.checkpoint_dir) if args.checkpoint_dir else cfg["ckpt"]
     model = None
     if need_model:
-        from prever_bias.training.train_verifier import (
+        from jepa_bias.training.train_verifier import (
             VerifierConfig, load_checkpoint,
         )
 
@@ -473,11 +473,11 @@ def fit_ws7_gates(blob: dict, target_fprs: tuple) -> dict:
     Returns:
         Dict with gate summaries + ``_fit`` calibrators + thresholds.
     """
-    from prever_bias.models.calibrator import (
+    from jepa_bias.models.calibrator import (
         CalibratedGate, GateConfig, IsotonicCalibrator,
     )
 
-    from prever_bias.eval.verifier_eval import fpr_at_tpr
+    from jepa_bias.eval.verifier_eval import fpr_at_tpr
 
     classes = blob["classes"]
     cand = blob["cand_words"]

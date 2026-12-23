@@ -45,9 +45,9 @@ import common
 import scoring
 from common import DATA_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
-from prever_bias.data.insertion import collate_scoring_batch
-from prever_bias.eval.verifier_eval import roc_auc, score_separation
-from prever_bias.training.train_verifier import (
+from jepa_bias.data.insertion import collate_scoring_batch
+from jepa_bias.eval.verifier_eval import roc_auc, score_separation
+from jepa_bias.training.train_verifier import (
     VerifierConfig,
     VerifierModel,
     load_checkpoint,

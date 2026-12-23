@@ -2,9 +2,9 @@
 
 import numpy as np
 
-from prever_bias.audio.resample import resample, speed_perturb
-from prever_bias.audio.vad import frame_energy, segment, speech_mask
-from prever_bias.data.synthetic import make_speech_like_bursts
+from jepa_bias.audio.resample import resample, speed_perturb
+from jepa_bias.audio.vad import frame_energy, segment, speech_mask
+from jepa_bias.data.synthetic import make_speech_like_bursts
 
 
 def test_resample_halves_length():

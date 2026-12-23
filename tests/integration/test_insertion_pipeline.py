@@ -3,13 +3,13 @@
 import numpy as np
 import torch
 
-from prever_bias.audio.frontend import LogMelFrontend
-from prever_bias.data.insertion import (
+from jepa_bias.audio.frontend import LogMelFrontend
+from jepa_bias.data.insertion import (
     InsertionPipeline,
     SyntheticTTSBackend,
     make_synthetic_hotwords,
 )
-from prever_bias.data.synthetic import make_synthetic_background
+from jepa_bias.data.synthetic import make_synthetic_background
 
 
 def _pipeline(seed=0):

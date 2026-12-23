@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from prever_bias.training.losses import (
+from jepa_bias.training.losses import (
     anchor_kl_loss,
     anchor_weight_schedule,
     margin_loss,
@@ -12,7 +12,7 @@ from prever_bias.training.losses import (
     verifier_loss,
     window_residual,
 )
-from prever_bias.training.masking import (
+from jepa_bias.training.masking import (
     apply_window_mask,
     estimate_window_frames,
     residual_normalize,

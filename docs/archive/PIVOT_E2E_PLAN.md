@@ -146,7 +146,7 @@ TTS 插入词区域」而非「词身份匹配」——与 RC1/D1（z_W 词级�
 ## 8. 复现
 
 ```bash
-# server ~/PreVer-Bias, GPU1 only
+# server ~/JEPA-Bias, GPU1 only
 export CUDA_VISIBLE_DEVICES=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
 .venv-gpu/bin/python experiments/run_pivot_e2e.py --stage all \
     --seeds 20261221 --n-sweep 0,100 --tag s1        # 单 seed headline

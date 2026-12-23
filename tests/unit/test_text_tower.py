@@ -4,8 +4,8 @@ import math
 
 import torch
 
-from prever_bias.data.hotwords import stub_char_for_symbol
-from prever_bias.models.text_tower import (
+from jepa_bias.data.hotwords import stub_char_for_symbol
+from jepa_bias.models.text_tower import (
     PhonemeSubwordTower,
     build_vocab,
     char_tokens,

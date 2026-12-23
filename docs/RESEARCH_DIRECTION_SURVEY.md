@@ -157,7 +157,7 @@
 ## 5. 方向建議（往哪個方向做）
 
 ### 主軸推薦：「JEPA 校準式預測驗證器做 precision-gated contextual biasing」
-- **核心敘事**：domain 瓶頸是 precision/false-accept，但所有 gating 是 heuristic、無概率原理。PreVer-Bias 用 **JEPA 條件式預測殘差 → 校準 presence 概率 → precision-gated biasing**，給領域缺的**校準 + false-accept 控制 + 聲學接地**。
+- **核心敘事**：domain 瓶頸是 precision/false-accept，但所有 gating 是 heuristic、無概率原理。JEPA-Bias 用 **JEPA 條件式預測殘差 → 校準 presence 概率 → precision-gated biasing**，給領域缺的**校準 + false-accept 控制 + 聲學接地**。
 - **JEPA 是主角**（校準驗證器/聲學接地），**不是 blind LLM 結合**。
 - **實測支撐**：Mode A 0.74–0.98、utt-gate AUC 0.9877、校準基建已有。
 - **analysis 貢獻**：Mode B 負面結果（near-miss 聲學不可消歧，RC1 五重證據）+「聲學模糊、語言消歧」严谨邊界。

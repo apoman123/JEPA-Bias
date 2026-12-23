@@ -199,7 +199,7 @@ def stage_nm_a(n_items: int = 240, seed: int = 70000) -> None:
         _load_npz,
         _save_npz,
     )
-    from prever_bias.data.insertion import InsertionPipeline
+    from jepa_bias.data.insertion import InsertionPipeline
     from tts_backend import make_backend
 
     out = DATA_DIR / "inserted" / NM_A_NAME

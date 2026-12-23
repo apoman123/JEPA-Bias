@@ -1,6 +1,6 @@
 """Condition-alignment checker (proposal §6.6.5 strictness clause).
 
-Every PreVer-Bias run compared against a competitor's published numbers must
+Every JEPA-Bias run compared against a competitor's published numbers must
 satisfy that competitor's benchmark conditions on every specified dimension
 (dataset+splits, base model, vocab protocol, distractor sweep, metrics,
 decoding modes, seeds, anti-context). ``check_alignment`` turns the YAML

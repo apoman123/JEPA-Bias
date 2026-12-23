@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 import torch
 
-from prever_bias.data.insertion import sample_negative_span_s
-from prever_bias.training.losses import (
+from jepa_bias.data.insertion import sample_negative_span_s
+from jepa_bias.training.losses import (
     margin_loss,
     phoneme_aligned_residual,
     verifier_loss,

@@ -3,18 +3,18 @@
 import numpy as np
 import torch
 
-from prever_bias.audio.frontend import LogMelFrontend
-from prever_bias.data.gmm import DiagonalGMM
-from prever_bias.data.hotwords import build_near_miss_pairs
-from prever_bias.data.insertion import (
+from jepa_bias.audio.frontend import LogMelFrontend
+from jepa_bias.data.gmm import DiagonalGMM
+from jepa_bias.data.hotwords import build_near_miss_pairs
+from jepa_bias.data.insertion import (
     InsertionPipeline,
     SyntheticTTSBackend,
     build_training_batch,
     make_synthetic_hotwords,
 )
-from prever_bias.data.synthetic import make_synthetic_background
-from prever_bias.models.text_tower import build_vocab
-from prever_bias.training.train_verifier import (
+from jepa_bias.data.synthetic import make_synthetic_background
+from jepa_bias.models.text_tower import build_vocab
+from jepa_bias.training.train_verifier import (
     VerifierConfig,
     VerifierModel,
     load_checkpoint,

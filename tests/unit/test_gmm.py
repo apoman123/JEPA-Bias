@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from prever_bias.data.gmm import DiagonalGMM
+from jepa_bias.data.gmm import DiagonalGMM
 
 
 def _two_blobs(n=200, d=4, sep=10.0, seed=0):

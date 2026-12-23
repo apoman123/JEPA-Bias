@@ -1,6 +1,6 @@
 """Unit tests: end-to-end biasing metrics (WER family, anti-context, KER)."""
 
-from prever_bias.eval.e2e_eval import (
+from jepa_bias.eval.e2e_eval import (
     anti_context_score,
     b_wer,
     edit_distance,

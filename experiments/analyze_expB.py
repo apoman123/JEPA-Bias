@@ -43,7 +43,7 @@ import scoring
 from common import DATA_DIR, log
 from diagnose_modeb import ED_STRATA, phoneme_ed
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
-from prever_bias.eval.verifier_eval import roc_auc, score_separation
+from jepa_bias.eval.verifier_eval import roc_auc, score_separation
 
 SCORE_KEYS = ("s", "disc_logit", "s_contrast")
 

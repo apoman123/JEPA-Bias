@@ -37,8 +37,8 @@ from common import DATA_DIR, SAMPLE_RATE, SEGMENT_SECONDS, log
 from g2p_cmudict import ensure_cmudict, g2p_coverage, load_cmudict, make_en_g2p
 from tts_backend import EdgeTTSBackend
 
-from prever_bias.data.download import rare_words_from_transcripts
-from prever_bias.data.insertion import InsertionPipeline
+from jepa_bias.data.download import rare_words_from_transcripts
+from jepa_bias.data.insertion import InsertionPipeline
 from tts_backend import make_backend
 
 RAW_DIR = common.REPO_ROOT / "data" / "raw" / "librispeech_rare5k"
@@ -97,7 +97,7 @@ def _decode_row_audio(row: dict) -> np.ndarray:
 
     import soundfile as sf
 
-    from prever_bias.audio.resample import resample
+    from jepa_bias.audio.resample import resample
 
     audio = row["audio"]
     raw = audio.get("bytes") if isinstance(audio, dict) else None

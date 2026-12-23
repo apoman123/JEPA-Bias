@@ -63,9 +63,9 @@ import scoring
 from common import DATA_DIR, OUT_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 
-from prever_bias.eval.verifier_eval import fpr_at_tpr, roc_auc
-from prever_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
-from prever_bias.training.train_verifier import VerifierConfig, load_checkpoint
+from jepa_bias.eval.verifier_eval import fpr_at_tpr, roc_auc
+from jepa_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
+from jepa_bias.training.train_verifier import VerifierConfig, load_checkpoint
 from run_e2e import build_bias_lists, make_nm_map
 from whisper_asr import WhisperASR, tokenize_words
 
@@ -199,7 +199,7 @@ def build_ctx(args: argparse.Namespace, need_model: bool = True,
     vocab = common.read_json(DATA_DIR / "vocab" / "vocab.json")
     cmu = load_cmudict(ensure_cmudict(DATA_DIR / "cmu"))
     g2p = make_en_g2p(cmu)
-    from prever_bias.models.text_tower import build_vocab
+    from jepa_bias.models.text_tower import build_vocab
 
     words = sorted(
         set(vocab["core"]) | set(vocab["distractors"])
@@ -1359,7 +1359,7 @@ def stage_smoke(args: argparse.Namespace) -> int:
     Returns:
         Exit code (0 ok, 1 when the skeleton fails the smoke criteria).
     """
-    from prever_bias.eval.e2e_eval import hotword_recall_f1
+    from jepa_bias.eval.e2e_eval import hotword_recall_f1
 
     args.limit_pos = args.limit_pos or 12
     args.limit_anti = args.limit_anti or 8

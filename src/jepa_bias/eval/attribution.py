@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from prever_bias.eval.verifier_eval import _average_ranks
+from jepa_bias.eval.verifier_eval import _average_ranks
 
 
 def pearson(x: np.ndarray, y: np.ndarray) -> float:

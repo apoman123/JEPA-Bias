@@ -14,9 +14,9 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-from prever_bias.audio.frontend import LogMelFrontend
-from prever_bias.models.text_tower import build_vocab, char_tokens, encode_sequences, stub_g2p
-from prever_bias.training.train_verifier import VerifierConfig, VerifierModel
+from jepa_bias.audio.frontend import LogMelFrontend
+from jepa_bias.models.text_tower import build_vocab, char_tokens, encode_sequences, stub_g2p
+from jepa_bias.training.train_verifier import VerifierConfig, VerifierModel
 
 B = 2
 N_CTRL = 2

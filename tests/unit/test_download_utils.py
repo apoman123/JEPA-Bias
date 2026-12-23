@@ -8,7 +8,7 @@ import tarfile
 import numpy as np
 import pytest
 
-from prever_bias.data.download import (
+from jepa_bias.data.download import (
     FALLBACK_HOMOPHONES,
     entity_like_words,
     lhotse_cut_fields,

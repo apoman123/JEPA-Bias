@@ -207,7 +207,7 @@ CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python experiments/diagnose_modeb_edsweep.p
 4. P3 s_contrast 全 chance（0.490–0.499），即使 l_ced 收斂（0.73→0.03）：CED 在 ced_proj 空間制造的 separation 與 presence 不相關。
 → **§5 誠實边界維持**：聲學近全等的 ed-1/2 近錯詞，三種獨立機制修復（ learned head / phoneme pooling / CED 對比計分）皆失敗，負結果進一步加固；v1.5 pivot（Mode A + LM 消歧）仍是正確路線。
 
-**重現**（server ~/PreVer-Bias，GPU1）：
+**重現**（server ~/JEPA-Bias，GPU1）：
 ```
 CUDA_VISIBLE_DEVICES=1 OMP_NUM_THREADS=2 .venv-gpu/bin/python experiments/train_verifier_exp.py \
     --steps 4000 --seed 20261221 [--include-negatives] [--disc-head] [--lam-c 1.0] [--residual-mode phoneme_max] \

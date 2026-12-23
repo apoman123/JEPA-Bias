@@ -8,8 +8,8 @@ drift, and every dataset must carry a verified download source.
 import yaml
 import pytest
 
-from prever_bias.benchmarks import DATASETS
-from prever_bias.data.download import load_manifest, manifest_stats
+from jepa_bias.benchmarks import DATASETS
+from jepa_bias.data.download import load_manifest, manifest_stats
 
 REPO_MANIFEST = "configs/datasets.yaml"
 REPO_PROTOCOL = "configs/eval_protocol.yaml"

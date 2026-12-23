@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import torch
 
-from prever_bias.models.context_scorer import (
+from jepa_bias.models.context_scorer import (
     ClozeContextScorer,
     FusedContextScorer,
     LexicalTraceScorer,

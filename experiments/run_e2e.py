@@ -8,7 +8,7 @@ protocol, same fusion path):
                       the "inject everything" strategy)
 - ``b2_car_gate``     AFG-Bias-style CAR heuristic gate (simplified
                       reimplementation) + sparse-mask fusion
-- ``b3_prever``       PreVer-Bias Mode B gate + calibrated target-FPR
+- ``b3_prever``       JEPA-Bias Mode B gate + calibrated target-FPR
                       threshold + sparse-mask fusion
 
 Metric mapping for the insertion protocol (documented deviation from the
@@ -42,8 +42,8 @@ import scoring
 from common import OUT_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 
-from prever_bias.data.hotwords import distractor_sampling
-from prever_bias.eval.e2e_eval import (
+from jepa_bias.data.hotwords import distractor_sampling
+from jepa_bias.eval.e2e_eval import (
     anti_context_score,
     b_wer,
     hotword_recall_f1,
@@ -51,8 +51,8 @@ from prever_bias.eval.e2e_eval import (
     u_wer,
     wer,
 )
-from prever_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
-from prever_bias.training.train_verifier import VerifierConfig, load_checkpoint
+from jepa_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
+from jepa_bias.training.train_verifier import VerifierConfig, load_checkpoint
 from whisper_asr import WhisperASR, tokenize_words
 
 E2E_DIR = OUT_DIR / "e2e"
@@ -433,7 +433,7 @@ def main() -> int:
     vocab = common.read_json(common.DATA_DIR / "vocab" / "vocab.json")
     cmu = load_cmudict(ensure_cmudict(common.DATA_DIR / "cmu"))
     g2p = make_en_g2p(cmu)
-    from prever_bias.models.text_tower import build_vocab
+    from jepa_bias.models.text_tower import build_vocab
 
     words = sorted(
         set(vocab["core"]) | set(vocab["distractors"])

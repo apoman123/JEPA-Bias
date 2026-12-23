@@ -1,6 +1,6 @@
 # 資料集：下載、轉換、對齊（提案 §6.6.1；docs 快照，source of truth 見下）
 
-**Source of truth**：`configs/datasets.yaml`（manifest）＋ `prever_bias.benchmarks.registry.DATASETS`
+**Source of truth**：`configs/datasets.yaml`（manifest）＋ `jepa_bias.benchmarks.registry.DATASETS`
 （程式碼）＋ `configs/eval_protocol.yaml`（協議）。三者 id 由 unit tests 交叉把關
 （`tests/unit/test_datasets_manifest.py`）——**實驗與對手用同一批資料集是機械化保證的，不是口頭承諾。**
 
@@ -62,7 +62,7 @@ extra          str    JSON（chapter/cut id 等來源 metadata）
 ## 在別台機器上的操作
 
 ```bash
-git clone https://github.com/apoman123/PreVer-Bias.git && cd PreVer-Bias
+git clone https://github.com/apoman123/JEPA-Bias.git && cd JEPA-Bias
 uv sync
 uv run python scripts/download_datasets.py --list            # manifest＋統計
 uv run python scripts/download_datasets.py --plan            # 下載計劃（含 resume 狀態）

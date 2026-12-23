@@ -4,8 +4,8 @@
 > **Last updated**: 2026-12-23 01:10 CST（wave-1 完成：P1.x/P2.x/P3.1/P3.2/P3.4 打勾；P3.3 部分（N=500/1000 wave-2 跑中）；結果見 `V2_FULL_EXPERIMENT_PROGRAM.md` WS1 節）
 > **主軸**：把 **JEPA 校準式預測驗證器**以 **plug-in 方式加在 SOTA biasing 骨架（AFG-Bias 式 CAR retrieval + 注入凍結 Whisper）之上**，專攻領域公認瓶頸——**precision/false-accept/over-biasing**（當今所有 gating 全是 heuristic、無校準、無 false-accept 概率保證）。不重造 recall/retrieval 紅海。
 > **算力**: RTX PRO 6000 Blackwell（97887 MiB），**只用 GPU1**（`CUDA_VISIBLE_DEVICES=1`）；GPU0 他人使用勿動
-> **工作流**: 本地 `~/PreVer-Bias` develop → `git push` → server（551a-t, apoman@**192.168.39.171**）`git pull` → 跑實驗
-> **資料**: `/data/apoman/PreVer-Bias/`（symlink 回 repo）
+> **工作流**: 本地 `~/JEPA-Bias` develop → `git push` → server（551a-t, apoman@**192.168.39.171**）`git pull` → 跑實驗
+> **資料**: `/data/apoman/JEPA-Bias/`（symlink 回 repo）
 > **圖表**: 一律 Python matplotlib（base64 embed 進 HTML report）
 > **歷史 plan**（如為歷史記錄）：`archive/PHASE1_MODEB_EXPERIMENT_PLAN.md`（Mode B 診斷）、`archive/PIVOT_EXPERIMENT_PLAN.md`（pivot E2E）、`archive/CONTEXT_DISAMBIQ_PLAN.md`（context 特徵）——其結論已整合進本 plan 与 proposal v2.0
 
@@ -31,9 +31,9 @@
 | Mode A presence 闸（disc head） | ✅ present-vs-absent **0.744**、BCE 收斂 ~0.01 | `train_verifier_exp.py`（`--disc-head`） |
 | utt-gate（utterance-level presence） | ✅ AUC **0.9877**、TPR 0.815–0.90 @ 1% FPR | pivot 校準产出 |
 | CAR 基線（AFG-Bias-style retrieval） | ✅ 已重現（滑窗 cosine + max-mean） | `experiments/car_baseline.py` |
-| 校準基建（isotonic/Platt + target-FPR） | ✅ 就緒 | `prever_bias/models/calibrator.py` |
+| 校準基建（isotonic/Platt + target-FPR） | ✅ 就緒 | `jepa_bias/models/calibrator.py` |
 | E2E 協議（b_tokens>0 修復） | ✅ reference 含 spoken hotword | `experiments/pivot_protocol.py` |
-| S-JEPA encoder + 條件式預測器 | ✅ 已預訓練 | `prever_bias/models/{encoder,predictor}.py` |
+| S-JEPA encoder + 條件式預測器 | ✅ 已預訓練 | `jepa_bias/models/{encoder,predictor}.py` |
 | 插入資料管线（train/gate/e2e） | ✅ train=3000/gate=1800/e2e_pos=400/e2e_anti=300 | `experiments/data/inserted/` |
 
 ---

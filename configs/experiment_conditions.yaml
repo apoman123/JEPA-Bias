@@ -1,12 +1,12 @@
 # =============================================================================
 # Experiment condition profiles (proposal §6.6.5 strictness clause)
 #
-# RIGOR RULE: every run of PreVer-Bias that is compared against a competitor's
+# RIGOR RULE: every run of JEPA-Bias that is compared against a competitor's
 # published numbers must satisfy that competitor's benchmark conditions on
 # EVERY specified dimension: dataset+splits, base model family, vocab
 # construction protocol, distractor sweep coverage, metric definitions,
 # decoding modes reported, seed count, anti-context reporting. The checker in
-# `prever_bias.eval.conditions` enforces this mechanically (unit-tested);
+# `jepa_bias.eval.conditions` enforces this mechanically (unit-tested);
 # deviations are only allowed as DECLARED EXTENSIONS (never substitutions) and
 # must be recorded in the experiment ledger (config hash).
 #

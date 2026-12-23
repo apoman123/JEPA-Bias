@@ -59,7 +59,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from prever_bias.data.download import zh_hotword_candidates  # noqa: E402
+from jepa_bias.data.download import zh_hotword_candidates  # noqa: E402
 
 DATA_ROOT = REPO_ROOT / "data"
 RAW_DIR = DATA_ROOT / "raw" / "aishell1"

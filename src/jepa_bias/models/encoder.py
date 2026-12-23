@@ -121,7 +121,7 @@ class MaskedLatentPredictor(nn.Module):
     Predicts the target encoder's latents at masked positions from the
     visible context states via a small Transformer decoder over window
     position queries. Used for the S-JEPA pretraining objective; the
-    *conditional* verifier predictor lives in :mod:`prever_bias.models.predictor`.
+    *conditional* verifier predictor lives in :mod:`jepa_bias.models.predictor`.
     """
 
     def __init__(

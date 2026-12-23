@@ -8,7 +8,7 @@
 | 檔案 | 職責 |
 |---|---|
 | `configs/experiment_conditions.yaml` | 7 個對手條件 profiles（cbias_unified / afg_bias / dyn_vocab / cbcb / sap2 / keyasrbench / llm_hb）＋ our_protocol 偏差規則 |
-| `src/prever_bias/eval/conditions.py` | `load_profiles` / `RunSpec` / `check_alignment` / `check_against_all` / `pending_items` |
+| `src/jepa_bias/eval/conditions.py` | `load_profiles` / `RunSpec` / `check_alignment` / `check_against_all` / `pending_items` |
 | `configs/eval_protocol.yaml` | 統一協議（指標、decoding、distractor 掃描、anti-context、seeds、詞表協議） |
 | `tests/unit/test_conditions.py` | 對齊檢查的 unit tests（含「profile 引用的 dataset 必須存在於 registry」） |
 
@@ -26,7 +26,7 @@
 ## 使用方式
 
 ```python
-from prever_bias.eval.conditions import RunSpec, check_alignment, load_profiles, pending_items
+from jepa_bias.eval.conditions import RunSpec, check_alignment, load_profiles, pending_items
 
 profiles = load_profiles("configs/experiment_conditions.yaml")
 run = RunSpec(

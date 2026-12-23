@@ -2,7 +2,7 @@
 
 import pytest
 
-from prever_bias.ablations.matrix import (
+from jepa_bias.ablations.matrix import (
     FAMILIES,
     AblationLevel,
     AblationMatrix,

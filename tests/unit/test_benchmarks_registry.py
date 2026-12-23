@@ -2,7 +2,7 @@
 
 import pytest
 
-from prever_bias.benchmarks.registry import (
+from jepa_bias.benchmarks.registry import (
     BASELINES,
     DATASETS,
     TIER_STRATEGY,

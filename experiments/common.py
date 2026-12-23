@@ -1,7 +1,7 @@
-"""Shared paths, GPU guard, and IO helpers for PreVer-Bias experiments.
+"""Shared paths, GPU guard, and IO helpers for JEPA-Bias experiments.
 
 Experiment code lives under ``experiments/`` and is deliberately kept out of
-the ``src/prever_bias`` package: it drives the repo's pipeline modules at
+the ``src/jepa_bias`` package: it drives the repo's pipeline modules at
 scaled-down experimental configurations (see experiments/PLAN.md).
 
 Every GPU experiment must pin exactly one visible GPU via
@@ -68,7 +68,7 @@ def set_seed(seed: int) -> None:
     Args:
         seed: Integer seed.
     """
-    from prever_bias.training.train_verifier import set_global_seed
+    from jepa_bias.training.train_verifier import set_global_seed
 
     set_global_seed(seed)
     import torch

@@ -1,4 +1,4 @@
-# PreVer-Bias 實驗執行 Plan（2026-12-21）
+# JEPA-Bias 實驗執行 Plan（2026-12-21）
 
 ## 目標
 
@@ -73,7 +73,7 @@ RQ1-RQ4 + 消融矩陣 + 校準門控 + E2E 對比），驗證方法是否達到
   - B2 CAR-gate（AFG-Bias 式滑動窗餘弦比對重實作，Tier 2 路線，
     簡化版：同前端/同文本塔、token-level max 餘弦 + max-mean 聚合、
     同目標 FPR 校準）
-  - B3 PreVer-Bias（Mode B + 校準閘門 + fusion）
+  - B3 JEPA-Bias（Mode B + 校準閘門 + fusion）
 - 協議：distractor sweep N ∈ {0, 500, 1000, 2000}；
   指標：WER / B-WER / U-WER / hotword recall+F1 / occurrence KER /
   anti-context（false-accept 率）/ RTF

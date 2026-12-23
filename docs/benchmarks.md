@@ -1,7 +1,7 @@
 # Benchmarks 與 SOTA 對比 registry（提案 §6.6）
 
 對應論文提案 v1.2 §6.6。**程式碼是 source of truth**：
-`src/prever_bias/benchmarks/registry.py`；本文件與提案 §6.6 只是快照。
+`src/jepa_bias/benchmarks/registry.py`；本文件與提案 §6.6 只是快照。
 
 ## 誠實規則（寫進 code 的，不是口號）
 
@@ -19,7 +19,7 @@
 ## 使用方式
 
 ```python
-from prever_bias.benchmarks import (
+from jepa_bias.benchmarks import (
     BASELINES, DATASETS, comparison_plan, tier_summary,
     to_markdown_table, validate_registry,
 )
@@ -67,7 +67,7 @@ DATASETS["aishell1"].vocab_protocol       # 詞表構造協議
 
 | # | 預測 | 證偽時 |
 |---|---|---|
-| P-a | 統一 harness 下 PreVer-Bias B-WER 改善 ≥ AFG-Bias 重實作 | 如實記錄；觸發 §8 備案 |
+| P-a | 統一 harness 下 JEPA-Bias B-WER 改善 ≥ AFG-Bias 重實作 | 如實記錄；觸發 §8 備案 |
 | P-b | U-WER 退化 ≤ 0.2 絕對點（NAM+ 對照 OOD +20%） | 同上 |
 | P-c | 中文同音壓力集：軟接地 ≥ 對比路線 | 同上（RQ3 結論改寫） |
 | P-d | FPR@95% recall 在 N ≤ 5000 前不退化 | 同上 |

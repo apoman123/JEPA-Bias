@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from prever_bias.eval.conditions import (
+from jepa_bias.eval.conditions import (
     RunSpec,
     check_against_all,
     check_alignment,
@@ -122,7 +122,7 @@ def test_pending_items_exist(profiles):
 
 def test_profile_datasets_exist_in_registry(profiles):
     """Every profile dataset id is a registered dataset (no dangling refs)."""
-    from prever_bias.benchmarks import DATASETS
+    from jepa_bias.benchmarks import DATASETS
 
     for p in profiles.values():
         for d in p.datasets:

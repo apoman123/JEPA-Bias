@@ -1,6 +1,6 @@
 # =============================================================================
 # Ablation matrix (proposal §6.5, v1.2). Declarative: specs x levels x seeds.
-# Runner:  scripts/run_ablations.py  /  prever_bias.ablations.runner
+# Runner:  scripts/run_ablations.py  /  jepa_bias.ablations.runner
 # Stats:   paired bootstrap CI / McNemar / Holm-Bonferroni (§6.5.4)
 #
 # Override keys are dot-paths into the run config. The Gate-0 demo pipeline
@@ -15,7 +15,7 @@
 
 defaults:
   seeds: [0, 1, 2]
-  dataset: null          # bind per-run in M1+ (see prever_bias.benchmarks.DATASETS)
+  dataset: null          # bind per-run in M1+ (see jepa_bias.benchmarks.DATASETS)
   base_model: null       # bind per-run in M1+ (cbias protocol requires >= 2 bases)
 
 specs:

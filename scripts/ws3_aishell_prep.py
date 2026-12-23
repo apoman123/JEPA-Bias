@@ -45,7 +45,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from prever_bias.data.download import records_to_arrow, wav_bytes_from_array  # noqa: E402
+from jepa_bias.data.download import records_to_arrow, wav_bytes_from_array  # noqa: E402
 
 DATA_ROOT = REPO_ROOT / "data"
 RAW_DIR = DATA_ROOT / "raw" / "aishell1"
@@ -242,7 +242,7 @@ def stage_convert(force: bool = False, max_rows: int | None = None) -> dict | No
     Decodes every wav to float32 mono, resamples to 16 kHz when needed (the
     corpus is natively 16 kHz — resampling is a no-op safety net), re-encodes
     as 16-bit PCM, and writes ``data/hf/aishell1/`` via
-    :func:`prever_bias.data.download.records_to_arrow`. Wavs without a
+    :func:`jepa_bias.data.download.records_to_arrow`. Wavs without a
     transcript line are skipped (counted in stats).
 
     Args:
@@ -257,7 +257,7 @@ def stage_convert(force: bool = False, max_rows: int | None = None) -> dict | No
         log("convert: already converted (skip; --force to redo)")
         return json.loads(stats_path.read_text(encoding="utf-8"))
 
-    from prever_bias.audio.resample import resample
+    from jepa_bias.audio.resample import resample
     import soundfile as sf
 
     split_dirs = find_split_dirs()
@@ -387,7 +387,7 @@ def stage_segments(force: bool = False) -> None:
                 continue
             x = np.asarray(x, dtype=np.float32).reshape(-1)
             if sr != SAMPLE_RATE:
-                from prever_bias.audio.resample import resample
+                from jepa_bias.audio.resample import resample
                 x = resample(x, sr, SAMPLE_RATE)
             waveforms.append(x)
             items.append({

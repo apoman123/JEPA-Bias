@@ -10,7 +10,7 @@
 # set (proposal §6.7). Runs are serial (each ~5 min on GPU1) and skip
 # scales/seeds whose gate2_results.json already exists (resumable).
 #
-# Server-only (paths assume ~/PreVer-Bias + .venv-gpu). Usage:
+# Server-only (paths assume ~/JEPA-Bias + .venv-gpu). Usage:
 #   bash scripts/ws4_gate_ladder.sh 9h 116h        # small/medium first
 #   bash scripts/ws4_gate_ladder.sh 960h           # after pretraining done
 set -u

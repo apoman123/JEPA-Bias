@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from prever_bias.audio.frontend import LogMelFrontend, mel_filterbank
+from jepa_bias.audio.frontend import LogMelFrontend, mel_filterbank
 
 
 def test_filterbank_shape_and_nonnegative():

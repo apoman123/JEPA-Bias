@@ -3,8 +3,8 @@
 import pytest
 import torch
 
-from prever_bias.models.encoder import JEPAEncoder, MaskedLatentPredictor
-from prever_bias.models.predictor import ConditionalPredictor
+from jepa_bias.models.encoder import JEPAEncoder, MaskedLatentPredictor
+from jepa_bias.models.predictor import ConditionalPredictor
 
 
 def _mel(b=2, m=16, t=100):

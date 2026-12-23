@@ -139,7 +139,7 @@ SeACo 计数复验 ✓；过程中修复 1 bug（SeACo 文件名 `.txt` 扩展�
 ## 5. 复现命令（server）
 
 ```bash
-cd ~/PreVer-Bias && git fetch origin && git merge --ff-only origin/main   # 勿 rebase（他人 dirty 文件）
+cd ~/JEPA-Bias && git fetch origin && git merge --ff-only origin/main   # 勿 rebase（他人 dirty 文件）
 bash scripts/ws3_aishell_download.sh                     # 下载+嵌套解压（可断点续跑；已完成的机器会 skip）
 .venv-gpu/bin/python scripts/ws3_aishell_prep.py --stage verify    # ~2 min（141,925 wav 头部扫描）
 .venv-gpu/bin/python scripts/ws3_aishell_prep.py --stage convert   # ~6 min（141,600 records → arrow）

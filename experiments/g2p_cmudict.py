@@ -15,7 +15,7 @@ import re
 import urllib.request
 from pathlib import Path
 
-from prever_bias.models.text_tower import stub_g2p
+from jepa_bias.models.text_tower import stub_g2p
 
 CMU_URLS = [
     # verified 2026-12-21: SF mirror 200/3.7MB; cmu.edu + github mirrors as fallbacks
@@ -46,7 +46,7 @@ def ensure_cmudict(cache_dir: Path) -> Path:
     errors = []
     for url in CMU_URLS:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "PreVer-Bias-exp/0.1"})
+            req = urllib.request.Request(url, headers={"User-Agent": "JEPA-Bias-exp/0.1"})
             with urllib.request.urlopen(req, timeout=60) as r:
                 data = r.read()
             if len(data) < 1_000_000:

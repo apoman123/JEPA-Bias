@@ -1,8 +1,8 @@
-# PreVer-Bias
+# JEPA-Bias
 
 JEPA-based predictive verification for precision-gated contextual biasing ASR.
 
-Implementation of the research proposal **PreVer-Bias**: instead of hand-crafted
+Implementation of the research proposal **JEPA-Bias**: instead of hand-crafted
 acoustic-evidence gates (AFG-Bias-style cosine alignment, threshold heuristics),
 a *learned verifier* scores candidate hotwords with a **conditional latent
 prediction residual** — "if this hotword were really in this audio, could the
@@ -69,7 +69,7 @@ configs/            # smoke.yaml (CI), verifier_base.yaml (proposal §12 initial
 scripts/            # run_smoke.py, run_ablations.py, download_datasets.py, run_tests.sh, reproduce.sh
 docs/               # proposal (md/html) / architecture / proposal mapping / ablations /
                     # benchmarks / datasets / experiment_conditions / config / testing / roadmap
-src/prever_bias/
+src/jepa_bias/
 ├── audio/          # log-mel frontend, resampling, energy VAD
 ├── data/           # GMM anchor, synthetic corpus, insertion pipeline, hotword
 │                   # lists + near-miss generation, false-accept mining

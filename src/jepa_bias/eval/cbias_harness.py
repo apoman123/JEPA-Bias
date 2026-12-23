@@ -16,8 +16,8 @@ from typing import Callable, Iterable
 import numpy as np
 import yaml
 
-from prever_bias.data.hotwords import distractor_sampling
-from prever_bias.eval.e2e_eval import (
+from jepa_bias.data.hotwords import distractor_sampling
+from jepa_bias.eval.e2e_eval import (
     anti_context_score,
     b_wer,
     hotword_recall_f1,

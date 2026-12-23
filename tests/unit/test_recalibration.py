@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from prever_bias.eval.recalibration import (
+from jepa_bias.eval.recalibration import (
     ceiling_tie_mass,
     operating_point_frontier,
     rank_threshold,

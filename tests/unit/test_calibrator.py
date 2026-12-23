@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from prever_bias.models.calibrator import (
+from jepa_bias.models.calibrator import (
     CalibratedGate,
     GateConfig,
     IsotonicCalibrator,

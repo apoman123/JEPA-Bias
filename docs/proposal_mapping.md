@@ -7,7 +7,7 @@ Gate 判據、與本 repo 的對應位置及目前狀態。
 
 | 提案步驟 | 程式碼位置 | 狀態 |
 |---|---|---|
-| §12.0 Repo 骨架 | 整份 repo；`configs/`、`scripts/`、`src/prever_bias/`、`tests/` | ✅ 完成（Gate 0 smoke 可跑） |
+| §12.0 Repo 骨架 | 整份 repo；`configs/`、`scripts/`、`src/jepa_bias/`、`tests/` | ✅ 完成（Gate 0 smoke 可跑） |
 | §12.1 語料準備 | `data/synthetic.py`（合成）、`audio/vad.py`、`audio/resample.py` | ✅ 管線完成；真實語料下載待 M1 |
 | §12.1 詞表構造（不相交切分） | `data/hotwords.py: split_vocab / assert_disjoint` | ✅ 完成（頻率分層 70/10/20） |
 | §12.1 TTS 插入（SNR/擾動/RIR/位置） | `data/insertion.py: InsertionPipeline / SyntheticTTSBackend` | ✅ 管線完成；真實 TTS backend 待接（介面已定） |

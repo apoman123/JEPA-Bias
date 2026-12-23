@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Orchestrate the full PreVer-Bias experiment sequence after the data build.
+# Orchestrate the full JEPA-Bias experiment sequence after the data build.
 #
 # Sequence (idempotent — safe to restart at any point):
 #   1. wait for the data build (inserted/e2e_anti.npz + build log final line)

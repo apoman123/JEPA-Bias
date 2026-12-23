@@ -38,14 +38,14 @@ import common
 import scoring
 from common import DATA_DIR, OUT_DIR, SAMPLE_RATE, log
 
-from prever_bias.data.gmm import DiagonalGMM
-from prever_bias.models.encoder import JEPAEncoder, MaskedLatentPredictor
-from prever_bias.training.losses import (
+from jepa_bias.data.gmm import DiagonalGMM
+from jepa_bias.models.encoder import JEPAEncoder, MaskedLatentPredictor
+from jepa_bias.training.losses import (
     anchor_kl_loss,
     anchor_weight_schedule,
     prediction_loss,
 )
-from prever_bias.training.masking import apply_window_mask, window_key_mask, window_offsets
+from jepa_bias.training.masking import apply_window_mask, window_key_mask, window_offsets
 
 # Encoder/predictor architecture -- must match the verifier (EXP_CONFIG).
 ENC = dict(

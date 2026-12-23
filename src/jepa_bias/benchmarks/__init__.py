@@ -5,7 +5,7 @@ snapshots of this module. Tiers: 1 = rerun (public code), 2 = reimplement
 (open paper, sufficient spec), 3 = cite-only (closed/pending verification).
 """
 
-from prever_bias.benchmarks.registry import (
+from jepa_bias.benchmarks.registry import (
     BASELINES,
     DATASETS,
     BaselineSpec,

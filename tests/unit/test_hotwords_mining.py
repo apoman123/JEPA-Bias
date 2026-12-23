@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from prever_bias.data.hotwords import (
+from jepa_bias.data.hotwords import (
     assert_disjoint,
     bias_word_counts,
     build_near_miss_pairs,
@@ -14,10 +14,10 @@ from prever_bias.data.hotwords import (
     stub_char_for_symbol,
     vocab_stats,
 )
-from prever_bias.data.insertion import make_synthetic_hotwords
-from prever_bias.data.mining import audit_sample, mine_false_accepts, pool_summary
-from prever_bias.data.synthetic import make_synthetic_background, make_speech_like_bursts
-from prever_bias.models.text_tower import stub_g2p
+from jepa_bias.data.insertion import make_synthetic_hotwords
+from jepa_bias.data.mining import audit_sample, mine_false_accepts, pool_summary
+from jepa_bias.data.synthetic import make_synthetic_background, make_speech_like_bursts
+from jepa_bias.models.text_tower import stub_g2p
 
 
 def test_levenshtein():

@@ -36,9 +36,9 @@ import scoring
 from common import OUT_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 
-from prever_bias.eval.attribution import spearman
-from prever_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
-from prever_bias.training.train_verifier import VerifierConfig, load_checkpoint
+from jepa_bias.eval.attribution import spearman
+from jepa_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
+from jepa_bias.training.train_verifier import VerifierConfig, load_checkpoint
 
 ATTR_DIR = OUT_DIR / "attribution"
 MINE_POOL = common.DATA_DIR / "mined" / "pool.json"
@@ -121,7 +121,7 @@ def gate_on_mined(alpha: float = 0.01, max_items: int = 200) -> dict:
     vocab = common.read_json(common.DATA_DIR / "vocab" / "vocab.json")
     cmu = load_cmudict(ensure_cmudict(common.DATA_DIR / "cmu"))
     g2p = make_en_g2p(cmu)
-    from prever_bias.models.text_tower import build_vocab
+    from jepa_bias.models.text_tower import build_vocab
 
     words = sorted(
         set(vocab["core"]) | set(vocab["distractors"])

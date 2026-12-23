@@ -16,7 +16,7 @@
 # =============================================================================
 set -u
 
-DEST="${1:-$HOME/PreVer-Bias/data/raw/aishell1}"
+DEST="${1:-$HOME/JEPA-Bias/data/raw/aishell1}"
 N_CHUNKS="${2:-8}"
 BASE="https://www.openslr.org/resources/33"
 ARCHIVE="data_aishell.tgz"

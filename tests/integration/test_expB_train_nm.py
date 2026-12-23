@@ -28,10 +28,10 @@ if str(REPO_ROOT / "experiments") not in sys.path:
 
 import scoring  # noqa: E402  (experiments helper; needs sys.path above)
 
-from prever_bias.audio.frontend import LogMelFrontend
-from prever_bias.data.hotwords import build_near_miss_pairs
-from prever_bias.data.synthetic import make_synthetic_background
-from prever_bias.models.text_tower import build_vocab, stub_g2p
+from jepa_bias.audio.frontend import LogMelFrontend
+from jepa_bias.data.hotwords import build_near_miss_pairs
+from jepa_bias.data.synthetic import make_synthetic_background
+from jepa_bias.models.text_tower import build_vocab, stub_g2p
 
 # experiment-convention frontend/hop (scoring module constants: HOP=160)
 EXP_SR = 16000

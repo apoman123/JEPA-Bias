@@ -15,9 +15,9 @@
 | 檔案 | 職責 |
 |---|---|
 | `configs/ablations.yaml` | 全矩陣：22 specs（核心 A1–A6/A15–A17、魯棒性 A7–A14/A18、壓力 S1–S4） |
-| `src/prever_bias/ablations/matrix.py` | `load_matrix` / `merge_overrides`（dot-key 深合併）/ `expand_runs`（spec×level×seed）/ `sweep_spec` |
-| `src/prever_bias/ablations/stats.py` | `paired_bootstrap_ci` / `mcnemar_pvalue` / `holm_bonferroni` / `mean_std` |
-| `src/prever_bias/ablations/runner.py` | `run_matrix`（pipeline 注入＋聚合＋config hash 帳本）/ `config_hash` |
+| `src/jepa_bias/ablations/matrix.py` | `load_matrix` / `merge_overrides`（dot-key 深合併）/ `expand_runs`（spec×level×seed）/ `sweep_spec` |
+| `src/jepa_bias/ablations/stats.py` | `paired_bootstrap_ci` / `mcnemar_pvalue` / `holm_bonferroni` / `mean_std` |
+| `src/jepa_bias/ablations/runner.py` | `run_matrix`（pipeline 注入＋聚合＋config hash 帳本）/ `config_hash` |
 | `scripts/run_ablations.py` | CLI：`--dry-run` / `--demo` / `--real`（M1+） |
 | `scripts/run_smoke.py::ablations_plumbing` | Gate-0 機件驗證：A7 子集 {K=2,4}×2 seeds 走真實 tiny 管線 |
 

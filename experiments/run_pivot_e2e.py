@@ -53,8 +53,8 @@ import scoring
 from common import DATA_DIR, OUT_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 
-from prever_bias.data.hotwords import distractor_sampling
-from prever_bias.eval.e2e_eval import (
+from jepa_bias.data.hotwords import distractor_sampling
+from jepa_bias.eval.e2e_eval import (
     b_wer,
     edit_distance,
     hotword_recall_f1,
@@ -62,8 +62,8 @@ from prever_bias.eval.e2e_eval import (
     u_wer,
     wer,
 )
-from prever_bias.models.calibrator import IsotonicCalibrator, PlattCalibrator
-from prever_bias.training.train_verifier import VerifierConfig, load_checkpoint
+from jepa_bias.models.calibrator import IsotonicCalibrator, PlattCalibrator
+from jepa_bias.training.train_verifier import VerifierConfig, load_checkpoint
 from run_e2e import build_bias_lists, make_nm_map
 from whisper_asr import WhisperASR, tokenize_words
 
@@ -167,7 +167,7 @@ def build_pivot_calibration_set(
         _load_npz,
         _save_npz,
     )
-    from prever_bias.data.insertion import InsertionPipeline
+    from jepa_bias.data.insertion import InsertionPipeline
     from tts_backend import make_backend
 
     out_path = DATA_DIR / "inserted" / name
@@ -1360,7 +1360,7 @@ def main() -> int:
     vocab = common.read_json(common.DATA_DIR / "vocab" / "vocab.json")
     cmu = load_cmudict(ensure_cmudict(common.DATA_DIR / "cmu"))
     g2p = make_en_g2p(cmu)
-    from prever_bias.models.text_tower import build_vocab
+    from jepa_bias.models.text_tower import build_vocab
 
     words = sorted(
         set(vocab["core"]) | set(vocab["distractors"])

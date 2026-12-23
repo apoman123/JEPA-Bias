@@ -1,10 +1,10 @@
-# PreVer-Bias Phase 2 詳細實驗計畫
+# JEPA-Bias Phase 2 詳細實驗計畫
 ## Mode B 改進（1/2/3/6）+ Competitive Parity + 完整實驗
 
 **版本** v1.0 ・ **日期** 2026-12-22 ・ **對應** proposal §4.2/§6.5/§6.6 + `docs/EXPERIMENT_PLAN.md`（Phase 1）+ `docs/benchmarks.md`（SOTA registry）
 **算力** RTX PRO 6000 Blackwell (96GB)，釘定 GPU1（`CUDA_VISIBLE_DEVICES=1`）
-**工作流** 本地 `~/PreVer-Bias` develop → `git push` → server `apoman@192.168.39.171:~/PreVer-Bias` pull → run
-**資料** `/data/apoman/PreVer-Bias/`（symlink 回 repo）
+**工作流** 本地 `~/JEPA-Bias` develop → `git push` → server `apoman@192.168.39.171:~/JEPA-Bias` pull → run
+**資料** `/data/apoman/JEPA-Bias/`（symlink 回 repo）
 
 ---
 
@@ -115,11 +115,11 @@
 - **表示 D 兩個变体**（消融）：(a) predictor 的 window latent；(b) `e_h` 本身。
 
 **實作（檔案/函數）**
-- `src/prever_bias/training/losses.py`：
+- `src/jepa_bias/training/losses.py`：
   - 新增 `contrastive_entity_loss(d_repr, pos_emb, neg_embs, tau) -> Tensor`（InfoNCE，(B,d) vs (B,K,d)）。
   - 加进 `verifier_loss(...)`：新參數 `ced_repr`, `pos_emb`, `neg_embs`, `lam_c`, `tau`；`total += lam_c * l_ced`；`parts["l_ced"]`。
   - **更新 docstring**：現在寫「No contrastive embedding term -- design decision validated by ablation A1」——改進 1 改變這個設計決策，docstring 要改 + 消融 A1 記錄對比（CED on vs off）。
-- `src/prever_bias/training/train_verifier.py`：訓練 loop 计算 `e_h(pos)` + `e_h(nm_i)`（phoneme tower），選定表示 D，传进 `verifier_loss`。
+- `src/jepa_bias/training/train_verifier.py`：訓練 loop 计算 `e_h(pos)` + `e_h(nm_i)`（phoneme tower），選定表示 D，传进 `verifier_loss`。
 - `experiments/train_verifier_exp.py`：加 `--lam-c`、`--ced-tau`、`--ced-repr {latent,eh}` flags + EXP_CONFIG 对应栏位。
 
 **超參掃描**：τ ∈ {0.07, 0.1, 0.2}、I ∈ {1, 3}、lam_c ∈ {0.5, 1.0}、D ∈ {latent, e_h}。先單變數扫（固定其他），再组合最佳。
@@ -148,7 +148,7 @@
 - 与改进 1 协同：CED loss 的 hard negatives 用 mining 出来的（而非固定）。
 
 **實作（檔案/函數）**
-- 新 module `src/prever_bias/training/mining.py`：`HardNegativeMiner`
+- 新 module `src/jepa_bias/training/mining.py`：`HardNegativeMiner`
   - `mine(model, batch, pool) -> hardest_negatives`：用当前 model 对候选 near-miss 打分（残差），选最难的 I 个。
   - 候選生成：`hotwords.phoneme_substitution_variants`（ed-1/2 变体）+ `nearmiss.py`（CMU retrieval）。
 - `train_verifier.py`：每固定 steps（如 500）用 miner 更新 negative pool；記錄 mining 階段。
@@ -179,7 +179,7 @@
 - 與残差 Mode A/B **並行**：替代机制 + 融合变体（残差 ⊕ CNN）。
 
 **實作（檔案/函數）**
-- 新 module `src/prever_bias/models/similarity_classifier.py`：`PhonemeSimilarityCNN`
+- 新 module `src/jepa_bias/models/similarity_classifier.py`：`PhonemeSimilarityCNN`
   - `forward(audio_latents (B,T,d), phoneme_embs (B,P,d)) -> (B,) score`：建 (T,P) cosine 矩陣 → 2D CNN（數層 conv+pool）→ scalar。
 - `train_verifier.py` / 新訓練路徑：binary CE（present vs absent/nearmiss）或 ranking loss（present > nearmiss）。
 - `scoring.py`：加 `score_similarity_cnn`（与现有 sliding scoring 并行）。

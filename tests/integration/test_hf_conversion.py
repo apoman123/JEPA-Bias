@@ -16,7 +16,7 @@ import pytest
 datasets = pytest.importorskip("datasets")
 sf = pytest.importorskip("soundfile")
 
-from prever_bias.data.download import (  # noqa: E402
+from jepa_bias.data.download import (  # noqa: E402
     convert_lhotse_cuts,
     convert_paired_wavs,
     pair_transcripts_and_audio,

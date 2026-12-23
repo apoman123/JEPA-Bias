@@ -2,7 +2,7 @@
 
 import pytest
 
-from prever_bias.eval.cbias_harness import ProtocolConfig, Sample, run_protocol
+from jepa_bias.eval.cbias_harness import ProtocolConfig, Sample, run_protocol
 
 
 def _samples():

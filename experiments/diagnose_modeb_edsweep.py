@@ -38,9 +38,9 @@ import common
 import scoring
 from common import DATA_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
-from prever_bias.data.insertion import collate_scoring_batch
-from prever_bias.models.text_tower import encode_sequences
-from prever_bias.training.train_verifier import VerifierConfig, load_checkpoint
+from jepa_bias.data.insertion import collate_scoring_batch
+from jepa_bias.models.text_tower import encode_sequences
+from jepa_bias.training.train_verifier import VerifierConfig, load_checkpoint
 from train_verifier_exp import EXP_CONFIG, build_exp_vocab
 from diagnose_modeb import phoneme_ed
 

@@ -15,14 +15,14 @@ from dataclasses import dataclass, field
 import numpy as np
 import torch
 
-from prever_bias.audio.resample import speed_perturb
-from prever_bias.audio.vad import segment as vad_segment
-from prever_bias.models.text_tower import (
+from jepa_bias.audio.resample import speed_perturb
+from jepa_bias.audio.vad import segment as vad_segment
+from jepa_bias.models.text_tower import (
     char_tokens,
     encode_sequences,
     stub_g2p,
 )
-from prever_bias.training.masking import estimate_window_frames, sample_control_windows
+from jepa_bias.training.masking import estimate_window_frames, sample_control_windows
 
 
 @dataclass
@@ -605,6 +605,6 @@ def default_near_miss_pairs(words: list[str], n_variants: int = 1, seed: int = 0
     Returns:
         List of (word, near_word) pairs.
     """
-    from prever_bias.data.hotwords import build_near_miss_pairs
+    from jepa_bias.data.hotwords import build_near_miss_pairs
 
     return build_near_miss_pairs(words, n_variants=n_variants, seed=seed)

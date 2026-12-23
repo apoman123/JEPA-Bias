@@ -43,9 +43,9 @@ import zh_lang
 from common import DATA_DIR, OUT_DIR, log
 from zh_lang import ZH_MS_PER_SYLLABLE
 
-from prever_bias.eval.verifier_eval import fpr_at_tpr, roc_auc, score_separation
-from prever_bias.models.text_tower import build_vocab
-from prever_bias.training.train_verifier import (
+from jepa_bias.eval.verifier_eval import fpr_at_tpr, roc_auc, score_separation
+from jepa_bias.models.text_tower import build_vocab
+from jepa_bias.training.train_verifier import (
     VerifierConfig,
     VerifierModel,
     train_verifier,
@@ -137,7 +137,7 @@ def main() -> int:
     checkpoint = out_dir / "checkpoint.pt"
     entropy = None
     if args.skip_train and checkpoint.exists():
-        from prever_bias.training.train_verifier import load_checkpoint
+        from jepa_bias.training.train_verifier import load_checkpoint
 
         model = load_checkpoint(checkpoint, vcfg, device=device)
         hist = {"history": {}, "val_history": []}

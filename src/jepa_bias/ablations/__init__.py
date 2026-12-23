@@ -3,7 +3,7 @@
 Public surface re-exported for convenience; see each submodule for details.
 """
 
-from prever_bias.ablations.matrix import (
+from jepa_bias.ablations.matrix import (
     AblationLevel,
     AblationMatrix,
     AblationSpec,
@@ -12,8 +12,8 @@ from prever_bias.ablations.matrix import (
     merge_overrides,
     sweep_spec,
 )
-from prever_bias.ablations.runner import config_hash, run_matrix
-from prever_bias.ablations.stats import (
+from jepa_bias.ablations.runner import config_hash, run_matrix
+from jepa_bias.ablations.stats import (
     holm_bonferroni,
     mcnemar_pvalue,
     mean_std,

@@ -1,10 +1,10 @@
-# PreVer-Bias 完整實驗計畫（Experiment Plan）
+# JEPA-Bias 完整實驗計畫（Experiment Plan）
 
 > **Status**: 🔄 進行中（會隨执行進度更新 checkbox）
 > **Last updated**: 2026-12-22（v2.0 方向錨定：JEPA 校準式預測驗證加在 SOTA biasing（AFG-Bias 式 CAR + plug-in）之上、專攻 precision/false-accept；当前主線，活跃实验 plan 见 `docs/V2_PRECISION_PLAN.md`）
 > **算力**: RTX PRO 6000 Blackwell Workstation Edition（97887 MiB），**只用 GPU1**（`CUDA_VISIBLE_DEVICES=1`）；GPU0 被其他程序占用，勿動
 > **工作流**: 本地 develop → `git push` → server（551a-t, apoman@192.168.39.171）`git pull` → 跑實驗
-> **資料位置**: `/data/apoman/PreVer-Bias/`（symlink 回 `~/PreVer-Bias/{data, experiments/data, models}`，代码路徑不變）
+> **資料位置**: `/data/apoman/JEPA-Bias/`（symlink 回 `~/JEPA-Bias/{data, experiments/data, models}`，代码路徑不變）
 > **圖表**: 一律用 Python matplotlib（base64 embed 進 HTML report）
 > **Mode B 改进（Phase 1, 2026-12-22）**: 根因诊断见 `docs/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md`｜详细实验协议见 `docs/PHASE1_MODEB_EXPERIMENT_PLAN.md`（4 改进：负例纳入+label-aware margin、判别式验证头、音素对齐残差、CED-to-score；验证/ablation/多seed/成功准则/决策树）
 > **Pivot 定案（2026-12-22，当前主線）**：Mode B 声学近错词判别确定走死（expB 决定性诊断：真 w′-inserted 音訊訓練下 pv-nearmiss 仅 0.525、l_disc 平台 0.56，RC1 根本限制）→ pivot 到 **Mode A presence 闸（校準、utt-gate AUC 0.9877、TPR 0.815–0.90 @ 1% FPR）+ LM/上下文消歧 + hybrid biasing**；E2E Whisper biasing vs SOTA-style baselines（同协议、修 b_tokens=0 协议 bug），results 以 tables+figures 呈现；详细实验 plan 见 `docs/PIVOT_EXPERIMENT_PLAN.md`
@@ -31,7 +31,7 @@
 
 ## 1. 目前狀態（已完成，已驗證）
 
-- [x] **資料迁移到 `/data/apoman/PreVer-Bias/`**（data 20G + experiments/data 3.4G + models 2.9G；symlink 回原位置；代码讀取驗證通過）
+- [x] **資料迁移到 `/data/apoman/JEPA-Bias/`**（data 20G + experiments/data 3.4G + models 2.9G；symlink 回原位置；代码讀取驗證通過）
 - [x] **修復 mining/report 的 `predict_proba` bug**（`IsotonicCalibrator` 只有 `predict()`；commit 89ffcd8）——解鎖 RQ4 gate-on-mined + 校準圖
 - [x] **修復 `estimate_window_frames` 核心 bug**（`ms_per_phoneme` 未乘 `phoneme_count` → 所有詞固定 ~60-80ms 窗口 → 所有消融近隨機；commit ab7f927）
 - [x] **修復 `residual_normalize` z-score 爆炸**（加 `z_clip=3.0`；commit 90e13fb）
@@ -139,9 +139,9 @@
   - **Tier 1（rerun，6）**：CTC-WS（NeMo）、LM shallow fusion/boosting、CTC-Assisted LLM（X-LANCE）、base models（Whisper-large-v3 / Parakeet-CTC-0.6B / FireRedASR）。
   - **Tier 2（reimplement，5）**：**AFG-Bias（最直接對手**，ISCA OA）、CBCB、Trie deep biasing＋SF（Le 2021）、動態詞表激活、PRISM。
   - **Tier 3（cite_only，20）**：NAM+、CALM、GLCLAP＋GRPO、RLBR、DARAG、SAP²、OWSM-Biasing、DYNAC、WCTC、串流 CTC-WS、IBM cues、UGPCB、PronCFT、多發音 trie、Gong prompt injection、Retrieve-and-Copy、VISH、BR-ASR、EHRA、CopyNE。
-- **誠實紅線（proposal 硬規則）**：對手自報數字**永不進我們的結果表**（base model/詞表/指標不同，互不可比）；任何聲稱比較必須是**統一 harness 下的重跑數字** + 條件逐維對齊（§6.6.5 硬條款，`prever_bias.eval.conditions` 機械化檢查）。
+- **誠實紅線（proposal 硬規則）**：對手自報數字**永不進我們的結果表**（base model/詞表/指標不同，互不可比）；任何聲稱比較必須是**統一 harness 下的重跑數字** + 條件逐維對齊（§6.6.5 硬條款，`jepa_bias.eval.conditions` 機械化檢查）。
 - **Pre-registration（可證偽預測，開跑前寫死）**：
-  - **P-a**：統一 harness 下 PreVer-Bias B-WER 改善 ≥ AFG-Bias 重實作。
+  - **P-a**：統一 harness 下 JEPA-Bias B-WER 改善 ≥ AFG-Bias 重實作。
   - **P-b**：U-WER（域外）退化 ≤ 0.2 絕對點（NAM+ 對照 OOD +20%）。
   - **P-c**：中文同音壓力集：軟接地 ≥ 對比路線。
   - **P-d**：FPR@95% recall 在 N ≤ 5000 前不退化。

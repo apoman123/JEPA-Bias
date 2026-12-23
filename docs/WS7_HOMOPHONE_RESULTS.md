@@ -1,6 +1,6 @@
 # WS7 Homophone-Stress Experiment — Results (S3–S7)
 
-> **Status**: S3–S7 DONE 2026-12-23 (server GPU1, `~/PreVer-Bias`). Runner:
+> **Status**: S3–S7 DONE 2026-12-23 (server GPU1, `~/JEPA-Bias`). Runner:
 > `experiments/run_ws7_homophone.py` + `experiments/ws7_condition.py`.
 > Plan: `docs/WS7_HOMOPHONE_STRESS_PLAN.md`. Data (S1/S2): `docs/WS7_HOMOPHONE_DATA.md`.
 >
@@ -263,7 +263,7 @@ to true homophones (T1 0.0045).
 
 ```bash
 # server, GPU1 only (WS2 done; GPU0 = serve guard, untouched)
-cd ~/PreVer-Bias
+cd ~/JEPA-Bias
 CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python experiments/run_ws7_homophone.py --lang en --stage all
 CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python experiments/run_ws7_homophone.py --lang zh --stage all
 # smoke: --quick (1 seed, 12 items, 40 cal items, tag ws7smoke)

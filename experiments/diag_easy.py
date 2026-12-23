@@ -26,11 +26,11 @@ import scoring
 from common import DATA_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 
-from prever_bias.data.insertion import InsertionPipeline
-from prever_bias.data.synthetic import make_synthetic_background
-from prever_bias.eval.verifier_eval import roc_auc, score_separation
-from prever_bias.models.text_tower import build_vocab
-from prever_bias.training.train_verifier import VerifierConfig, VerifierModel, set_global_seed
+from jepa_bias.data.insertion import InsertionPipeline
+from jepa_bias.data.synthetic import make_synthetic_background
+from jepa_bias.eval.verifier_eval import roc_auc, score_separation
+from jepa_bias.models.text_tower import build_vocab
+from jepa_bias.training.train_verifier import VerifierConfig, VerifierModel, set_global_seed
 from tts_backend import make_backend
 
 from run_ablations_real import BASE_CFG, custom_train_step

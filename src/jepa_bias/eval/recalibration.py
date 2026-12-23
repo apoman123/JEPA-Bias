@@ -5,7 +5,7 @@ utterance-level max statistic saturates -- disc-head probabilities pile up at
 the 1.0 ceiling (max over N candidate scores). When the tie mass at the
 ceiling exceeds the target FPR (N=1000 calibration split: 2/150 negatives at
 1.0 = 1.33% > 1% target), the strict "smallest feasible threshold" rule
-(:func:`prever_bias.eval.recalibration` counterpart of
+(:func:`jepa_bias.eval.recalibration` counterpart of
 ``experiments/pivot_protocol.threshold_at_fpr``) has no feasible threshold and
 returns the infeasible sentinel (max+1): the gate goes inert and the recall
 gain vanishes even though discrimination is intact (AUC 0.9819).

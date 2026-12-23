@@ -1,4 +1,4 @@
-"""Log-mel spectrogram front-end for the PreVer-Bias acoustic encoder."""
+"""Log-mel spectrogram front-end for the JEPA-Bias acoustic encoder."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""One-command Gate-0-style smoke run for PreVer-Bias (proposal §12.0).
+"""One-command Gate-0-style smoke run for JEPA-Bias (proposal §12.0).
 
 Pipeline exercised end to end on synthetic audio (CPU-only, deterministic):
 
@@ -25,24 +25,24 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from prever_bias.audio.frontend import LogMelFrontend
-from prever_bias.data.gmm import DiagonalGMM
-from prever_bias.data.hotwords import build_near_miss_pairs
-from prever_bias.data.insertion import (
+from jepa_bias.audio.frontend import LogMelFrontend
+from jepa_bias.data.gmm import DiagonalGMM
+from jepa_bias.data.hotwords import build_near_miss_pairs
+from jepa_bias.data.insertion import (
     InsertionPipeline,
     SyntheticTTSBackend,
     build_training_batch,
     collate_scoring_batch,
     make_synthetic_hotwords,
 )
-from prever_bias.data.synthetic import make_synthetic_background
-from prever_bias.eval.attribution import spearman
-from prever_bias.eval.cbias_harness import ProtocolConfig, Sample, run_protocol
-from prever_bias.eval.verifier_eval import ece, fpr_at_tpr, roc_auc, score_separation
-from prever_bias.integration.logits_fusion import MockLLMAsr
-from prever_bias.models.calibrator import CalibratedGate, GateConfig, PlattCalibrator
-from prever_bias.models.text_tower import build_vocab
-from prever_bias.training.train_verifier import (
+from jepa_bias.data.synthetic import make_synthetic_background
+from jepa_bias.eval.attribution import spearman
+from jepa_bias.eval.cbias_harness import ProtocolConfig, Sample, run_protocol
+from jepa_bias.eval.verifier_eval import ece, fpr_at_tpr, roc_auc, score_separation
+from jepa_bias.integration.logits_fusion import MockLLMAsr
+from jepa_bias.models.calibrator import CalibratedGate, GateConfig, PlattCalibrator
+from jepa_bias.models.text_tower import build_vocab
+from jepa_bias.training.train_verifier import (
     VerifierConfig,
     VerifierModel,
     set_global_seed,
@@ -337,13 +337,13 @@ def ablations_plumbing(cfg: dict, corpus: dict, frontend, batches: list, gmm) ->
     Returns:
         Ledger dict from run_matrix (n_runs, runs, aggregate).
     """
-    from prever_bias.ablations.matrix import (
+    from jepa_bias.ablations.matrix import (
         AblationLevel,
         AblationMatrix,
         AblationSpec,
         merge_overrides,
     )
-    from prever_bias.ablations.runner import run_matrix
+    from jepa_bias.ablations.runner import run_matrix
 
     matrix = AblationMatrix(
         source="<smoke-plumbing:A7 subset>",
@@ -546,9 +546,9 @@ def main() -> int:
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
 
-    print(f"[PreVer-Bias smoke] status={report['status']} elapsed={report['meta']['elapsed_s']}s")
-    print(f"[PreVer-Bias smoke] checks: {checks}")
-    print(f"[PreVer-Bias smoke] report: {out_path}")
+    print(f"[JEPA-Bias smoke] status={report['status']} elapsed={report['meta']['elapsed_s']}s")
+    print(f"[JEPA-Bias smoke] checks: {checks}")
+    print(f"[JEPA-Bias smoke] report: {out_path}")
     return 0 if report["status"] == "PASS" else 1
 
 

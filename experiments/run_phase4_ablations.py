@@ -51,7 +51,7 @@ import run_pivot_e2e as rpe
 from common import DATA_DIR, OUT_DIR, log
 from whisper_asr import WhisperASR  # noqa: F401  (type reference only)
 
-from prever_bias.eval.recalibration import (
+from jepa_bias.eval.recalibration import (
     ceiling_tie_mass,
     operating_point_frontier,
     rank_threshold,
@@ -376,7 +376,7 @@ def _auc_stat(stat: np.ndarray, labels: np.ndarray) -> dict | None:
     rows are empty -> -inf -> filtered, leaving a single class); callers
     record that honestly instead of fabricating a number.
     """
-    from prever_bias.eval.verifier_eval import fpr_at_tpr, roc_auc
+    from jepa_bias.eval.verifier_eval import fpr_at_tpr, roc_auc
     fin = np.isfinite(stat)
     s, l = stat[fin], labels[fin]
     if l.sum() == 0 or (l == 0).sum() == 0:

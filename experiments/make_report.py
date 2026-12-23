@@ -142,7 +142,7 @@ def chart_gate2(gate2: dict, scores: np.ndarray | None) -> list[tuple[str, str]]
     out.append(("gate2_dist", fig_to_base64(fig)))
 
     # ROC curves
-    from prever_bias.eval.verifier_eval import roc_auc
+    from jepa_bias.eval.verifier_eval import roc_auc
 
     fig, ax = plt.subplots(figsize=(4.6, 4.2))
     for name, arr, color in (
@@ -193,7 +193,7 @@ def chart_calibration(gate2: dict, scores: np.ndarray | None) -> list[tuple[str,
     if scores is not None and "s" in scores:
         s, labels = scores["s"], scores["labels"]
         # fit isotonic on first half, reliability on second half (mirrors exp)
-        from prever_bias.models.calibrator import IsotonicCalibrator
+        from jepa_bias.models.calibrator import IsotonicCalibrator
 
         idx = np.arange(len(s))
         rng = np.random.default_rng(7)
@@ -793,12 +793,12 @@ def build_report() -> str:
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<title>PreVer-Bias 實驗報告（2026-12-21）</title>
+<title>JEPA-Bias 實驗報告（2026-12-21）</title>
 <style>{css}</style>
 </head>
 <body>
 <header>
-<h1>PreVer-Bias 實驗報告</h1>
+<h1>JEPA-Bias 實驗報告</h1>
 <p>JEPA 條件式潛在預測驗證器 × precision-gated contextual biasing ASR ｜ scaled-down 重現輪 ｜ {datetime.now().strftime("%Y-%m-%d %H:%M %Z")}</p>
 </header>
 <main>

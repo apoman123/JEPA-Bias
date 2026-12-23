@@ -18,17 +18,17 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from prever_bias.models.calibrator import IsotonicCalibrator
-from prever_bias.models.encoder import JEPAEncoder, MaskedLatentPredictor
-from prever_bias.models.predictor import ConditionalPredictor
-from prever_bias.models.text_tower import PhonemeSubwordTower
-from prever_bias.training.losses import (
+from jepa_bias.models.calibrator import IsotonicCalibrator
+from jepa_bias.models.encoder import JEPAEncoder, MaskedLatentPredictor
+from jepa_bias.models.predictor import ConditionalPredictor
+from jepa_bias.models.text_tower import PhonemeSubwordTower
+from jepa_bias.training.losses import (
     anchor_weight_schedule,
     phoneme_aligned_residual,
     verifier_loss,
     window_residual,
 )
-from prever_bias.training.masking import (
+from jepa_bias.training.masking import (
     apply_window_mask,
     residual_normalize,
     window_key_mask,
@@ -132,7 +132,7 @@ class VerifierConfig:
 
 
 class VerifierModel(nn.Module):
-    """Full PreVer-Bias verifier: encoder + conditional predictor + text tower.
+    """Full JEPA-Bias verifier: encoder + conditional predictor + text tower.
 
     Args:
         config: Model/training configuration.
@@ -222,7 +222,7 @@ class VerifierModel(nn.Module):
         Returns:
             (B,) raw residual.
         """
-        from prever_bias.training.losses import window_residual
+        from jepa_bias.training.losses import window_residual
 
         pred = self.predictor(states, key_mask, offsets, e_h)
         return window_residual(pred, target)

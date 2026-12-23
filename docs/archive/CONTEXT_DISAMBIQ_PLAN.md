@@ -77,7 +77,7 @@ contextually-correct member of a near-miss pair): **12/16 = 0.75**.
 - LM-type ablation covers: cloze-LM / phonesim-trace / lexical-trace / fused /
   random (negative control).
 
-### 1.2 Context features (`src/prever_bias/models/context_scorer.py`)
+### 1.2 Context features (`src/jepa_bias/models/context_scorer.py`)
 
 1. **Linguistic context window**: the first-pass transcript is the utterance's
    linguistic context. Words around the candidate insertion point ±K (K ∈ {all,

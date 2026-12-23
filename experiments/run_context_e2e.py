@@ -49,9 +49,9 @@ from build_nearmiss_e2e import NM_A_NAME, NM_B_NAME, stage_nm_a, stage_nm_b
 from common import DATA_DIR, OUT_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 
-from prever_bias.data.hotwords import distractor_sampling
-from prever_bias.eval.e2e_eval import b_wer, u_wer, wer
-from prever_bias.models.context_scorer import (
+from jepa_bias.data.hotwords import distractor_sampling
+from jepa_bias.eval.e2e_eval import b_wer, u_wer, wer
+from jepa_bias.models.context_scorer import (
     ClozeContextScorer,
     LexicalTraceScorer,
     threshold_at_fpr,
@@ -1597,7 +1597,7 @@ def main() -> int:
     vocab = _load_json(DATA_DIR / "vocab" / "vocab.json")
     cmu = load_cmudict(ensure_cmudict(DATA_DIR / "cmu"))
     g2p = make_en_g2p(cmu)
-    from prever_bias.models.text_tower import build_vocab
+    from jepa_bias.models.text_tower import build_vocab
 
     words = sorted(
         set(vocab["core"]) | set(vocab["distractors"])
@@ -1621,7 +1621,7 @@ def main() -> int:
     anti_refs = [pp.tokenize_words(it["text"]) for it in anti_items]
 
     from run_pivot_e2e import CAL_N_ABSENT, CAL_N_PRESENT, build_pivot_calibration_set
-    from prever_bias.training.train_verifier import VerifierConfig, load_checkpoint
+    from jepa_bias.training.train_verifier import VerifierConfig, load_checkpoint
 
     ckpt_dir = OUT_DIR / "verifier_p1_improved"
     vcfg = VerifierConfig.from_dict(_load_json(ckpt_dir / "history.json")["config"])

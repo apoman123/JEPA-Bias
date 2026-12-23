@@ -74,7 +74,7 @@ def _synth_thr():
     Returns:
         Dict shaped like :func:`run_v2_core.compute_gate_thresholds` output.
     """
-    from prever_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
+    from jepa_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
 
     scores = np.asarray([0.1] * 40 + [0.9] * 40)
     labels = np.asarray([0] * 40 + [1] * 40)

@@ -390,7 +390,7 @@ def build_anti_context_sets(hotwords: Sequence[str], n_variants: int = 3, seed: 
         Dict with ``hotwords``, ``near_miss`` (word/near_miss pairs) and
         ``stats``.
     """
-    from prever_bias.data.hotwords import build_near_miss_pairs
+    from jepa_bias.data.hotwords import build_near_miss_pairs
 
     nm_pairs = build_near_miss_pairs(list(hotwords), n_variants=n_variants, seed=seed)
     return {
@@ -455,7 +455,7 @@ def array_from_audio_value(value: Any, sr_target: int = 16000) -> tuple[np.ndarr
     if arr.ndim > 1:
         arr = arr.mean(axis=tuple(range(1, arr.ndim)))  # mono mixdown
     if sr != sr_target:
-        from prever_bias.audio.resample import resample
+        from jepa_bias.audio.resample import resample
 
         arr = resample(arr, sr, sr_target)
         sr = sr_target
@@ -744,7 +744,7 @@ def convert_paired_wavs(
         if arr.ndim > 1:
             arr = arr.mean(axis=tuple(range(1, arr.ndim)))
         if sr_actual != sr:
-            from prever_bias.audio.resample import resample
+            from jepa_bias.audio.resample import resample
 
             arr = resample(arr, sr_actual, sr)
         if arr.size == 0:
@@ -855,7 +855,7 @@ def convert_lhotse_cuts(
                     )
                     arr = arr[start_s:end_s]
                     if sr_actual != sr:
-                        from prever_bias.audio.resample import resample
+                        from jepa_bias.audio.resample import resample
 
                         arr = resample(arr, sr_actual, sr)
                     if arr.size == 0:

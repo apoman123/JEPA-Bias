@@ -36,8 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common
 from common import OUT_DIR, log
 
-from prever_bias.eval.verifier_eval import ece, fpr_at_tpr, roc_auc
-from prever_bias.models.calibrator import (
+from jepa_bias.eval.verifier_eval import ece, fpr_at_tpr, roc_auc
+from jepa_bias.models.calibrator import (
     CalibratedGate,
     GateConfig,
     IsotonicCalibrator,

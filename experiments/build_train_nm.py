@@ -66,7 +66,7 @@ from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 from diagnose_modeb import phoneme_ed
 from tts_backend import make_backend
 
-from prever_bias.data.insertion import InsertionPipeline
+from jepa_bias.data.insertion import InsertionPipeline
 
 # Pipeline perturbations identical to build_experiment_data.stage_insert
 # (SNR 5-25 dB, speed 0.9-1.1, RIR prob 0.3); RNG offset base kept distinct

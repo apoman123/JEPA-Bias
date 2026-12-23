@@ -33,7 +33,7 @@ convention as ws3_zh_nm); tiers:
 - T2: toneless sequence identical, TONE3 differs (tone-only difference).
 - T3: toneless syllable-sequence Levenshtein == 1 (sub/ins/del), retrieved
   via a deletion-variant inverted index + exact ED verification
-  (``prever_bias.data.hotwords.levenshtein``).
+  (``jepa_bias.data.hotwords.levenshtein``).
 
 Tiers are mutually exclusive by construction (TONE3-equal implies
 toneless-equal; T3 requires toneless ED == 1).
@@ -98,7 +98,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 from g2p_cmudict import load_cmudict  # noqa: E402  (experiments asset, reused)
 from nearmiss import build_cmu_near_miss  # noqa: E402  (experiments asset, reused)
-from prever_bias.data.hotwords import levenshtein  # noqa: E402  (repo asset)
+from jepa_bias.data.hotwords import levenshtein  # noqa: E402  (repo asset)
 
 INPUTS = REPO / "experiments" / "data" / "ws7_homophone" / "inputs"
 VOCAB_EN = INPUTS / "vocab" / "vocab.json"
@@ -564,7 +564,7 @@ def build_zh(seed: int) -> tuple[dict, list[dict], dict]:
         "t3_retrieval": (
             "deletion-variant inverted index (sub/ins candidates) + full-word "
             "index on deletion variants (del candidates) + exact Levenshtein==1 "
-            "verify (prever_bias.data.hotwords.levenshtein)"
+            "verify (jepa_bias.data.hotwords.levenshtein)"
         ),
         "oov_policy": (
             "targets whose pypinyin result is unusable get an empty set "

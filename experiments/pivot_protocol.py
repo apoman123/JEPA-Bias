@@ -320,7 +320,7 @@ def threshold_at_fpr(
     """Pick the smallest score threshold whose empirical FPR <= target.
 
     This maximizes TPR among feasible thresholds on the calibration split
-    (same discipline as :class:`~prever_bias.models.calibrator.CalibratedGate`,
+    (same discipline as :class:`~jepa_bias.models.calibrator.CalibratedGate`,
     but in raw-score space).
 
     Args:

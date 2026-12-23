@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from prever_bias.ablations.matrix import expand_runs, load_matrix  # noqa: E402
+from jepa_bias.ablations.matrix import expand_runs, load_matrix  # noqa: E402
 
 
 def _load_run_smoke():
@@ -67,7 +67,7 @@ def run_demo(output_path: str | None) -> int:
     import torch
     import yaml
 
-    from prever_bias.audio.frontend import LogMelFrontend
+    from jepa_bias.audio.frontend import LogMelFrontend
 
     smoke = _load_run_smoke()
     with open(REPO_ROOT / "configs" / "smoke.yaml", encoding="utf-8") as f:

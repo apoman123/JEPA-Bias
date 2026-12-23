@@ -9,7 +9,7 @@
 
 ```python
 import yaml
-from prever_bias.training.train_verifier import VerifierConfig
+from jepa_bias.training.train_verifier import VerifierConfig
 
 cfg = yaml.safe_load(open("configs/smoke.yaml", encoding="utf-8"))
 vcfg = VerifierConfig.from_dict(cfg)   # section 映射見 docs/config.md#section-映射

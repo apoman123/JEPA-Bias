@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from prever_bias.data.download import SPECIAL_BASELINE_TOKENS, STATUSES
+from jepa_bias.data.download import SPECIAL_BASELINE_TOKENS, STATUSES
 
 CODE_STATUSES = ("public", "open_paper", "closed", "pending_verification")
 TIER_STRATEGY = {1: "rerun", 2: "reimplement", 3: "cite_only"}

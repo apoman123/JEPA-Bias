@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import random
 
-from prever_bias.data.hotwords import build_near_miss_pairs, levenshtein
-from prever_bias.models.text_tower import stub_g2p
+from jepa_bias.data.hotwords import build_near_miss_pairs, levenshtein
+from jepa_bias.models.text_tower import stub_g2p
 
 
 def _phoneme_ed(a: list[str], b: list[str], cap: int) -> int:

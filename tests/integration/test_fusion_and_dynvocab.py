@@ -2,13 +2,13 @@
 
 import torch
 
-from prever_bias.integration.dyn_vocab import (
+from jepa_bias.integration.dyn_vocab import (
     SpanBoost,
     boost_spans,
     ctc_greedy_decode,
     verified_span_boosts,
 )
-from prever_bias.integration.logits_fusion import (
+from jepa_bias.integration.logits_fusion import (
     MockLLMAsr,
     apply_fusion,
     greedy_decode_with_fusion,
