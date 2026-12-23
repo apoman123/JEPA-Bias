@@ -47,30 +47,33 @@ REQUIRED = [
 
 CSS = """
 body{font-family:-apple-system,'Segoe UI',Roboto,'Noto Sans TC',sans-serif;
-     margin:0 auto;max-width:1150px;padding:24px;color:#1a202c;line-height:1.55}
-h1{font-size:1.5em;border-bottom:3px solid #2b6cb0;padding-bottom:8px}
-h2{font-size:1.2em;color:#2b6cb0;margin-top:1.8em}
-h3{font-size:1.02em;margin-top:1.4em}
-.banner{background:#fffaf0;border:2px solid #dd6b20;border-radius:8px;
+     margin:0 auto;max-width:1150px;padding:24px;color:#e6edf3;line-height:1.55;
+     background:#0d1117}
+h1{font-size:1.5em;border-bottom:3px solid #1f6feb;padding-bottom:8px;color:#f0f6fc}
+h2{font-size:1.2em;color:#58a6ff;margin-top:1.8em}
+h3{font-size:1.02em;margin-top:1.4em;color:#e6edf3}
+.banner{background:#1c1a13;border:2px solid #d29922;border-radius:8px;
         padding:12px 16px;margin:16px 0;font-size:0.95em}
-.go{background:#f0fff4;border:2px solid #38a169;border-radius:8px;
+.go{background:#0f1f16;border:2px solid #3fb950;border-radius:8px;
     padding:12px 16px;margin:16px 0}
-.caution{background:#fffaf0;border:2px solid #dd6b20;border-radius:8px;
+.caution{background:#1c1a13;border:2px solid #d29922;border-radius:8px;
          padding:12px 16px;margin:16px 0}
-.pending{background:#ebf8ff;border:2px solid #3182ce;border-radius:8px;
+.pending{background:#0d1a2b;border:2px solid #58a6ff;border-radius:8px;
          padding:12px 16px;margin:16px 0}
 table{border-collapse:collapse;width:100%;margin:12px 0;font-size:0.82em}
-th,td{border:1px solid #cbd5e0;padding:4px 7px;text-align:right}
-th{background:#edf2f7}
+th,td{border:1px solid #30363d;padding:4px 7px;text-align:right}
+th{background:#161b22;color:#f0f6fc}
 td:first-child,th:first-child{text-align:left}
+tr:nth-child(even){background:#161b22}
 .tblwrap{overflow-x:auto}
 figure{margin:18px 0;text-align:center}
-figcaption{font-size:0.85em;color:#4a5568;margin-top:6px}
-img{max-width:100%;border:1px solid #e2e8f0;border-radius:6px}
-.small{font-size:0.85em;color:#4a5568}
-code{background:#edf2f7;padding:1px 5px;border-radius:4px;font-size:0.9em}
-.win{color:#276749;font-weight:600}
-.fail{color:#c53030;font-weight:600}
+figcaption{font-size:0.85em;color:#8b949e;margin-top:6px}
+img{max-width:100%;border:1px solid #30363d;border-radius:6px}
+.small{font-size:0.85em;color:#8b949e}
+code{background:#161b22;padding:1px 5px;border-radius:4px;font-size:0.9em;color:#e6edf3}
+.win{color:#3fb950;font-weight:600}
+.fail{color:#f85149;font-weight:600}
+a{color:#58a6ff}
 """
 
 
@@ -259,6 +262,188 @@ def ws4_interp_html(art: Path) -> str:
     )
 
 
+def glossary_html() -> str:
+    """Return the glossary section explaining N, the six arms, naming, metrics.
+
+    These definitions are static (they describe the experimental design, not
+    per-run numbers), so this returns a fixed HTML block.
+
+    Returns:
+        HTML string for the glossary/legend section.
+    """
+    arms = [
+        ("no_gate", "No biasing injection (baseline: frozen Whisper, no biasing). "
+                    "Lowest recall; lowest U-WER/overall WER (no injection interference)."),
+        ("always_boost", "Boost ALL candidate words (no gating). Recall ceiling (boost "
+                         "everything) but heavy precision/U-WER cost (false-accepts + "
+                         "interference on unbiased words)."),
+        ("car_word_gate", "AFG-Bias-style CAR heuristic gate (sliding-window cosine "
+                          "similarity), WORD-level scoring (score each candidate word "
+                          "independently)."),
+        ("car_utt_gate", "CAR heuristic gate, UTTERANCE-level aggregation (utt-max "
+                         "presence statistic). Nearly inert at 1% FPR (recall ~ no_gate)."),
+        ("jepa_word_gate", "THIS WORK: JEPA-calibrated predictive verification gate, "
+                           "WORD-level scoring. word-level 1% FPR infeasible (score "
+                           "saturation) -> diagnostic arm only."),
+        ("jepa_utt_gate", "THIS WORK: JEPA-calibrated gate, UTTERANCE-level aggregation "
+                          "- the deployable signal. High recall (90-95% of always_boost "
+                          "ceiling) + low false-accept."),
+    ]
+    arm_rows = "".join(
+        f"<tr><td><code>{html.escape(a)}</code></td>"
+        f"<td style='text-align:left'>{html.escape(d)}</td></tr>"
+        for a, d in arms
+    )
+    metrics = [
+        ("recall (hotword_recall / TPR)",
+         "Fraction of true hotwords correctly fired/transcribed (true-positive rate)."),
+        ("precision",
+         "Fraction of fired words that are correct = TP/(TP+FP). Gate-level computed "
+         "from the operating point (TPR, FPR, pos/neg); E2E-level derived from F1+recall."),
+        ("F1 (hotword_f1)",
+         "Harmonic mean of recall and precision = 2PR/(P+R). The field-standard hotword "
+         "metric (cf. AFG-Bias hotword F1)."),
+        ("false-positive rate (FPR) / false-accept",
+         "Fraction of distractors (negatives) wrongly fired. anti_false_accept = "
+         "transcription-level; gate_any_fa_anti / gate_fpr_cand_anti = candidate-level "
+         "(on distractors)."),
+        ("ECE (expected calibration error)",
+         "How well the calibrated probability matches the actual frequency; <0.05 = "
+         "well-calibrated (isotonic)."),
+        ("AUC (ROC)",
+         "Threshold-independent discrimination (probability a random positive scores "
+         "above a random negative)."),
+        ("B-WER / U-WER / overall WER",
+         "Word error rate on bias words (hotwords) / on unbiased words / overall."),
+        ("gate_tpr_true",
+         "Fraction of true hotwords the gate actually fired on in e2e (gate firing "
+         "rate on positives)."),
+    ]
+    met_rows = "".join(
+        f"<tr><td><code>{html.escape(m)}</code></td>"
+        f"<td style='text-align:left'>{html.escape(d)}</td></tr>"
+        for m, d in metrics
+    )
+    return (
+        "<h2>0.5 Glossary — what N / each arm / each metric means</h2>"
+        "<h3>N = distractor count (number of distractor words in the biasing list)</h3>"
+        "<p><b>N</b> = the number of <b>distractor words</b> mixed into the biasing list "
+        "(background words that should NOT be fired). <b>N=0</b> = only the target hotword "
+        "(no distractors, easiest); <b>N=100/500/1000</b> = increasingly many distractors — "
+        "the precision/false-accept challenge scales with N (more chances to fire wrongly). "
+        "This is the <b>distractor scan</b> (N=0&rarr;1000), the core difficulty of "
+        "precision-gated biasing. The CAR skeleton's retrieval also degrades sharply with N "
+        "(see &sect;6: R@5 1.0&rarr;0.0).</p>"
+        "<h3>The 6 arms (gate variants)</h3>"
+        "<p class='small'>Same skeleton / Whisper / bias list / seeds — only the gate (which "
+        "words to inject) varies. <b>car</b> = AFG-Bias-style heuristic (cosine similarity + "
+        "threshold); <b>jepa</b> = THIS WORK's JEPA-calibrated predictive verification "
+        "(calibrated P(present) + target-FPR). <b>word</b> = score each candidate word "
+        "independently; <b>utt</b> = utterance-level aggregation (utt-max presence statistic).</p>"
+        f"<div class='tblwrap'><table><tr><th>arm</th><th>meaning</th></tr>{arm_rows}</table></div>"
+        "<h3>Naming: jepa_utt_n0 / jepa_utt_n100 / car_utt_n500 ...</h3>"
+        "<p>The gate is <b>re-calibrated separately at each N</b> — the score statistic shifts "
+        "with candidate count (per-N recalibration). <code>jepa_utt_n0</code> = JEPA utt gate "
+        "calibrated/evaluated at N=0; <code>jepa_utt_n100</code> = at N=100; and so on. "
+        "<code>car_utt_n0</code> etc. likewise (CAR heuristic gate). Correspondence: "
+        "<b>e2E table</b> <code>jepa_utt_gate</code>@N &harr; <b>gate-level table</b> "
+        "<code>jepa_utt_nN</code> (calibration-split scores, re-calibrated per N).</p>"
+        "<h3>Metric glossary</h3>"
+        f"<div class='tblwrap'><table><tr><th>metric</th><th>meaning</th></tr>{met_rows}</table></div>"
+    )
+
+
+def gate_precision_table_html(gm: dict) -> str:
+    """Render the gate-level precision/recall/F1/false-positive table.
+
+    Computes precision and F1 at each gate's 1%-FPR operating point from the
+    artifact's TPR, FPR, and positive/negative counts: precision = TP/(TP+FP)
+    with TP = TPR*n_pos and FP = FPR*n_neg; F1 = 2PR/(P+R). This is the clean
+    detection-task view of the research focus (precision / F1 / false-accept).
+
+    Args:
+        gm: Parsed ``gate_metrics__v2.json`` (keys ``meta``, ``gates``).
+
+    Returns:
+        HTML string for the gate-level precision/recall/F1/false-positive table.
+    """
+    order = [
+        "jepa_utt_n0", "car_utt_n0", "jepa_utt_n100", "car_utt_n100",
+        "jepa_utt_n500", "car_utt_n500", "jepa_utt_n1000", "car_utt_n1000",
+        "jepa_word", "car_word",
+    ]
+    rows = []
+    for name in order:
+        g = gm["gates"][name]
+        n, n_pos = g["n"], g["n_pos"]
+        n_neg = n - n_pos
+        op = g["operating_points"]["0.01"]
+        tpr, fpr = op["tpr"], op["fpr"]
+        tp, fp = tpr * n_pos, fpr * n_neg
+        if tp + fp > 0:
+            prec = tp / (tp + fp)
+            f1 = 2 * prec * tpr / (prec + tpr) if prec + tpr > 0 else 0.0
+            prec_s, f1_s = f"{prec:.4f}", f"{f1:.4f}"
+        else:
+            prec_s, f1_s = "&mdash;", "&mdash;"
+        cls = " class='win'" if name.startswith("jepa") else ""
+        rows.append(
+            f"<tr><td>{html.escape(name)}</td><td>{tpr:.4f}</td>"
+            f"<td{cls}>{prec_s}</td><td{cls}>{f1_s}</td>"
+            f"<td>{fpr:.4f}</td><td>{fp:.1f}</td><td>{n_pos}/{n_neg}</td></tr>"
+        )
+    return (
+        "<div class='tblwrap'><table><tr><th>gate</th>"
+        "<th>recall (TPR@1%FPR)</th><th>precision</th><th>F1</th>"
+        "<th>false-positive rate (FPR)</th><th>false-accept count (FP)</th>"
+        "<th>pos/neg (calib split)</th></tr>" + "".join(rows) + "</table></div>"
+    )
+
+
+def e2e_precision_table_html(e2e: dict, col: dict, ns: list) -> str:
+    """Render the E2E precision/F1/false-positive table (research focus).
+
+    Uses the artifact's hotword_recall and hotword_f1 directly and derives
+    precision from them (P = F1*R/(2R - F1)); the false-accept columns come
+    straight from the artifact (anti_false_accept, gate_any_fa_anti).
+
+    Args:
+        e2e: E2E table rows keyed by (N, arm).
+        col: Header-name to column-index map for the E2E table.
+        ns: List of N values (strings) to iterate.
+
+    Returns:
+        HTML string for the E2E precision/F1/false-positive table.
+    """
+    arms = [
+        "no_gate", "always_boost", "car_word_gate", "car_utt_gate",
+        "jepa_word_gate", "jepa_utt_gate",
+    ]
+    rows = []
+    for n in ns:
+        for arm in arms:
+            r = e2e[(n, arm)]
+            rec = float(r[col["hotword_recall"]].split("\u00b1")[0])
+            f1 = float(r[col["hotword_f1"]].split("\u00b1")[0])
+            denom = 2 * rec - f1
+            prec = f1 * rec / denom if denom > 1e-9 else 0.0
+            cls = " class='win'" if arm == "jepa_utt_gate" else ""
+            rows.append(
+                f"<tr><td>{n}</td><td>{html.escape(arm)}</td>"
+                f"<td>{r[col['hotword_recall']]}</td><td{cls}>{prec:.4f}</td>"
+                f"<td{cls}>{r[col['hotword_f1']]}</td>"
+                f"<td>{r[col['anti_false_accept']]}</td>"
+                f"<td>{r[col['gate_any_fa_anti']]}</td></tr>"
+            )
+    return (
+        "<div class='tblwrap'><table><tr><th>N</th><th>arm</th>"
+        "<th>recall</th><th>precision (derived)</th><th>F1 (hotword_f1)</th>"
+        "<th>anti_FA (transcription-level false-accept)</th>"
+        "<th>candidate-level false-accept (gate_any_fa_anti)</th></tr>"
+        + "".join(rows) + "</table></div>"
+    )
+
+
 def build_html(art: Path, generated: str) -> str:
     """Assemble the full final HTML report from the artifact directory.
 
@@ -429,6 +614,8 @@ def build_html(art: Path, generated: str) -> str:
         "模型：Whisper-large-v3 frozen + plug-in biasing；server GPU1（RTX PRO 6000 Blackwell 96GB）。"
         "wave-1 完成 2026-12-22 16:54 UTC；wave-2 完成 2026-12-22 22:47 UTC（06:47 CST）。</p>",
 
+        glossary_html(),
+
         "<h2>1. 核心問題與判據核對（開跑前寫死）</h2>",
         "<p><b>核心問題</b>：JEPA 校準闸是否勝 heuristic（CAR）闸的 precision/false-accept？"
         "<b>主判據（plan §4）</b>：FPR@95%TPR −30% 或 AUC +0.05、ECE&lt;0.05、recall 保持、"
@@ -447,10 +634,33 @@ def build_html(art: Path, generated: str) -> str:
         "部署信号為 utt 级闸（與 s3 結論一致）。recall@FPR5%：jepa_utt 0.905/0.9475/0.92/0.94"
         "（N=0/100/500/1000）vs car_utt 0.07/0.085/0.035/0.0467。</p>",
 
+        "<h3>Precision / recall / F1 / false-positive（gate-level，研究重點直視）</h3>",
+        gate_precision_table_html(gm),
+        "<p class='small'>研究重點（precision / F1 / false-positive）的 gate-level detection 直視表。"
+        "precision = TP/(TP+FP)（TP=TPR×n_pos、FP=FPR×n_neg，於 1% target-FPR 操作點計算）；F1 = 2PR/(P+R)。"
+        "<b>jepa_utt precision ≈0.99、F1 0.89-0.95（N=0/100/500）vs car_utt precision 0.33-0.73、F1 0.01-0.05"
+        "——F1 高一個數量級以上</b>：同等 1% FPR 下 JEPA 校準闸 precise 遠勝 heuristic。"
+        "word 级闸 base-rate 極不平衡（n=16800、400 pos / 16400 neg）→ car_word precision 崩至 0.018、"
+        "jepa_word 分數飽和（—）——印證 word 级 1%FPR 不可行、<b>utt 级才是可部署信号</b>。"
+        "jepa_utt_n1000 1% 操作點飽和（—）、5% FPR 恢復（見 §4）。</p>",
+
         "<h2>3. E2E（插入音訊，α=4.0，3 seeds mean±std，全 N×6 臂）</h2>",
         md_table_html(e2e_table),
         "<h3>Recall vs ceiling + overall-WER 退化（derived）</h3>",
         recall_table,
+        "<h3>Precision / F1 / false-accept（E2E，研究重點——derived + artifact）</h3>",
+        e2e_precision_table_html(e2e, col, ns),
+        "<p class='small'>E2E 層研究重點直視：precision 由 artifact 的 hotword_f1 + recall 推導"
+        "（P = F1·R/(2R−F1)）、F1 = artifact hotword_f1、false-accept = artifact "
+        "anti_false_accept（轉寫級）+ gate_any_fa_anti（candidate 級）。"
+        "<b>jepa_utt_gate precision（derived）0.21-0.23、F1 0.24-0.26（N=0-500）vs car_utt "
+        "precision 0.12-0.13、F1 0.12-0.13</b>。candidate 級 false-accept（gate_any_fa_anti）："
+        "<b>car_word 0.26-0.41（word-level CAR 在 distractor 上濫触发）vs jepa_utt 0.017-0.019</b>"
+        "+ car_utt inert（0.003-0.016、但 recall≈no_gate）——jepa_utt 同時高 recall + 低 false-accept，"
+        "這是 heuristic 闸做不到的。E2E precision（≈0.21-0.23）低於 gate-level（≈0.99）：gate-level 是 "
+        "clean detection 任務（50/50 base rate），E2E precision 計及轉寫級 false-accept + 不同 base rate。"
+        "N=1000 jepa_utt 闸未触发（§4）→ 各指標 = no_gate。</p>",
+
         "<h3>Paired bootstrap（95% CI，jepa_utt vs car_utt；seed-averaged；全 N）</h3>",
         f"<ul>{boot_html}</ul>",
         "<p class='small'>判讀：Δrecall @N=0/100/500 = +0.182/+0.184/+0.157，CI 皆不含 0 ✓；"
