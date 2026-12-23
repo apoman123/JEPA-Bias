@@ -1,14 +1,14 @@
 # PreVer-Bias v2.0 — 進展報告（living report）
 
 > **用途**：使用者就寢期間的自動進展報告。醒來讀這個就知道所有實驗進展 + 結果 + 诚实状态。
-> **Last updated**: 2026-12-23 11:05 CST（overnight backstop tick：**一切收斂——wave-2 + 960h chain 全部干净結束、所有產物在盤、最終報告 REPORT_V2_FINAL.html 已建且複验、先前 push 落後已於 10:58 CST 同步；本 tick 更新 commit 待使用者 push（cron 策略拦截，照實記錄）**；GPU1 空閑 11:05 複验；過去數小時無新產物、無新結果）
+> **Last updated**: 2026-12-23 12:07 CST（overnight backstop tick：**無新結果——server 無新產物（v2_core/ws4_scaling 產物同 12/22 夜）、GPU1 空閑複验（0%、2 MiB、無殘留進程）、wave-2 watcher + 960h chain 均乾淨結束、無停滯；本地 repo 已與 origin/main 同步（190c7cf）——先前 push 積壓（11d67b7）已解；偵測到使用者工作期活躍：最終報告 11:23 重建（深色主題+booktabs+SVG Fig 1）+ WS3 S3.3 harness 已 commit（zh 近音詞構建/TTS pool renderer）、working tree 有未提交 WIP（whisper_asr.py 等）——backstop 未觸碰**）
 > **原則**：實驗照實做、照 plan 做（`docs/V2_FULL_EXPERIMENT_PROGRAM.md` + `docs/V2_PRECISION_PLAN.md`），**不偷懶、不造假**。所有數字來自實際 run（server GPU1）。
 
 ---
 
 ## ★ 最終報告（WS6 — 已建成，醒來先讀這個）
 
-**路徑**：`docs/REPORT_V2_FINAL.html`（676 KB / 691,768 bytes；tables + 4 張 figures base64 內嵌，瀏覽器直接打開；由 `scripts/ws6_build_final_report.py` 從 server 實際產物直接解析生成——無手工轉錄、結構+數字+圖片完整性已驗證；11:05 CST 複验：關鍵數字（0.9819 / N=1000）+ 4×base64 圖均在盤）
+**路徑**：`docs/REPORT_V2_FINAL.html`（692 KB / 708,704 bytes——11:23 CST 由使用者工作期重建：深色主題 + booktabs 表格 + 手繪 SVG Fig 1（gate-level AUC vs N）；tables + 4 張 figures base64 內嵌，瀏覽器直接打開；由 `scripts/ws6_build_final_report.py` 從 server 實際產物直接解析生成——無手工轉錄、結構+數字+圖片完整性已驗證；12:07 CST 複验：關鍵數字（0.9819 / 0.078 / 0.94 / 960h）+ 4×base64 圖 + SVG Fig 1 均在盤）
 
 **三行摘要**：
 1. **WS1 核心主判據 GO（N∈{0,100,500,1000}）**：JEPA 校準 utt 闸全規模 decisively 勝 heuristic CAR 闸（ΔAUC +0.38~+0.41、FPR@95%TPR 降低 86.7-93.3%、ECE(iso) 0.026-0.044 皆 <0.05）；e2e recall 收益 N≤500 保持（Δrecall bootstrap CI 不含 0：+0.182/+0.184/+0.157）。
