@@ -1094,9 +1094,17 @@ def retrieval_recall_at_k(car_rows: list, bias_lists: list, true_words: list,
     """
     hits = {k: 0 for k in k_grid}
     n_pos = 0
-    for row, bl, tw in zip(car_rows, bias_lists, true_words):
+    for idx, (row, bl, tw) in enumerate(zip(car_rows, bias_lists, true_words)):
         if not tw or len(row) == 0:
             continue
+        if len(row) != len(bl):
+            raise ValueError(
+                f"retrieval_recall_at_k: item {idx} score-row length "
+                f"{len(row)} != bias-list length {len(bl)} -- the cached CAR "
+                f"scores were computed against a different candidate list "
+                f"(e.g. raw vs effective_vocab pool when N exceeds the base "
+                f"pool size); rebuild the bias lists with the same pool the "
+                f"scorer used")
         n_pos += 1
         order = np.argsort(-np.asarray(row, dtype=np.float64), kind="stable")
         rank = {bl[j]: r for r, j in enumerate(order.tolist())}
@@ -1725,7 +1733,13 @@ def stage_analyze(args: argparse.Namespace) -> int:
             if not path.exists():
                 continue
             blob = load_json(path)
-            bl = build_bias_lists(pos_items_full[:k_pos], vocab, n, seed=int(s))
+            # The cached scores were computed against effective_vocab(n) bias
+            # lists (pool extended with rare_extra once n > base-pool size),
+            # so rebuild them with the SAME pool -- using the raw vocab here
+            # yields short lists at N=2000 and index out of range in
+            # retrieval_recall_at_k (bl[j] with j up to len(row)-1).
+            bl = build_bias_lists(pos_items_full[:k_pos], effective_vocab(vocab, n),
+                                  n, seed=int(s))
             retrieval[str(n)][str(s)] = retrieval_recall_at_k(
                 [np.asarray(r) for r in blob["car"]], bl,
                 [it.get("word") for it in pos_items_full[:k_pos]])
