@@ -1061,7 +1061,9 @@ def stage_verify(args: argparse.Namespace) -> int:
     report["pass"] = bool(ok)
     save_json(V2_ZH_DIR / f"phase0_verification__{tag}.json", report)
     log(f"zh phase0 verification: pass={ok} -> phase0_verification__{tag}.json")
-    del torch
+    # NOTE: no `del torch` -- torch is a module-level import here; a `del`
+    # inside this function makes the name local -> UnboundLocalError AFTER
+    # the report is written (same bug class as train_verifier_zh.py).
     return 0 if ok else 1
 
 
