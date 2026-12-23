@@ -96,13 +96,15 @@ def _build_samples(ctx: dict, seed: int, n: int, k_pos: int,
                    k_anti: int) -> tuple[list[Sample], list[Sample]]:
     """Build harness Samples (pos + anti) with per-item bias lists."""
     bias_pos, bias_anti, _nm = v2.bias_lists_for(seed, n, ctx)
+    pos_items = ctx["pos_items"]
     pos_samples = [
         Sample(
             audio_id=f"pos:{i}",
             audio=ctx["pos_waves"][i],
             reference=ctx["pos_refs"][i],
-            occurrences=[(it["word"], it["pos_span_s"][0], it["pos_span_s"][1])]
-            if it.get("word") else [],
+            occurrences=[(pos_items[i]["word"], pos_items[i]["pos_span_s"][0],
+                          pos_items[i]["pos_span_s"][1])]
+            if pos_items[i].get("word") else [],
             is_anti_context=False,
             bias_words=bias_pos[i],
         )
