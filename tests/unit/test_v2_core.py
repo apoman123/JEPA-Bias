@@ -198,11 +198,17 @@ def test_hybrid_blob_finds_pivot_naming(tmp_path, monkeypatch):
     Regression guard: the wave-1 calscore stage crashed because the path was
     built with the TOTAL candidate count (n21) instead of the pivot's
     distractor-count naming (n20).
+
+    Hermetic: BOTH cache roots are redirected to tmp_path so the test does
+    not depend on whether a real v2 CAR cache happens to exist on the host
+    (it does on the compute server, which made the unpatched version
+    environment-dependent).
     """
     import json
     (tmp_path / "hybrid_cand_v1_n20_s777_cal800.json").write_text(
         json.dumps({"cand_words": [["w"]], "disc": [[0.5]], "conf": [[1.0]]}))
     monkeypatch.setattr(v2, "PIVOT_CACHE", tmp_path)
+    monkeypatch.setattr(v2, "V2_DIR", tmp_path / "v2dir")
     ctx = {"tag": "v2", "model": None, "cal_items": [], "cal_waves": []}
     try:
         v2.hybrid_blob(ctx)

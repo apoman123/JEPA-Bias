@@ -130,6 +130,7 @@ class WhisperASR:
         bias_words_per_item: list[list[str]],
         alpha_gate: float,
         vocab_size: int | None = None,
+        word_weights_per_item: list[dict[str, float]] | None = None,
     ) -> torch.Tensor:
         """Build the per-item sparse bias matrix (proposal §4.3a).
 
@@ -137,9 +138,15 @@ class WhisperASR:
             bias_words_per_item: Per-utterance list of verified words.
             alpha_gate: Bias magnitude for verified tokens.
             vocab_size: Override vocabulary size (default: tokenizer).
+            word_weights_per_item: Optional per-item word -> relative
+                weight in [0, 1] (WS2 lm_shallow_fusion arm). When given,
+                each word's tokens carry ``alpha_gate * weight(word)``
+                instead of the uniform ``alpha_gate``; a token shared by
+                several words keeps the maximum weighted value. ``None``
+                (default) preserves the uniform-magnitude behavior.
 
         Returns:
-            Float tensor (B, V); verified token ids carry ``alpha_gate``.
+            Float tensor (B, V); verified token ids carry the bias.
         """
         vocab_size = vocab_size or self.model.config.vocab_size
         id_map = self.words_to_token_ids(
@@ -147,11 +154,19 @@ class WhisperASR:
         )
         bias = torch.zeros(len(bias_words_per_item), vocab_size, dtype=torch.float32)
         for i, ws in enumerate(bias_words_per_item):
-            ids = sorted({t for w in ws for t in id_map.get(w, [])})
-            if ids:
-                idx = torch.tensor(ids, dtype=torch.long)
-                idx = idx[idx < vocab_size]
-                bias[i, idx] = float(alpha_gate)
+            weights = word_weights_per_item[i] if word_weights_per_item else None
+            if weights is None:
+                ids = sorted({t for w in ws for t in id_map.get(w, [])})
+                if ids:
+                    idx = torch.tensor(ids, dtype=torch.long)
+                    idx = idx[idx < vocab_size]
+                    bias[i, idx] = float(alpha_gate)
+            else:
+                for w in ws:
+                    mag = float(alpha_gate) * float(weights.get(w, 1.0))
+                    for t in id_map.get(w, []):
+                        if t < vocab_size and mag > bias[i, t]:
+                            bias[i, t] = mag
         return bias
 
     # ------------------------------------------------------------------
@@ -165,6 +180,7 @@ class WhisperASR:
         max_new_tokens: int = 128,
         num_beams: int = 1,
         language: str = "en",
+        word_weights_per_item: list[dict[str, float]] | None = None,
     ) -> tuple[list[list[str]], float]:
         """Transcribe a batch of waveforms, optionally with hotword fusion.
 
@@ -177,6 +193,8 @@ class WhisperASR:
             max_new_tokens: Cap on generated tokens.
             num_beams: 1 = greedy; >1 = beam search (bias rows replicate).
             language: Decoding language hint.
+            word_weights_per_item: Optional per-item word -> relative weight
+                (WS2 lm_shallow_fusion); None = uniform magnitude.
 
         Returns:
             Tuple (hypothesis word lists, total wall seconds).
@@ -189,6 +207,10 @@ class WhisperASR:
             chunk = waveforms[b : b + batch_size]
             batch_bias = (
                 bias_words_per_item[b : b + len(chunk)] if bias_words_per_item else None
+            )
+            batch_weights = (
+                word_weights_per_item[b : b + len(chunk)]
+                if word_weights_per_item else None
             )
             try:
                 inputs = self.processor(
@@ -210,7 +232,8 @@ class WhisperASR:
                 inputs["input_features"] = inputs["input_features"].to(self.model.dtype)
             processors = None
             if batch_bias and any(batch_bias) and alpha_gate > 0:
-                bias = self.build_bias_matrix(batch_bias, alpha_gate)
+                bias = self.build_bias_matrix(batch_bias, alpha_gate,
+                                              word_weights_per_item=batch_weights)
                 processors = [HotwordBiasProcessor(bias)]
             try:
                 generated = self.model.generate(

@@ -88,11 +88,14 @@ N_SWEEP_DEFAULT = (0, 100, 500, 1000)
 # Subset (pos, anti) item counts for the large-N points -- bounds the disc-head
 # scoring cost (O(N) candidates per utterance) while keeping >=100 anti items
 # for false-accept measurement; N in {0, 100} use the full sets (s3 protocol).
-SUBSETS = {500: (250, 200), 1000: (150, 100)}
+# N=2000 is the WS2 S2.5 sweep point (needs the rare_extra pool extension --
+# see ws2_arms.extend_pool, applied automatically when n_bias exceeds the
+# base core+distractors pool).
+SUBSETS = {500: (250, 200), 1000: (150, 100), 2000: (100, 100)}
 # Calibration items per class (present/absent) for the per-N utt-level sets.
-CAL_N_ITEMS = {100: (400, 400), 500: (200, 200), 1000: (150, 150)}
+CAL_N_ITEMS = {100: (400, 400), 500: (200, 200), 1000: (150, 150), 2000: (100, 100)}
 # Utterance-level calibration candidate counts that exist on disk.
-UTT_CAL_NS = (0, 100, 500, 1000)
+UTT_CAL_NS = (0, 100, 500, 1000, 2000)
 ALPHA_GATE_DEFAULT = 4.0  # pivot s3 grid selection; re-verified in --stage verify
 DEPLOY_FPR = 0.01  # single deployment operating point for the e2e decode passes
 HYBRID_SEED = 777  # tune_hybrid distractor-sampling seed (calibration candidates)
@@ -105,7 +108,8 @@ BOOT_N = 10000
 K_GRID = (5, 10, 20, 50)  # CAR top-K retrieval-recall diagnostic grid
 
 KEY_METRICS = (
-    "hotword_recall", "hotword_f1", "b_wer", "u_wer", "pos_background_wer",
+    "hotword_recall", "hotword_f1", "occurrence_ker", "b_wer", "u_wer",
+    "pos_background_wer",
     "anti_false_accept", "anti_background_wer", "overall_wer",
     "gate_tpr_true", "gate_fpr_cand_pos", "gate_fpr_cand_anti", "gate_any_fa_anti",
 )
@@ -237,6 +241,19 @@ def build_ctx(args: argparse.Namespace, need_model: bool = True,
         frontend=frontend,
         cache_path=DATA_DIR / "car_templates_e2e_seq.npz",
     )
+    # WS2 (guarded, additive): merge the rare_extra template cache when it
+    # exists (built by ws2_build_ext_templates.py) so CAR scoring covers the
+    # N=2000 extended pool fairly. Absent file -> behavior bit-identical to
+    # pre-WS2 runs; N<=1500 bias lists never query the extra words anyway.
+    ext_path = DATA_DIR / "car_templates_e2e_seq_ext.npz"
+    if ext_path.exists():
+        ext_blob = np.load(ext_path, allow_pickle=True)
+        templates = {
+            **templates,
+            **{str(w): ext_blob[f"seq_{i}"]
+               for i, w in enumerate(ext_blob["words"])},
+        }
+        log(f"merged rare_extra CAR templates: {len(ext_blob['words'])} words")
     asr = None
     if need_asr:
         asr = WhisperASR(common.REPO_ROOT / "models" / "whisper-large-v3", device=device)
@@ -277,6 +294,33 @@ def subset_for(n_bias: int, n_pos: int, n_anti: int) -> tuple[int, int]:
     return n_pos, n_anti
 
 
+def effective_vocab(vocab: dict, n_bias: int) -> dict:
+    """Return the bias-list pool vocab for a given N (WS2 N=2000 extension).
+
+    The base pool (core + distractors = 1500 words) cannot fill bias lists
+    larger than 1500 -- ``distractor_sampling`` would silently cap the list.
+    When ``n_bias`` exceeds the base pool, the Rare5k ``rare_extra`` words
+    (same rarity band; verified pairwise-disjoint from train/gate/e2e blocks)
+    extend the pool deterministically via :func:`ws2_arms.extend_pool`.
+
+    ``n_bias`` <= base-pool size returns ``vocab`` unchanged, so every
+    pre-WS2 run (N in {0, 100, 500, 1000}) stays bit-identical.
+
+    Args:
+        vocab: Vocab dict (core / distractors / rare_pool / blocks).
+        n_bias: Bias-list (or calibration candidate) size.
+
+    Returns:
+        The original vocab, or a copy with the extended distractor pool.
+    """
+    base = len(vocab["core"]) + len(vocab["distractors"])
+    if n_bias > base and vocab.get("rare_pool"):
+        import ws2_arms
+
+        return ws2_arms.extend_pool(vocab)
+    return vocab
+
+
 def bias_lists_for(seed: int, n_bias: int, ctx: dict) -> tuple[list, list, dict]:
     """Build the per-item bias lists + nm_map exactly as the pivot s3 protocol.
 
@@ -288,7 +332,7 @@ def bias_lists_for(seed: int, n_bias: int, ctx: dict) -> tuple[list, list, dict]
     Returns:
         Tuple (bias_pos, bias_anti, nm_map) with the s3 near-miss fix-up applied.
     """
-    vocab = ctx["vocab"]
+    vocab = effective_vocab(ctx["vocab"], n_bias)
     bias_pos = build_bias_lists(ctx["pos_items"], vocab, n_bias, seed=seed)
     bias_anti = build_bias_lists(ctx["anti_items"], vocab, n_bias, seed=seed + 7919)
     nm_map = make_nm_map(vocab, bias_pos + bias_anti)
@@ -453,7 +497,8 @@ def score_calibration_at_n(ctx: dict, n_cand: int) -> dict:
     items = [ctx["cal_items"][i] for i in idx]
     waves = [ctx["cal_waves"][i] for i in idx]
     e2e_hotwords = {str(it.get("word")) for it in ctx["pos_items"] if it.get("word")}
-    cand_words = build_cal_candidate_lists(ctx["vocab"], items, n_cand,
+    cand_words = build_cal_candidate_lists(effective_vocab(ctx["vocab"], n_cand),
+                                           items, n_cand,
                                            exclude_words=e2e_hotwords)
     log(f"calibration N={n_cand}: scoring {len(items)} items x {n_cand} cands...")
     disc, _ra = rpe.score_words_sliding(
