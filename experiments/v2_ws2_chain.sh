@@ -8,12 +8,15 @@
 # re-running the chain after a crash resumes where it stopped.
 #
 # Phase map:
-#   A  rare_extra CAR templates (CPU-only; N=2000 CAR fairness)
+#   A  rare_extra CAR templates (CPU-only; needed only from phase F on, so
+#      it runs IN BACKGROUND while the GPU path starts immediately)
 #   B  LM word-score cache from train-clean-100 transcripts (CPU)
 #   C  LM-boost beta grid selection (GPU)
 #   D  CTC spotter sanity + hybrid calibration (GPU; fails loudly if the
 #      spotter signal is degenerate)
 #   E  S2.1 arms (lm_shallow_fusion, ctc_ws_gate) N<=1000, 3 seed workers
+#      (the chain waits for A here -- N<=1000 bias lists never query
+#      rare_extra words, so E itself does not need the templates)
 #   F  v2 calibration scoring at N=2000 (GPU, single worker)
 #   G  v2 e2e score caches at N=2000, 3 seed workers
 #   H  b0 first-pass hypotheses for the N=2000 subsets
@@ -39,7 +42,7 @@ if ! (set -o noclobber; echo $$ > "$LOCK") 2>/dev/null; then
     echo "[ws2 $(date +%H:%M:%S)] another chain instance holds $LOCK; exiting"
     exit 1
 fi
-trap 'rm -f "$LOCK"' EXIT
+trap 'rm -f "$LOCK"; kill "$EXT_PID" 2>/dev/null' EXIT
 
 exec >> logs/v2_ws2_chain.log 2>&1
 ts() { date +%H:%M:%S; }
@@ -71,11 +74,15 @@ workers() {  # workers <tag> <logfile-prefix> <cmd...>  (per-seed parallel)
 
 echo "[ws2 $(ts)] CHAIN START (pid $$, gpu1: $(gpu))"
 
-# --- A: rare_extra CAR templates (N=2000 fairness; CPU-only) --------------
-run logs/ws2_ext_templates.log \
-    $PY experiments/ws2_build_ext_templates.py --workers 12 || exit 1
+# --- A: rare_extra CAR templates (N=2000 fairness; CPU-only, background) ----
+# Runs concurrently with the GPU path: phases B-E never query rare_extra
+# words (N<=1000 < base pool 1500), and phase F waits for this job below.
+echo "[ws2 $(ts)] === phase A: ext templates (BACKGROUND, CPU) ==="
+$PY experiments/ws2_build_ext_templates.py --workers 12 \
+    >> logs/ws2_ext_templates.log 2>&1 &
+EXT_PID=$!
 
-# --- B: LM word scores (CPU) ----------------------------------------------
+# --- B: LM word scores (CPU) --------------------------------------------------
 run logs/ws2_lm.log \
     $PY experiments/run_ws2_sota.py --stage lm --tag "$TAG" || exit 1
 
@@ -94,6 +101,10 @@ workers s21 logs/ws2_s21 \
     --n-sweep 0 100 500 1000 || { echo "[ws2] s21 worker failure"; exit 1; }
 
 # --- F: v2 calibration scoring at N=2000 (GPU, single worker) ----------------
+# The N=2000 CAR pass scores rare_extra candidates, so the background ext
+# template job (phase A) MUST be complete before this point -- wait for it.
+echo "[ws2 $(ts)] waiting for ext templates (pid $EXT_PID) before N=2000 ..."
+wait "$EXT_PID" || { echo "[ws2] BLOCKER: ext templates failed"; exit 1; }
 run logs/v2w3_calscore2000.log \
     $PY experiments/run_v2_core.py --stage calscore --tag "$TAG" --ns 2000 \
     || exit 1
