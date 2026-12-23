@@ -293,7 +293,8 @@ def stage_rtf(args: argparse.Namespace) -> int:
         asr.transcribe(waves, lists, alpha_gate=alpha, batch_size=8)
         wall = time.time() - t0
         audio = _audio_s(waves)
-        return {"wall_s": round(wall, 2), "audio_s": round(audio, 2),
+        return {"n_items": len(waves), "wall_s": round(wall, 2),
+                "audio_s": round(audio, 2),
                 "rtf": round(wall / max(audio, 1e-9), 4)}
 
     # warmup (model already loaded; one short pass to stabilize clocks)
