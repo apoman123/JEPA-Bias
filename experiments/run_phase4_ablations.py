@@ -725,6 +725,77 @@ def stage_policy_topk(args: argparse.Namespace) -> int:
     return 0
 
 
+def stage_policy_topk_n1000(args: argparse.Namespace) -> int:
+    """Recalibrated rank-1% gate + top-K injection at N=1000 (Ablation A+B).
+
+    Combines the recalibrated operating point (rank1pct, thr from
+    recal_thresholds.json) with per-candidate top-K-by-disc injection: the
+    combined policy test for "recall recovered AND overall-WER regression
+    <= 0.2 at large N".
+    """
+    _ensure_dirs()
+    gpu_wait()
+    recal = _load(P4_DIR / "recal_thresholds.json")
+    thr_rank = float(recal["variants"]["rank1pct"]["threshold"])
+    ctx = _policy_ctx(args)
+    n_bias = N_RECAL
+    k_pos, k_anti = v2.subset_for(n_bias, len(ctx["pos_waves"]), len(ctx["anti_waves"]))
+    pos_waves, pos_items = ctx["pos_waves"][:k_pos], ctx["pos_items"][:k_pos]
+    anti_waves, anti_items = ctx["anti_waves"][:k_anti], ctx["anti_items"][:k_anti]
+    pos_refs, anti_refs = ctx["pos_refs"][:k_pos], ctx["anti_refs"][:k_anti]
+    hyps_pos0 = _first_pass(ctx, pos_waves, k_pos, "pos")
+    hyps_anti0 = _first_pass(ctx, anti_waves, k_anti, "anti")
+
+    results: dict = {"meta": {"n_bias": n_bias, "gate": "rank1pct",
+                              "gate_threshold": thr_rank,
+                              "K_grid": list(TOPK_GRID),
+                              "alpha_gate": ctx["alpha_gate"],
+                              "seeds": list(v2.SEEDS_DEFAULT),
+                              "gpu_snapshot_start": gpu_snapshot()},
+                     "seeds": {}}
+    for seed in v2.SEEDS_DEFAULT:
+        bias_pos, bias_anti, _nm = v2.bias_lists_for(seed, n_bias, ctx)
+        bias_pos, bias_anti = bias_pos[:k_pos], bias_anti[:k_anti]
+        disc_pos, _ = v2.get_e2e_scores(seed, n_bias, "pos", ctx)
+        disc_anti, _ = v2.get_e2e_scores(seed, n_bias, "anti", ctx)
+        stat_pos = _utt_stat(disc_pos)
+        stat_anti = _utt_stat(disc_anti)
+        seed_blocks: dict = {}
+        for K in TOPK_GRID:
+            def _topk_inject(rows, stat, bias, K=K):
+                out = []
+                for bl, arr, u in zip(bias, rows, stat):
+                    if not (np.isfinite(u) and u >= thr_rank):
+                        out.append([])
+                        continue
+                    a = np.asarray(arr, dtype=np.float64)
+                    order = np.argsort(-a, kind="stable")[:K]
+                    out.append([bl[i] for i in sorted(order) if i < len(bl)])
+                return out
+            inj_pos = _topk_inject(disc_pos, stat_pos, bias_pos)
+            inj_anti = _topk_inject(disc_anti, stat_anti, bias_anti)
+            hp = _decode_cached(
+                ctx, f"hyps_p4topk1000_k{K}_s{seed}_n{n_bias}_pos",
+                pos_waves, inj_pos, ctx["alpha_gate"], hyps_pos0)
+            ha = _decode_cached(
+                ctx, f"hyps_p4topk1000_k{K}_s{seed}_n{n_bias}_anti",
+                anti_waves, inj_anti, ctx["alpha_gate"], hyps_anti0)
+            block = rpe.evaluate_block(
+                f"jepa_utt_recal_rank1pct_topk{K}", pos_refs, hp, pos_items,
+                bias_pos, inj_pos, anti_refs, ha, anti_items, bias_anti, inj_anti)
+            block["K"] = K
+            seed_blocks[str(K)] = block
+            log(f"topk1000 seed={seed} K={K}: recall={block['hotword_recall']} "
+                f"ower={block['overall_wer']} u_wer={block['u_wer']} "
+                f"gate_tpr={block.get('gate_tpr_true')}")
+        results["seeds"][str(seed)] = seed_blocks
+    results["meta"]["gpu_snapshot_end"] = gpu_snapshot()
+    _save(P4_DIR / "policy_topk_n1000_results.json", results)
+    _write_policy_tidy(results, "policy_topk_n1000")
+    log(f"policy-topk-n1000 stage -> {P4_DIR/'policy_topk_n1000_results.json'}")
+    return 0
+
+
 def _write_policy_tidy(results: dict, out_name: str) -> None:
     rows = []
     skip = {"method", "per_item", "n_pos", "n_anti"}
@@ -763,7 +834,7 @@ def stage_analyze(args: argparse.Namespace) -> int:
     if comp_path.exists():
         summary["components"] = _load(comp_path)
     for name in ("policy_alpha_results", "policy_topk_results",
-                 "policy_alpha_n0_results"):
+                 "policy_topk_n1000_results", "policy_alpha_n0_results"):
         p = P4_DIR / f"{name}.json"
         if p.exists():
             summary[name.replace("_results", "")] = _load(p)
@@ -921,6 +992,18 @@ def _write_summary_md(summary: dict) -> None:
                              f"| {b['overall_wer']} | {b['u_wer']} "
                              f"| {b.get('gate_tpr_true')} |")
         lines.append("")
+    ptn = summary.get("policy_topk_n1000")
+    if ptn:
+        lines += [f"## Recal rank-1% gate + Top-K injection (N={ptn['meta']['n_bias']})",
+                  "", "| seed | K | recall | ower | u_wer | gate_tpr |",
+                  "|---|---|---|---|---|---|"]
+        for seed_s, blocks in ptn["seeds"].items():
+            for k in sorted(blocks, key=float):
+                b = blocks[k]
+                lines.append(f"| {seed_s} | {k} | {b['hotword_recall']} "
+                             f"| {b['overall_wer']} | {b['u_wer']} "
+                             f"| {b.get('gate_tpr_true')} |")
+        lines.append("")
     if "paired_cis" in summary:
         lines += ["## Paired bootstrap CIs (recal vs inert / no_gate)", ""]
         for k, c in summary["paired_cis"].items():
@@ -939,7 +1022,8 @@ def main() -> int:
     parser.add_argument("--stage", default="analyze",
                         choices=["recal", "recal-e2e", "components",
                                  "policy-cached", "policy-alpha", "policy-topk",
-                                 "policy-alpha-n0", "analyze", "chain"])
+                                 "policy-topk-n1000", "policy-alpha-n0",
+                                 "analyze", "chain"])
     parser.add_argument("--tag", default="v2")
     args = parser.parse_args()
     stages = {
@@ -949,13 +1033,15 @@ def main() -> int:
         "policy-cached": stage_policy_cached,
         "policy-alpha": lambda a: stage_policy_alpha(a, N_POLICY, "policy_alpha"),
         "policy-topk": stage_policy_topk,
+        "policy-topk-n1000": stage_policy_topk_n1000,
         "policy-alpha-n0": lambda a: stage_policy_alpha(a, 0, "policy_alpha_n0"),
         "analyze": stage_analyze,
     }
     if args.stage == "chain":
         rc = 0
         for name in ("recal", "components", "policy-cached", "recal-e2e",
-                     "policy-alpha", "policy-topk", "analyze"):
+                     "policy-alpha", "policy-topk", "policy-topk-n1000",
+                     "analyze"):
             log(f"=== chain stage {name} ===")
             rc |= stages[name](args)
             if rc:
