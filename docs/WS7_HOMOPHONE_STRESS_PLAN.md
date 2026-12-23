@@ -95,7 +95,7 @@
   - **DONE**：全部实现于 runner（`ws7_tier_decode_fa` / `ws7_tier_inject_fa` / `ws7_pos_separability` 含 permutation null / `ws7_gate_probs_anti`；cal split AUC/ECE/FPR@95TPR/ops）。**关键发现（诚实）**：(1) decode-level per-item FA = 0.0000 对所有臂含 always_boost（α=4.0 fusion ceiling——验证：任何 anti 假设中零 bias 词出现）→ decode 层判据满足但不判别；binding 证据在 gate-level injection @1% operating point（jepa_utt 0.90% EN / 1.45% zh anti candidates）+ 校准（JEPA ECE 0.021-0.053 vs CAR 0.066-0.094 uncalibrated；AUC 0.72-0.97 vs CAR 0.55-0.64）。(2) tiered separability 用 chance-reference 校正：Best-F1 小 k 有高 floor（k=1 时 ~0.67-0.75），boundary 判据用 Recall_H vs 精确 chance 1/(1+k̄)：dominant tiers（EN P2 n=2676 / zh T3 n=3008）AT/near-below chance；zh T1（真同音 n=265）Recall_H 0.557 vs chance 0.492（+0.065 ≈ coin flip，非可靠分离）；EN P0 n=8 不承载 verdict（诚实缺口）。
 - [x] **S7. Analysis + figures**（tiered FA、calibrated-vs-heuristic under phonetic identity）。
   - **DONE**：`results/{en,zh}/ws7_summary__ws7.md`（tables + falsifiable verdict C1/C2/C3）+ 4 figures/语（tiered FA 双面板 decode-ceiling + injection-level；separability Best-F1/Recall_H by tier + null line；reliability 4 gates；gate P vs injection by tier）+ `ws7_metrics__ws7.{json,csv}`。综合报告 `docs/WS7_HOMOPHONE_RESULTS.md`。
-- [ ] **S8. Report integration**（§ new section）+ docs update + checkboxes。
+- [x] **S8. Report integration**（§ new section）+ docs update + checkboxes。（§7.5 subsection + PPT §4.5 landed in ae00298）
 - [ ] **S9.（Stretch）** linguistic/context-informative condition；UGPCB-CHP / CBCB-detector baselines。
 
 ## 5. Risks / pitfalls（from verified survey）
