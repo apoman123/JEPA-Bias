@@ -37,6 +37,10 @@ class Sample:
         reference: Reference word list.
         occurrences: (word, start, end) tuples present in the reference.
         is_anti_context: True when bias words must NOT appear.
+        bias_words: Optional per-item bias list (v2 per-item protocol mode).
+            When set, this list -- not the global hotword+distractor
+            construction -- defines the item's bias set for b_wer/u_wer and
+            is what the runner receives.
     """
 
     audio_id: str
@@ -44,6 +48,13 @@ class Sample:
     reference: list[str]
     occurrences: list[tuple[str, int, int]] = field(default_factory=list)
     is_anti_context: bool = False
+    bias_words: list[str] | None = None
+
+
+# Sample-aware runner: receives the full Sample (audio_id / bias_words /
+# is_anti_context metadata) alongside the effective bias list and seed.
+SampleRunner = Callable[["Sample", list[str], int], list[str]]
+"""sample_runner(sample, bias_words, seed) -> hypothesis words."""
 
 
 @dataclass
@@ -97,19 +108,31 @@ def run_protocol(
     hotword_set: list[str],
     distractor_pool: list[str],
     config: ProtocolConfig,
+    sample_runner: SampleRunner | None = None,
 ) -> dict:
     """Run the unified protocol over a dataset.
 
-    For each N in the distractor sweep, the active bias set is the hotword
-    set plus (N - |hotword_set|) distractors sampled (seeded) from the pool;
-    every sample is run once per seed and metrics aggregated by mean.
+    Two bias-construction modes:
+
+    - global (default): for each N in the distractor sweep, the active bias
+      set is the hotword set plus (N - |hotword_set|) distractors sampled
+      (seeded) from the pool; every sample shares that list.
+    - per-item: when a ``Sample`` carries ``bias_words``, that per-item list
+      (v2 protocol convention: true word first + seeded distractors) defines
+      the item's bias set for b_wer/u_wer/anti-context, and the runner
+      receives it instead of the global construction.
+
+    Every sample is run once per seed and metrics aggregated by mean.
+    ``sample_runner`` (sample, bias_words, seed) -> hyps optionally replaces
+    ``model_runner`` and receives the full Sample metadata.
 
     Args:
         model_runner: Callable producing hypothesis words.
         dataset: Iterable of Sample records.
-        hotword_set: Core hotwords always in the bias set.
+        hotword_set: Core hotwords always in the bias set (global mode).
         distractor_pool: Words available for distractor augmentation.
         config: Protocol configuration.
+        sample_runner: Optional sample-aware runner (per-item mode friendly).
 
     Returns:
         Nested dict {str(N): {metric: value, "n_samples": ...}}.
@@ -123,14 +146,24 @@ def run_protocol(
             bias_words = list(hotword_set) + distractor_sampling(
                 distractor_pool, extra, exclude=set(hotword_set), seed=seed
             )
-            bias_set = set(bias_words)
             acc: dict[str, list[float]] = {}
-            anti_refs, anti_hyps = [], []
+            anti_refs, anti_hyps, anti_bias_sets = [], [], []
             for sample in samples:
-                hyp = model_runner(sample.audio, bias_words, seed)
+                eff_bias = (
+                    list(sample.bias_words)
+                    if sample.bias_words is not None
+                    else bias_words
+                )
+                bias_set = set(eff_bias)
+                hyp = (
+                    sample_runner(sample, eff_bias, seed)
+                    if sample_runner is not None
+                    else model_runner(sample.audio, eff_bias, seed)
+                )
                 if sample.is_anti_context:
                     anti_refs.append(sample.reference)
                     anti_hyps.append(hyp)
+                    anti_bias_sets.append(bias_set)
                 acc.setdefault("wer", []).append(wer(sample.reference, hyp))
                 acc.setdefault("b_wer", []).append(b_wer(sample.reference, hyp, bias_set))
                 acc.setdefault("u_wer", []).append(u_wer(sample.reference, hyp, bias_set))
@@ -141,7 +174,24 @@ def run_protocol(
                 acc.setdefault("hotword_recall", []).append(rec)
                 acc.setdefault("hotword_f1", []).append(f1)
             if anti_refs:
-                acc["anti_context"] = [anti_context_score(anti_refs, anti_hyps, bias_set)]
+                if any(anti_bias_sets):
+                    # per-item mode: false-accept measured against each
+                    # item's OWN bias list (matches evaluate_block's
+                    # anti_false_accept convention), not one global set.
+                    hits = 0
+                    for ref, hyp, bs in zip(anti_refs, anti_hyps, anti_bias_sets):
+                        ref_cf = {w.casefold() for w in ref}
+                        if any(
+                            w.casefold() in {b.casefold() for b in bs}
+                            and w.casefold() not in ref_cf
+                            for w in hyp
+                        ):
+                            hits += 1
+                    acc["anti_context"] = [hits / len(anti_refs)]
+                else:
+                    acc["anti_context"] = [
+                        anti_context_score(anti_refs, anti_hyps, set(bias_words))
+                    ]
             for metric, values in acc.items():
                 if metric in config.metrics or metric in ("wer",):
                     per_seed.setdefault(metric, []).append(float(np.mean(values)))

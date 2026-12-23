@@ -83,3 +83,61 @@ def test_protocol_config_from_yaml(repo_root):
     assert "wer" in cfg.metrics
     assert cfg.distractor_sweep_n == [0, 500, 1000, 2000, 5000]
     assert cfg.seeds == [0, 1, 2]
+
+
+def test_run_protocol_per_item_bias_mode():
+    """Per-item bias_words override the global construction (v2 protocol)."""
+    seen: list[list[str]] = []
+
+    def runner(audio, bias_words, seed):
+        seen.append(list(bias_words))
+        return ["alpha", "beta"]
+
+    samples = [
+        Sample(audio_id="s1", audio=None, reference=["alpha", "beta"],
+               occurrences=[], bias_words=["katoromi", "d0"]),
+        Sample(audio_id="s2", audio=None, reference=["alpha", "beta"],
+               occurrences=[], is_anti_context=True, bias_words=["d9"]),
+    ]
+    config = ProtocolConfig(distractor_sweep_n=[7], seeds=[0])
+    results = run_protocol(runner, samples, ["katoromi"], ["d0", "d1"], config)
+    # the runner must see each item's OWN list, not the global construction
+    assert seen == [["katoromi", "d0"], ["d9"]]
+    assert results["7"]["n_samples"] == 2
+
+
+def test_run_protocol_per_item_anti_context_uses_own_bias_set():
+    """Anti-context FA in per-item mode is measured against each item's list."""
+    samples = [
+        # hyp contains "d9" which IS in this item's bias list -> FA hit
+        Sample(audio_id="a1", audio=None, reference=["alpha"],
+               is_anti_context=True, bias_words=["d9"]),
+        # hyp contains "katoromi" which is NOT in this item's list -> no FA
+        Sample(audio_id="a2", audio=None, reference=["alpha"],
+               is_anti_context=True, bias_words=["d8"]),
+    ]
+    hyps = {"a1": ["alpha", "d9"], "a2": ["alpha", "katoromi"]}
+
+    def sample_runner(sample, bias_words, seed):
+        return hyps[sample.audio_id]
+
+    config = ProtocolConfig(distractor_sweep_n=[3], seeds=[0])
+    results = run_protocol(None, samples, ["x"], ["d8", "d9"], config,
+                           sample_runner=sample_runner)
+    assert results["3"]["anti_context"] == 0.5
+
+
+def test_run_protocol_global_mode_unchanged():
+    """Without per-item bias_words, the global construction still applies."""
+    seen: list[list[str]] = []
+
+    def runner(audio, bias_words, seed):
+        seen.append(list(bias_words))
+        return ["alpha", "beta"]
+
+    config = ProtocolConfig(distractor_sweep_n=[2], seeds=[0])
+    run_protocol(runner, _samples(), ["katoromi"], ["d0", "d1"], config)
+    # both samples share ONE global list (hotword + 1 distractor)
+    assert len(seen) == 2
+    assert seen[0] == seen[1]
+    assert seen[0][0] == "katoromi" and len(seen[0]) == 2
