@@ -1039,8 +1039,8 @@ def stage_verify(args: argparse.Namespace) -> int:
     from tts_backend import make_backend
     from build_experiment_data_zh import ALL_VOICES_ZH
     sample_words = sorted(
-        (set(vocab["blocks"]["train"]) | set(vocab["blocks"]["val"])
-         | set(vocab["blocks"]["test"]))[:200])
+        set(vocab["blocks"]["train"]) | set(vocab["blocks"]["val"])
+        | set(vocab["blocks"]["test"]))[:200]
     nm_needed = {vocab["nm_map"][w] for w in sample_words
                  if w in vocab["nm_map"]}
     tts_missing = 0
