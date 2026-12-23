@@ -116,10 +116,10 @@ SeACo 计数复验 ✓；过程中修复 1 bug（SeACo 文件名 `.txt` 扩展�
 | 热词 blocks（disjoint） | ✓ vocab.json | ✓ aishell_hotwords_zh.json + vocab_zh.json | ✓ |
 | 背景段池 segments npz | ✓ | ✓ aishell_<split>.npz | ✓ |
 | SeACo 对齐资产（Tier-2 comparability） | —（EN 无 SeACo）| ✓ seaco_aishell1/{dev,test} | ✓ |
-| 插入集（inserted/） | ✓ train/gate/e2e_pos/e2e_anti | **待生成**（依赖中文 TTS，见下）| **gap** |
-| 中文 TTS voice（插入音频渲染） | ✓ Piper en_US ×4 + holdout | **缺**：server 只有 Piper en_US voices；选项 = edge-tts zh-CN（该 host 曾被 rate-limit，~850 请求后——见 build_experiment_data.py 注释）/ Piper zh_CN-huayan-medium（质量一般）/ 其他 TTS | **gap/风险（S3.3 前决定）** |
+| 插入集（inserted/） | ✓ train/gate/e2e_pos/e2e_anti | ✓ `experiments/data/inserted_zh/`：train 3000 / gate 1800（3 類）/ e2e_pos 400（pool=900）/ e2e_anti 300 / pivot_cal 800（2026-12-23 build，`scripts/build_experiment_data_zh.py`）| ✓（2026-12-23 更新）|
+| 中文 TTS voice（插入音频渲染） | ✓ Piper en_US ×4 + holdout | ✓ **voice gap 已補**（2026-12-23）：piper `zh_CN-huayan-medium`（錨，3689 詞）+ edge-tts zh-CN ×4（Xiaoxiao/Yunxi/Yunyang 各 3689 + Yunjian holdout 2689）；`scripts/ws3_zh_tts_render.py`（piper Pool-worker 修復 + edge 多遍退避重试）；**failed_total=0**，cache `experiments/data/tts_cache_zh/`。edge rate-limit 风险以 concurrency=4 + 重试吸收（480/480 endurance probe 先行验证）| ✓（2026-12-23 更新）|
 | 冻结 base model（zh） | Whisper-large-v3（已有） | 同（Whisper multilingual 支持 zh）| ✓（harness 侧确认）|
-| 中文近错词/同音资产（S3.4 stretch） | nm_map/nm_variants（CMU） | pypinyin 已在 venv；repo `zh_homophone_pairs` + `--generate-selfbuilt` 可跑 | 工具就绪，未跑 |
+| 中文近错词/同音资产（S3.4 stretch） | nm_map/nm_variants（CMU） | ✓ **nm_map 已建**（2026-12-23，`scripts/ws3_zh_nm.py` + pypinyin 0.56.0 TONE3）：1488/1500 覆蓋（99.2%；train 892/900、val 297/300、test 299/300），`experiments/data/vocab/vocab_zh_nm.json`；S3.4 同音压力集工具就绪未跑 | ✓ nm（S3.4 待跑）|
 | 转写空格处理 | —（EN 无空格）| v0.8 转写带空格——**CER 计算前去空格**（harness 注意）| 已记录 |
 
 ## 4. 诚实状态 + 风险（最终）
