@@ -3,7 +3,7 @@
 > **目的**：從 final report（`docs/REPORT_V2_FINAL.html`）的所有實驗 tables/figures 中，選出**支撐方法有效性的核心證據**，按報告敘事順序整理，供直接貼進 PPT。
 > **檔位置**：表格+圖在 `docs/figures/report/`；架構圖在 `docs/figures/`。
 > **标记**：★ = 必看（核心敘事）；無星 = 備用/佐證。
-> **注意**：WS2 多-SOTA 最終表格（S2.1/S2.3/S2.5）**已落地（FINAL）**——analyze bug 修復（commit 3e77387）後 chain 重跑完成；§6 為最終版、可直接進 PPT。所有圖表皆為真實實驗產物（無 fabrication）。
+> **注意**：WS2 多-SOTA 最終表格（S2.1/S2.3/S2.5）**已落地（FINAL）**——analyze bug 修復（commit 3e77387）後 chain 重跑完成；§6 為最終版、可直接進 PPT。**WS7 homophone-stress（tiered false-accept boundary）已落地**——report §7.5 子節 + §4.5；所有圖表皆為真實實驗產物（無 fabrication）。
 
 ---
 
@@ -38,6 +38,19 @@
 **`fig7_policy_alpha.png`** — 注入政策 sweep（N=100，3 seeds）：recall vs overall-WER regression 权衡曲線。
 **`fig6_recal_frontier.png`** — N=1000 操作點重校準 frontier（strict 規則在 1% target 不可行、rank 規則恢復）。
 - **Takeaway**：Phase4 P4.2 組件消融證實 **disc-head 預測殘差携带 precision 信号**（disc utt-max AUC ~0.98 vs CAR ~0.60、Mode-A 殘差弱）；注入政策影響 recall-WER 权衡。
+
+### 4.5 Homophone / Near-miss Stress（WS7）— tiered false-accept boundary（report §7.5 子節）
+
+> **Framing（pre-registered）**：這是 phonetic-identity stress 下的 **precision/false-accept boundary characterization**——**非 recall claim**。Bias list = [target] + tiered 同音/近音 distractors（≤20/target；EN P0/P1/P2、zh T1/T2/T3），1:1 pos/anti（EN 296/296、zh 300/300），3 seeds、deploy FPR 1%、α=4.0。S4：不重訓 disc head、闸校準在 homophone split 上重拟合。
+
+★ **`fig8_ws7_tiered_fa_en.png`** / **`fig12_ws7_tiered_fa_zh.png`** — tiered false-accept 雙面板（decode-ceiling + injection-level）。
+**`table_07_5_ws7_en_tiered_fa.png`** / **`table_07_5_ws7_zh_tiered_fa.png`** — injection-level tiered rates（EN P0 0.0833 n≈8 / P1 0.0153 / P2 0.0139；zh T1 0.0138 / T2 0.0317 / T3 0.0243）。
+★ **`fig11_ws7_gate_cal_tier_en.png`** / **`fig15_ws7_gate_cal_tier_zh.png`** — gate calibrated P(present) vs injection by tier（~operating-point 機率給未發音的同音候選 = calibrated beliefs）。
+**`table_07_5_ws7_en_calibration.png`** / **`table_07_5_ws7_zh_calibration.png`** — homophone-split 校準：JEPA ECE(iso) word 0.026/0.021、utt 0.045/0.053（zh utt marginally ≥0.05 照實報）vs **CAR utt ECE 0.094/0.066 未校準**；AUC JEPA 0.72–0.98 vs CAR 0.55–0.64（near boundary）。
+**`fig9_ws7_separability_en.png`** / **`fig13_ws7_separability_zh.png`** + **`table_07_5_ws7_en_separability.png`** / **`table_07_5_ws7_zh_separability.png`** — Best-F1 / Recall_H by tier vs exact chance：dominant tiers（EN P2、zh T3）**at/below chance**（Recall_H 0.152 vs 0.182；0.107 vs 0.155）；zh T1 +0.065 over chance ≈ coin flip；EN P0 n=8 too scarce → EN stress 實際是 phoneme-ED≤2 near-miss stress（honest gap）。
+**`table_07_5_ws7_en_arms.png`** / **`table_07_5_ws7_zh_arms.png`** — 6 臂 e2e（decode-level anti-FA 全臂 0.0000 = α=4.0 fusion ceiling，如實報；binding evidence = gate-level injection @1% op-point：jepa_utt 0.90% EN / 1.45% zh；recall retention 81%/85% of boost ceiling——descriptive）。
+**`fig10_ws7_reliability_en.png`** / **`fig14_ws7_reliability_zh.png`** — reliability diagrams（homophone calibration split，4 gates）。
+- **Takeaway**：calibrated gate「知道」它无法分離的——dominant near-miss tiers 的 acoustic ranking 在 chance 附近（RC1-consistent boundary），闸輸出 ~1% 校準機率而非 confident wrong scores；heuristic CAR 闸在 phonetic identity 下既不 separate 也不 calibrate。**被問時照實說**：decode-level FA 全臂為 0（fusion ceiling、不具判別力）；EN true homophones 稀缺（n=8）；zh jepa_utt ECE 0.0529 marginally ≥0.05。
 
 ### 5. 雙語複現（zh · AISHELL-1）
 ★ **`table_07_7_ws3_bilingual_compare.png`** — 雙語對比 EN vs zh（real artifacts）。
@@ -79,6 +92,7 @@
 11. `docs/figures/report/table_s2_5_bootstrap_ci.png` — WS2 paired-bootstrap CIs（headline +0.1017 [+0.0717, +0.1333]）
 
 **備用/佐證：**
+- `docs/figures/report/fig8_ws7_tiered_fa_en.png`、`fig11_ws7_gate_cal_tier_en.png`、`table_07_5_ws7_en_calibration.png` — WS7 homophone stress（tiered FA boundary + calibrated beliefs；zh 版 fig12/fig15、table_07_5_ws7_zh_*）
 - `docs/figures/report/table_07_5_phase4_policy_alpha.png`、`fig7_policy_alpha.png`、`fig6_recal_frontier.png` — ablation/注入政策
 - `docs/figures/report/table_07_7_ws3_zh_results.png`、`table_07_7_ws3_gate_en_vs_zh.png` — zh 細節
 - `docs/figures/report/table_02_gate_level.png` — gate-level 判別+校準

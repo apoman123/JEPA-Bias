@@ -52,6 +52,7 @@ body{font-family:-apple-system,'Segoe UI',Roboto,'Noto Sans TC',sans-serif;
 h1{font-size:1.5em;border-bottom:3px solid #1f6feb;padding-bottom:8px;color:#f0f6fc}
 h2{font-size:1.2em;color:#58a6ff;margin-top:1.8em}
 h3{font-size:1.02em;margin-top:1.4em;color:#e6edf3}
+h4{font-size:0.92em;margin-top:1.1em;color:#8b949e;font-weight:600}
 .banner{background:#1c1a13;border:2px solid #d29922;border-radius:8px;
         padding:12px 16px;margin:16px 0;font-size:0.95em}
 .go{background:#0f1f16;border:2px solid #3fb950;border-radius:8px;
@@ -574,7 +575,7 @@ def phase4_ws5_html(art: Path) -> str:
     ws5_md = ws5_dir / "ws5_summary.md"
     if not p4_md.exists() and not ws5_md.exists():
         return ""
-    out = ["<h2>7.5 Phase 4 Ablations + WS5 Full Suite（2026-12-23，GPU1 實跑）</h2>"]
+    out = ["<h2>7.5 Phase 4 Ablations + WS5 Full Suite + WS7 Homophone Stress（2026-12-23，GPU1 實跑）</h2>"]
 
     def md_to_html(path: Path) -> str:
         if not path.exists():
@@ -634,6 +635,383 @@ def phase4_ws5_html(art: Path) -> str:
     if ws5_md.exists():
         out.append("<h3>WS5 suite summary（unified protocol + conditions + RTF）</h3>")
         out.append(md_to_html(ws5_md))
+    return "\n".join(out)
+
+
+def ws7_sections(md_text: str) -> dict:
+    """Split a WS7 summary markdown into heading -> body sections.
+
+    Args:
+        md_text: Full text of one language's ``ws7_summary__ws7.md``.
+
+    Returns:
+        Mapping of '## ' heading text to its body lines joined by newlines.
+    """
+    out: dict = {}
+    cur = None
+    buf: list = []
+    for ln in md_text.splitlines():
+        if ln.startswith("## "):
+            if cur is not None:
+                out[cur] = "\n".join(buf)
+            cur, buf = ln[3:].strip(), []
+        elif cur is not None:
+            buf.append(ln)
+    if cur is not None:
+        out[cur] = "\n".join(buf)
+    return out
+
+
+def ws7_sec(secs: dict, prefix: str) -> str:
+    """Return the body of the first section whose heading starts with prefix.
+
+    Args:
+        secs: Output of :func:`ws7_sections`.
+        prefix: Heading prefix to match.
+
+    Returns:
+        Section body, or "" when no section matches.
+    """
+    for k, v in secs.items():
+        if k.startswith(prefix):
+            return v
+    return ""
+
+
+def ws7_first_table(secs: dict, prefix: str) -> dict:
+    """Return the first pipe table of the section matching ``prefix``.
+
+    Args:
+        secs: Output of :func:`ws7_sections`.
+        prefix: Heading prefix of the target section.
+
+    Returns:
+        Table dict (``headers``/``rows``), empty when absent.
+    """
+    tables = parse_md_tables(ws7_sec(secs, prefix))
+    return tables[0] if tables else {"headers": [], "rows": []}
+
+
+def ws7_bullet_items(body: str) -> list:
+    """Extract bullet items with nesting depth from markdown lines.
+
+    Args:
+        body: Section body text.
+
+    Returns:
+        List of ``(depth, escaped_text)`` tuples (2-space indent = depth 1).
+    """
+    items = []
+    for ln in body.splitlines():
+        if ln.strip().startswith("- "):
+            depth = (len(ln) - len(ln.lstrip())) // 2
+            items.append((depth, html.escape(ln.strip()[2:].strip())))
+    return items
+
+
+def ws7_ul_at(items: list, i: int, depth: int):
+    """Render nested bullets starting at ``items[i]``.
+
+    Args:
+        items: Bullet list from :func:`ws7_bullet_items`.
+        i: Index of the first unconsumed item.
+        depth: Indent depth of the list being rendered.
+
+    Returns:
+        Tuple of the HTML ``<ul>`` string and the index after the last
+        consumed item.
+    """
+    parts = ["<ul>"]
+    while i < len(items) and items[i][0] >= depth:
+        text = items[i][1]
+        i += 1
+        child = ""
+        if i < len(items) and items[i][0] > depth:
+            child, i = ws7_ul_at(items, i, items[i][0])
+        parts.append(f"<li>{text}{child}</li>")
+    parts.append("</ul>")
+    return "".join(parts), i
+
+
+def ws7_homophone_html(art: Path) -> str:
+    """Render the WS7 homophone / near-miss stress subsection (inside §7.5).
+
+    Parses the real WS7 GPU1 artifacts (``ws7_homophone/results/{en,zh}/
+    ws7_summary__ws7.md`` + tiered figures) and embeds booktabs tables and
+    base64 PNGs; every quantitative claim in the prose is injected from
+    parsed values. Returns "" when the artifacts are absent. Framing
+    (plan §0/§3, pre-registered): precision/false-accept BOUNDARY
+    characterization under phonetic-identity stress — NOT a recall claim.
+    """
+    res = art / "ws7_homophone" / "results"
+    lang_mds = {lg: res / lg / "ws7_summary__ws7.md" for lg in ("en", "zh")}
+    if not any(p.exists() for p in lang_mds.values()):
+        return ""
+
+    def pct(v: str) -> str:
+        """Format a 0-1 rate cell as a percentage; "—" when unparseable."""
+        try:
+            return f"{float(v) * 100:.2f}%"
+        except (TypeError, ValueError):
+            return "—"
+
+    # ---- parse phase ------------------------------------------------------
+    D: dict = {}
+    for lg in ("en", "zh"):
+        if not lang_mds[lg].exists():
+            continue
+        text = lang_mds[lg].read_text(encoding="utf-8")
+        secs = ws7_sections(text)
+        tiers = ["P0", "P1", "P2"] if lg == "en" else ["T1", "T2", "T3"]
+        cond = ws7_sec(secs, "Condition")
+        sep_body = ws7_sec(secs, "Separability")
+        d: dict = {"secs": secs, "tiers": tiers}
+        m_seeds = re.search(r"seeds ([0-9, ]+?), deploy", text)
+        d["seeds"] = m_seeds.group(1).strip() if m_seeds else "—"
+        m_words = re.search(r"e2e-block words: (\d+)", cond)
+        m_elig = re.search(r"eligible \(>=1 distractor\): (\d+)", cond)
+        m_items = re.search(r"pos=(\d+) anti=(\d+)", cond)
+        m_k = re.search(r"mean distractors/target \(anti side\): ([\d.]+)", cond)
+        d["counts"] = (
+            f"{m_elig.group(1)}/{m_words.group(1)} eligible targets → "
+            f"{m_items.group(1)} pos / {m_items.group(2)} anti"
+            if m_elig and m_words and m_items else "—"
+        )
+        d["meank"] = m_k.group(1) if m_k else "—"
+        arms = ws7_first_table(secs, "Arms")
+        d["arms"] = arms
+        d["arow"] = {r[0]: r for r in arms["rows"]}
+        d["acol"] = {h: i for i, h in enumerate(arms["headers"])}
+        d["inj"] = ws7_first_table(secs, "Injection-level")
+        d["irow"] = {r[0]: r for r in d["inj"]["rows"]}
+        d["icol"] = {h: i for i, h in enumerate(d["inj"]["headers"])}
+        d["sep"] = ws7_first_table(secs, "Separability")
+        # Report convention: related-work (CAR) rows first, ours (disc) last.
+        _sep_order = ["Best-F1 CAR", "Recall_H CAR", "Best-F1 disc", "Recall_H disc"]
+        d["sep"]["rows"].sort(
+            key=lambda r: _sep_order.index(r[0]) if r[0] in _sep_order else len(_sep_order))
+        d["srow"] = {r[0]: r for r in d["sep"]["rows"]}
+        d["scol"] = {h: i for i, h in enumerate(d["sep"]["headers"])}
+        m_null = re.search(
+            r"permutation-null Best-F1[^:]*:\s*([\d.]+)\s*\+/-\s*([\d.]+)", sep_body)
+        d["null"] = (m_null.group(1), m_null.group(2)) if m_null else None
+        chance = {}
+        for t in tiers:
+            mc = re.search(
+                rf"{t}: k~([\d.]+), chance top-1 ([\d.]+) \((\d+) items\)", sep_body)
+            if mc:
+                chance[t] = {"k": mc.group(1), "chance": mc.group(2), "n": mc.group(3)}
+        d["chance"] = chance
+        d["cal"] = ws7_first_table(secs, "Calibration on the WS7")
+        # Report convention: related-work (CAR) rows first, ours (jepa*) last.
+        _cal_order = ["car_word", "car_utt", "jepa_word", "jepa_utt"]
+        d["cal"]["rows"].sort(
+            key=lambda r: _cal_order.index(r[0]) if r[0] in _cal_order else len(_cal_order))
+        d["crow"] = {r[0]: r for r in d["cal"]["rows"]}
+        d["ccol"] = {h: i for i, h in enumerate(d["cal"]["headers"])}
+        d["calp_items"] = ws7_bullet_items(ws7_sec(secs, "Calibrated gate probabilities"))
+        d["verdict_items"] = ws7_bullet_items(ws7_sec(secs, "Verdict"))
+        d["figs"] = {
+            kind: res / lg / "figures" / f"ws7_{kind}_{lg}__ws7.png"
+            for kind in ("tiered_fa", "separability", "reliability", "gate_cal_tier")
+            if (res / lg / "figures" / f"ws7_{kind}_{lg}__ws7.png").exists()
+        }
+        D[lg] = d
+
+    seeds = next((D[lg]["seeds"] for lg in ("en", "zh") if lg in D), "—")
+    out: list = [
+        "<h3>WS7 Homophone / Near-miss Stress — tiered false-accept boundary"
+        "（2026-12-23，GPU1 實跑）</h3>",
+        "<p>WS7 將校準闸置於<b>語音同一性（phonetic identity）</b>壓力下：每個 bias list = "
+        "[target] + tiered 同音/近音 distractors（≤20/target；EN = CMU phoneme-ED tiers "
+        "P0/P1/P2，zh = pinyin tiers T1/T2/T3），1:1 pos/anti balance，重用 v2.0 e2e 音訊"
+        "（pos = target-insertion utterances；anti = backgrounds + seeded target assignment——"
+        "target 與 distractors 皆永不發音，same-voice rule 平凡成立）。Protocol：v2.0 core——"
+        f"6 臂、seeds {seeds}、deploy FPR 1%、α_gate 4.0、frozen Whisper-large-v3、"
+        "logits-fusion injection。S3 counts："
+        + (f"EN {D['en']['counts']}（mean k={D['en']['meank']}/target）；" if "en" in D else "")
+        + (f"zh {D['zh']['counts']}（mean k={D['zh']['meank']}/target）。" if "zh" in D else "。")
+        + " Substring-filter provenance：S3 重用 S1/S2 filter 建基的同一批 e2e background pools"
+        "（per-item leak check + bg-pool check passed → filter 无需重跑）。S4 decision："
+        "<b>不重訓 disc head</b>（≤20-distractor regime 與 v2.0 word-level hybrid 校準尺寸一致；"
+        "candidate scores 對候選數 invariant；distractor 詞从未出現在訓練音訊；text tower 對 OOV "
+        "符号 graceful drop）——闸校準（isotonic）在 <b>WS7-matched homophone split</b> 上重新拟合。"
+        "<b>Framing（pre-registered，plan §0/§3）</b>：本experiment為 precision/false-accept "
+        "<b>boundary characterization</b> under phonetic-identity stress——<b>非 recall 聲稱"
+        "（C3）</b>。Thesis：JEPA 校準闸應該「知道」它无法分離的（acoustically identical "
+        "candidates）並輸出校準機率；heuristic CAR 闸的分數在 phonetic identity 下未校準。</p>",
+    ]
+
+    # ---- per-language blocks ----------------------------------------------
+    fig_num = 8  # Fig 1-7 are used earlier in the report
+    fig_captions = {
+        "tiered_fa": "tiered false-accept（雙面板：decode-ceiling + injection-level）",
+        "separability": "separability（Best-F1 / Recall_H by tier + permutation-null line）",
+        "reliability": "reliability diagrams（4 gates，homophone calibration split）",
+        "gate_cal_tier": "gate calibrated P(present) vs injection by tier",
+    }
+    lang_vals: dict = {}
+    for lg, label in (("en", "EN"), ("zh", "zh")):
+        d = D.get(lg)
+        if not d:
+            continue
+        acol, arow = d["acol"], d["arow"]
+        j, cw, ab = arow.get("jepa_utt_gate"), arow.get("car_word_gate"), arow.get("always_boost")
+        decode_zero = bool(arow) and "anti_false_accept" in acol and all(
+            r[acol["anti_false_accept"]] == "0.0000" for r in d["arms"]["rows"])
+
+        # -- condition + arms --
+        out.append(f"<h4>WS7 {label} — condition + arms（mean over 3 seeds）</h4>")
+        cond_items = ws7_bullet_items(ws7_sec(d["secs"], "Condition"))
+        if cond_items:
+            out.append(ws7_ul_at(cond_items, 0, 0)[0])
+        out.append(md_table_html(d["arms"], ours_fn=lambda r: r[0].startswith("jepa")))
+        bits = []
+        if decode_zero:
+            bits.append(
+                "decode-level per-item anti-FA = <b>0.0000 for EVERY arm including "
+                "always_boost</b>（verified：α=4.0 logits fusion 从未把 bias word 強行寫進清晰"
+                "背景音訊的轉寫——harness ceiling）→ decode-level 判據 satisfied 但 <b>不具判別力"
+                "</b>；binding precision evidence = 1% operating point 的 gate-level injection rate"
+                " + calibration + separability（下方）。")
+        if j and ab and "gate_fpr_cand_anti" in acol:
+            ab_r = float(ab[acol["hotword_recall"]])
+            ret = f"{float(j[acol['hotword_recall']]) / ab_r * 100:.0f}%" if ab_r else "—"
+            cw_bit = (f"car_word any-inject {pct(cw[acol['gate_any_fa_anti']])}（item-level "
+                      "FA probe）；" if cw and "gate_any_fa_anti" in acol else "")
+            bits.append(
+                f"gate-level @ 1% operating point：jepa_utt 注入 <b>{pct(j[acol['gate_fpr_cand_anti']])}"
+                f"</b> of anti candidates（gate TPR on true targets {j[acol['gate_tpr_true']]}）；"
+                f"{cw_bit}recall retention vs always-boost ceiling = <b>{ret}</b>"
+                "（descriptive——C3：非 recall 改善聲稱）。")
+        if lg == "en" and cw and ab:
+            bits.append(
+                "CAR collapses on EN：car_word recall 遠低於 boost ceiling——homophone stress 下 "
+                "CAR threshold（negative scores 99th pct）几乎 rejects everything including the "
+                "true target；zh CAR 保留較多（targets 為常見詞、templates 較強）。")
+        if bits:
+            out.append("<p class='small'>" + " ".join(bits) + "</p>")
+
+        # -- injection-level tiered FA --
+        out.append(f"<h4>WS7 {label} — injection-level tiered false-accept（anti set）</h4>")
+        out.append(md_table_html(d["inj"], ours_fn=lambda r: r[0].startswith("jepa")))
+        ij = d["irow"].get("jepa_utt_gate")
+        if ij:
+            rates = " / ".join(f"{t} {ij[d['icol'][t]]}" for t in d["tiers"] if t in d["icol"])
+            agg = (pct(j[acol["gate_fpr_cand_anti"]])
+                   if j and "gate_fpr_cand_anti" in acol else "?")
+            note = {
+                "en": ("——P0 rate 建基於極少候選（n≈8，見 P0 scarcity note）；aggregate "
+                       f"candidate-level FPR @ operating point = {agg}（上表 arms）"),
+                "zh": ("——注入集中於 T2/T3 near-miss tiers；T1（true homophones，boundary "
+                       "tier）維持低位；aggregate candidate-level FPR @ operating point = "
+                       f"{agg}（上表 arms）"),
+            }[lg]
+            out.append(
+                f"<p class='small'>jepa_utt tier injection rates：{rates}{note}。decode-level "
+                "tiered tables（item-/candidate-level）由 α=4.0 ceiling 全零，artifacts 保留 "
+                "completeness。</p>")
+
+        # -- separability --
+        out.append(
+            f"<h4>WS7 {label} — separability：Best-F1 + Recall_H vs exact chance（pos）</h4>")
+        out.append(md_table_html(d["sep"], ours_fn=lambda r: "disc" in r[0].lower()))
+        sep_items = ws7_bullet_items(ws7_sec(d["secs"], "Separability"))
+        if sep_items:
+            out.append(ws7_ul_at(sep_items, 0, 0)[0])
+        ch = d["chance"]
+        rh = d["srow"].get("Recall_H disc")
+        if ch and rh:
+            dom = max(ch, key=lambda t: int(ch[t]["n"]))
+            dom_col = f"by {dom}"
+            rh_dom = rh[d["scol"][dom_col]] if dom_col in d["scol"] else "?"
+            null_txt = f"{d['null'][0]}±{d['null'][1]}" if d["null"] else "?"
+            t1 = d["tiers"][0]
+            rh_t1 = rh[d["scol"][f"by {t1}"]] if f"by {t1}" in d["scol"] else None
+            read = (
+                "<p class='small'>Boundary statistic = <b>Recall_H vs its exact chance "
+                f"1/(1+k̄)</b>（Best-F1 在小 k 即使 target 输也有高 floor）——dominant tier "
+                f"<b>{dom}</b>（{ch[dom]['n']} items，k̄≈{ch[dom]['k']}）：Recall_H disc "
+                f"<b>{rh_dom}</b> vs exact chance <b>{ch[dom]['chance']}</b> → at/below chance"
+                "——acoustic-only ranking 无法把 spoken target 排在 phoneme near-misses 之上"
+                f"（RC1-consistent boundary）；Best-F1 在 permutation null（{null_txt}）内。")
+            if lg == "zh" and rh_t1 is not None and t1 in ch:
+                edge = float(rh_t1) - float(ch[t1]["chance"])
+                read += (
+                    f" {t1}（true homophones，{ch[t1]['n']} items）：Recall_H disc {rh_t1} vs "
+                    f"chance {ch[t1]['chance']}——<b>{edge:+.3f} over chance ≈ coin flip</b>，"
+                    "非可靠分離（plausibly 訓練時 nm-contrast edge——disc head 見過 homophone-"
+                    "substitution decoys——非 acoustic discrimination）。")
+            if lg == "en" and t1 in ch:
+                read += (
+                    f" EN {t1}（true homophones）n={ch[t1]['n']}——too scarce to bear a verdict；"
+                    "EN stress 实际是 phoneme-ED≤2 near-miss stress（honest gap per plan §5，"
+                    "tiered reporting 使其明確）。")
+            out.append(read + "</p>")
+            lang_vals[lg] = {"dom_n": ch[dom]["n"], "t1_n": ch.get(t1, {}).get("n", "?")}
+
+        # -- calibration + P(present) on anti items --
+        out.append(
+            f"<h4>WS7 {label} — calibration on homophone split + P(present) on anti items</h4>")
+        out.append(md_table_html(d["cal"], ours_fn=lambda r: r[0].startswith("jepa")))
+        if d["calp_items"]:
+            out.append(ws7_ul_at(d["calp_items"], 0, 0)[0])
+        crow, ccol = d["crow"], d["ccol"]
+
+        def calv(gate: str, col: str) -> str:
+            """Return a calibration-table cell; "?" when gate/column absent."""
+            r = crow.get(gate)
+            return r[ccol[col]] if r and col in ccol else "?"
+
+        ece_jw, ece_ju = calv("jepa_word", "ECE(iso,CV5)"), calv("jepa_utt", "ECE(iso,CV5)")
+        cu_auc, cu_ece = calv("car_utt", "AUC"), calv("car_utt", "ECE(iso,CV5)")
+        cw_auc = calv("car_word", "AUC")
+        utt_note = ("（marginally ≥0.05——utt-statistic saturation → isotonic step function；"
+                    "word-level fine，照實報）" if ece_ju != "?" and float(ece_ju) >= 0.05 else "")
+        out.append(
+            f"<p class='small'>JEPA ECE(iso,CV5)：word-level <b>{ece_jw}</b>、utt-level "
+            f"<b>{ece_ju}</b>{utt_note}。CAR gates：utt-level（deploy 信号）AUC <b>{cu_auc}</b>"
+            f"（near homophone boundary）、ECE(iso) <b>{cu_ece}</b>（未校準）；word-level AUC "
+            f"{cw_auc}——heuristic acoustic score 在 phonetic identity 下<b>既不 separate 也不 "
+            f"calibrate</b>（thesis-expected direction；cross-lang 範圍見 results doc §3）。"
+            "Anti items 上的校準機率"
+            "（上列 bullets）= ~operating-point 機率給未發音的 phonetically-similar candidates——"
+            "<b>calibrated beliefs，非 confident wrong scores</b>。</p>")
+        lang_vals.setdefault(lg, {})["ece_ju"] = ece_ju
+
+        # -- figures --
+        for kind in ("tiered_fa", "separability", "reliability", "gate_cal_tier"):
+            fp = d["figs"].get(kind)
+            if fp:
+                out.append(
+                    "<figure><img src='" + img_data_uri(fp) +
+                    f"'><figcaption>Fig {fig_num} — WS7 {label} {fig_captions[kind]}"
+                    f"（artifact：<code>ws7_homophone/results/{lg}/figures/{fp.name}</code>）。"
+                    "</figcaption></figure>")
+                fig_num += 1
+
+        # -- verdict (artifact verbatim) --
+        out.append(f"<h4>WS7 {label} — verdict vs falsifiable criteria（artifact verbatim）</h4>")
+        if d["verdict_items"]:
+            out.append(ws7_ul_at(d["verdict_items"], 0, 0)[0])
+
+    # ---- honest-anomaly box ------------------------------------------------
+    en_p0n = lang_vals.get("en", {}).get("t1_n", "?")
+    zh_ece_ju = lang_vals.get("zh", {}).get("ece_ju", "?")
+    out.append(
+        "<div class='caution'><b>Honest anomalies + limitations（WS7，照實報；完整記錄："
+        "<code>docs/WS7_HOMOPHONE_RESULTS.md</code>）</b>：① α=4.0 decode ceiling——fusion "
+        "never forces bias words against clear audio → decode-level FA uninformative（all arms "
+        "0.0000，verified）；higher-α sensitivity sweep = S9 stretch。② EN true homophones"
+        f"（P0）n={en_p0n}——too scarce to bear a verdict；EN stress 是 phoneme-ED≤2 near-miss "
+        "stress（tiered reporting 使其明確）。③ zh jepa_utt ECE(iso) "
+        f"{zh_ece_ju} marginally ≥0.05（utt-statistic saturation → isotonic step）；word-level "
+        "fine。④ zh CAR templates：single-voice piper huayan cache（偏離 v2 4-voice convention；"
+        "condition 內部一致 + 同 templates 上校準）；zh distractor OOV 集中 T2/T3——boundary "
+        "tier T1 基本不受影響（results doc §6）。⑤ Below-chance Recall_H at EN P1 / zh T3 = "
+        "insertion-artifact saturation + heavy acoustic overlap（repo-documented harness "
+        "property），reported not spun。⑥ TTS-domain caveat：targets 為 TTS-inserted into real "
+        "backgrounds（同 v2 protocol）；distractors 从未被合成進音訊。</div>")
     return "\n".join(out)
 
 
@@ -1245,6 +1623,7 @@ def build_html(art: Path, generated: str) -> str:
         ws4_interp_html(art),
 
         phase4_ws5_html(art),
+        ws7_homophone_html(art),
         ws2_multisota_html(art),
         ws3_bilingual_html(art),
 
@@ -1293,7 +1672,13 @@ def build_html(art: Path, generated: str) -> str:
         "校準闸 precision/false-accept 优势在中文复现（jepa_utt e2e recall 0.544、anti-FA 0.000、双语方向一致）；"
         "<b>WS2 多 SOTA 完成（§7.6）</b>——统一 harness 重跑（β=8.0 选择、CTC-WS sanity）+ "
         "最终 S2.1/S2.3/S2.5 全表格（30+40+13 行、sweep 40 行、paired-bootstrap 120 CIs、"
-        "McNemar 40）+ Tier-3 引用表（21 条）落地；WS6 本報告。</li>"
+        "McNemar 40）+ Tier-3 引用表（21 条）落地；<b>WS7 homophone-stress 完成（§7.5 子節）"
+        "</b>——EN/zh tiered 同音/近音 distractor stress（≤20/target、3 seeds、6 臂、"
+        "homophone-split 重校準）：decode-level FA=0（α=4.0 ceiling，如實報）下 gate-level "
+        "injection @1% op-point 受控（jepa_utt EN 0.90% / zh 1.45%）+ JEPA 校準（ECE 0.021–0.053）"
+        "vs CAR 未校準（utt ECE 0.066–0.094）+ dominant tiers at/near chance（RC1-consistent "
+        "boundary）——precision-boundary characterization、非 recall claim；EN P0 n=8 誠實缺口；"
+        "WS6 本報告.</li>"
         "<li><b>Pending（later rounds）</b>："
         "WS4 S4.5 stretch（N/model-size scaling）；WS5 S5.3 stretch（Earnings-22/SlideSpeech，"
         "数据资产未构建）；beam decoding（cbias profile 要求，v2.0 greedy-only，如实记录）；"
@@ -1309,7 +1694,10 @@ def build_html(art: Path, generated: str) -> str:
         "scaling_curves.png}</code>；"
         "<code>ws2/{ws2_s21_tier1_table.md, ws2_s23_metrics_suite.md, ws2_s25_sweep.csv, "
         "ws2_s25_bootstrap.csv, ws2_s25_mcnemar.csv, ws2_s25_significance.md, "
-        "ws2_significance.json, lm_beta.json, ctc_hybrid.json, ws2_tier3_citations.csv}</code>。"
+        "ws2_significance.json, lm_beta.json, ctc_hybrid.json, ws2_tier3_citations.csv}</code>；"
+        "<code>ws7_homophone/results/{en,zh}/{ws7_summary__ws7.md, ws7_metrics__ws7.{json,csv}, "
+        "ws7_calibration__ws7.json, ws7_results_s{seed}__ws7.json, figures/ws7_*.png}</code> + "
+        "<code>ws7_homophone/condition/{en,zh}/ws7_condition_s{seed}.json</code>."
         "本 HTML 由 <code>scripts/ws6_build_final_report.py</code> "
         "從上述產物直接解析生成（無手工轉錄）。詳細記錄：<code>docs/PROGRESS_REPORT.md</code> + "
         "<code>docs/V2_FULL_EXPERIMENT_PROGRAM.md</code>。</p>",

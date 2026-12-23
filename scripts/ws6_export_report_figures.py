@@ -87,9 +87,20 @@ TABLE_NAME_OVERRIDES = {
     "gate-level discrimination + calibration (zh calibration splits)": "ws3_zh_gate_level",
     "双语对比 en vs zh（real artifacts）": "ws3_bilingual_compare",
     "gate-level (en vs zh)": "ws3_gate_en_vs_zh",
+    "ws7 en — condition + arms（mean over 3 seeds）": "ws7_en_arms",
+    "ws7 en — injection-level tiered false-accept（anti set）": "ws7_en_tiered_fa",
+    "ws7 en — separability：best-f1 + recall_h vs exact chance（pos）": "ws7_en_separability",
+    "ws7 en — calibration on homophone split + p(present) on anti items": "ws7_en_calibration",
+    "ws7 zh — condition + arms（mean over 3 seeds）": "ws7_zh_arms",
+    "ws7 zh — injection-level tiered false-accept（anti set）": "ws7_zh_tiered_fa",
+    "ws7 zh — separability：best-f1 + recall_h vs exact chance（pos）": "ws7_zh_separability",
+    "ws7 zh — calibration on homophone split + p(present) on anti items": "ws7_zh_calibration",
 }
 
-FIG_NAME_OVERRIDES = {1: "gate_auc_vs_n"}
+FIG_NAME_OVERRIDES = {1: "gate_auc_vs_n", 8: "ws7_tiered_fa_en", 9: "ws7_separability_en",
+                      10: "ws7_reliability_en", 11: "ws7_gate_cal_tier_en",
+                      12: "ws7_tiered_fa_zh", 13: "ws7_separability_zh",
+                      14: "ws7_reliability_zh", 15: "ws7_gate_cal_tier_zh"}
 
 # CJK -> ascii terms for the auto-slug fallback (longest first)
 CJK_MAP = [
