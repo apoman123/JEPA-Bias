@@ -1,14 +1,16 @@
 # PreVer-Bias v2.0 — 進展報告（living report）
 
 > **用途**：使用者就寢期間的自動進展報告。醒來讀這個就知道所有實驗進展 + 結果 + 诚实状态。
-> **Last updated**: 2026-12-23 13:35 CST（**Phase 4 ablations + WS5 suite 全部完成**：GPU1 實跑 recal e2e ×3 seeds ×2 操作點 + α sweep ×3 seeds ×4 α + topK ×2 K ×3 seeds（N=100）+ 組合政策 topK@N=1000 ×3 seeds + RTF 實測；WS5 unified protocol 26 rows 重放 cross-validation ✓ + conditions ledger + metrics audit；P4.1-P4.4 + S5.1/S5.2 checkboxes 已 check（S5.3 照實 pending）；產物 `outputs/experiments/v2_phase4_ablations/` + `v2_ws5_suite/`；GPU1 現空閑——所有鏈乾淨結束；本地 repo 與 origin 同步、server 已 pull）
+> **Last updated**: 2026-12-23 13:13 CST（backstop 巡检：**WS2 多 SOTA 鏈 + WS3 zh 鏈運行中**——使用者工作期 13:03-13:05 CST 於 server 啟動，兩者皆存活無停滯（WS2 **beta grid 完成 → β=8.0 當選**（F1 0.336）+ ctccal 運行中；zh **train 運行中（GPU1）**+ pivot_cal/templates done）；最終報告 12:52 重建（873,115 B，含 §7.5 Phase-4/WS5）複验在盤；push 先前已收斂（origin/main == `5ea3926`，先前 cron 挡下的 backstop commit `11d67b7`/`bbecc3b` 已隨使用者工作期 push——merge-base 実查）；⚠️ 本 tick commit 被 cron 审批策略挡下（照實記錄）——本地 ahead 1，待使用者 `git push origin main`；server git 在 origin/main（发散已隨 pull 解決，branch 級）。前情（12:52）：Phase 4 ablations + WS5 suite 全部完成——GPU1 實跑 recal e2e ×3 seeds ×2 操作點 + α sweep ×3 seeds ×4 α + topK ×2 K ×3 seeds（N=100）+ 組合政策 topK@N=1000 ×3 seeds + RTF 實測；WS5 unified protocol 26 rows 重放 cross-validation ✓ + conditions ledger + metrics audit；P4.1-P4.4 + S5.1/S5.2 checkboxes 已 check（S5.3 照實 pending））
 > **原則**：實驗照實做、照 plan 做（`docs/V2_FULL_EXPERIMENT_PROGRAM.md` + `docs/V2_PRECISION_PLAN.md`），**不偷懶、不造假**。所有數字來自實際 run（server GPU1）。
 
 ---
 
 ## ★ 最終報告（WS6 — 已建成，醒來先讀這個）
 
-**路徑**：`docs/REPORT_V2_FINAL.html`（692 KB / 708,704 bytes——11:23 CST 由使用者工作期重建：深色主題 + booktabs 表格 + 手繪 SVG Fig 1（gate-level AUC vs N）；tables + 4 張 figures base64 內嵌，瀏覽器直接打開；由 `scripts/ws6_build_final_report.py` 從 server 實際產物直接解析生成——無手工轉錄、結構+數字+圖片完整性已驗證；12:07 CST 複验：關鍵數字（0.9819 / 0.078 / 0.94 / 960h）+ 4×base64 圖 + SVG Fig 1 均在盤）
+**路徑**：`docs/REPORT_V2_FINAL.html`（873,115 bytes——**12:52 CST 由使用者工作期重建**（commit d359041）：新增 §7.5 Phase 4 Ablations + WS5 Full Suite 节；深色主題 + booktabs 表格 + 手繪 SVG Fig 1（gate-level AUC vs N）+ 6 張 figures base64 內嵌，瀏覽器直接打開；由 `scripts/ws6_build_final_report.py` 從 server 實際產物直接解析生成——無手工轉錄。**Backstop 13:10 CST 複验**：關鍵數字（0.9819 / 0.078 / 960 / scaling TPR 0.8384/0.8807/0.8729）+ 6×base64 圖 + SVG 均在盤 ✓）
+
+**運行中（13:13 CST 巡检）**：WS2 多 SOTA 鏈 + WS3 zh 双语鏈（server 自動跑、cache-backed——中断可续；12 phases A-L / 11 stages）——**WS2 首個落地結果：beta grid 完成 → β=8.0 當選**（F1 0.336、anti_fa 0.0），ctccal 運行中；zh train 運行中（GPU1，5.54M params / 375 batches）+ pivot_cal/templates done。進度詳見「当前状态」节；結果落地後會更新本報告 + 最終報告相应节（最終報告的 WS2/WS3 节目前保持 pending 状态，照實）。
 
 **三行摘要**：
 1. **WS1 核心主判據 GO（N∈{0,100,500,1000}）**：JEPA 校準 utt 闸全規模 decisively 勝 heuristic CAR 闸（ΔAUC +0.38~+0.41、FPR@95%TPR 降低 86.7-93.3%、ECE(iso) 0.026-0.044 皆 <0.05）；e2e recall 收益 N≤500 保持（Δrecall bootstrap CI 不含 0：+0.182/+0.184/+0.157）。
@@ -30,9 +32,16 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 
 ---
 
-## 当前状态（2026-12-23 11:05 CST 更新）
+## 当前状态（2026-12-23 13:10 CST 更新）
 
-### 所有自動鏈已完成（GPU1 空闲，utilization 0%、無殘留進程——06:59 CST 實查）
+### 运行中：WS2 多 SOTA 鏈 + WS3 zh 鏈（使用者工作期 13:03-13:05 CST 於 server 啟動；13:09-13:10 CST 實查：兩者皆存活、無停滯）
+
+| 工作流 | 状态 |
+|--------|------|
+| **WS2 多 SOTA 鏈**（S2.1 Tier-1 arms + S2.5 N=2000 sweep + S2.4 Tier-3 citations；12 phases A-L）| **運行中**（13:04:55 CST 啟動，pid 963710）：phase A ext templates 背景 CPU 進行中（750/3359 @13:10，粗估 ~13:40 完）；phase B LM **done**（4859 詞 cached）；**phase C beta grid done（13:10:15 exit=0）：β=8.0 當選**（grid [1,2,4,8]；F1 0.1333/0.1667/0.1667/0.336；anti_fa 全 0.0；criterion=hotword_f1−anti_false_accept；subset pos=30/anti=15、n_bias=10——`lm_beta.json`）；**phase D ctccal 運行中**（13:10:15 起）；後續 E s21 N≤1000 → F-J N=2000 sweep → K/L analyze+tables。cache-backed + idempotent；ETA 不捏造（N=2000 decode 重，下輪巡检回报）|
+| **WS3 zh 双语鏈**（S3.3：insert→train→verify→calscore→score→b0→calibrate→gate-eval→smoke→e2e→analyze→compare；N∈{0,100}×3 seeds）| **運行中**（13:03:11 CST 啟動）：build:insert **done**（train 3000 / gate 1800（3 類）/ e2e_pos 400（pool=900）/ e2e_anti 300；WARNING 7/3200 unjoinable 照實記）；zh TTS **全 done**（4 edge voices、failed_total=0）；wait_gpu 13:11 放行 → **zh verifier train 運行中（GPU1，5.54M params / 375 batches，背景與 WS2 ctccal 共卡——設計行为）** + build:pivot_cal **done**（13:12:30）+ build:templates **done**（13:12:44）；後續：候 train → verify → calscore …|
+
+### 已完成鏈（全部乾淨結束；GPU1 於 13:03 前空閑——06:59 CST 實查）
 | 工作流 | 状态 |
 |--------|------|
 | **WS1 核心 wave-1**（校準闸 vs heuristic 闸，N∈{0,100}×3 seeds）| **完成 2026-12-22 16:54 UTC**（主判據 GO；结果已填入下方 WS1 结果节 + `V2_FULL_EXPERIMENT_PROGRAM.md`；产物 `outputs/experiments/v2_core/`；backstop 已对照实际产物独立复验全部数字 ✓）|
@@ -43,17 +52,17 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 > **协调说明（照实）**：三个原始 subagent（WS1/WS3/WS4）为跨会话启动——本会话 delegate list 不显示它们；transcript mtime 证实 WS3/WS4/WS1 分别于 00:17/00:55/01:06 干净完成（各自向父会话交付了 final report）。本会话 dispatch 的 WS1 orchestration continuation（deleg_b5a158c5）亦已完成。server 端 watcher/chain 均由 setsid 脱管运行，全部自然结束（无 kill、无 crash、无重启）。
 
 ### Server（551a-t，apoman@192.168.39.171，GPU1）
-- **GPU0 他人使用（basalt serve，11:05 複验 62.9 GB 占用——勿动）**。GPU1：**所有链已完成，现空闲**（11:05 CST 複验 utilization 0%、僅 2 MiB、無殘留進程；wave-2 + 960h + score workers 全部自然结束）。
+- **GPU0 他人使用（basalt serve——勿动；13:09 複验 44,922 MiB 占用）**。GPU1：**WS2 ctccal（phase D）+ zh verifier train 共卡運行中**（13:13 CST 実查：zh launcher 設計明示共卡——卡 96 GB）+ 12 個 CPU workers 建 ext templates（750/3359）。先前所有鏈（wave-2/960h/phase4/ws5）已乾淨結束。
 - **事故记录（已修复）**：wave-1 calscore 15:51 UTC crash（exit=1）——`hybrid_blob` 找不到 pivot hybrid 缓存：文件名约定不匹配（pivot 按 distractor 数命名 `..._n20_...`，v2 代码误用总候选数 21 拼 `..._n21_...`）。N=100 校準打分本身已完成并缓存（无 GPU 时间浪费）。修复 `7a0f549`（`HYBRID_N_DISTRACT = HYBRID_N_CAND - 1` + 3 处路径 + 2 个回归测试，288 tests green），15:53 UTC 重启链，calscore ~1 min 通过（缓存命中 + hybrid CAR pass）。
-- **推送状态**：先前落後已解决——10:58:31 CST push 成功（git reflog origin/main「update by push」+ fetch 複验 origin/main == `af5fe8f`，含 `6e785a3` wave-2 结果 + 最終報告 + builder script）；⚠️ **本 tick（11:05 CST）11:05 更新 commit 的 push 被 cron 审批策略拦截（照實記錄，未繞路重試）**——本地 main 將 ahead 1，**待使用者 `git push origin main`**。Server git 发散 reconcile 仍待办（见待办节；现在链已跑完，可以安全做——待使用者确认）。
+- **推送状态**：**先前已收斂（13:10 複验）**——origin/main == `5ea3926`；先前兩個 cron 挡下的 backstop commit（`11d67b7`、`bbecc3b`）已隨使用者工作期 push（merge-base 実查：兩者皆為 HEAD 祖先）。⚠️ **本 tick commit（13:13 巡检更新）的 push 被 cron 审批策略拦截（照實記錄，未繞路重試）——本地 ahead 1，待使用者上線順手 `git push origin main`**。**Server git**：HEAD == origin/main == `5ea3926`（13:10 実查，read-only）——先前发散已隨 pull 解決（branch 級；server untracked `_chain_116h.sh`/`data/` 為運行残留，未动）。完整 history 清理如需另议——待使用者确认。
 
 ---
 
 ## 计划 + 状态（checkbox 详见 `V2_FULL_EXPERIMENT_PROGRAM.md` / `V2_PRECISION_PLAN.md`）
 
 - [x] **WS1 核心实验**（校準闸 vs heuristic 闸，precision/false-accept）— **wave-1 + wave-2 全部完成**：wave-1（16:54 UTC 12-22，N∈{0,100}）+ wave-2（22:47 UTC 12-22 / 06:47 CST 12-23，N=500/1000，全 stage exit=0，12/12 缓存）；主判據 **GO（全 N∈{0,100,500,1000}，gate-level）**——含 N=1000 诚实细节（precision 存活、1% 操作點 recall 收益歸零——见结果节）；harness 完成、288 tests green
-- [ ] **WS2 多 SOTA 同基准**（Tier 1/2/3 可比性）— harness 已经 wave-1 验证；dispatch 暂缓（GPU 现已空闲；multi-SOTA 范围待使用者晨间审阅最終報告后定）
-- [~] **WS3 Bilingual**（EN rare5k + zh AISHELL-1）— **S3.1/S3.2 数据 prep 完成 + backstop 独立复验**（全量实测见 `docs/WS3_BILINGUAL_DATA_PREP.md`）；S3.3 实验待 harness（+ zh TTS voice gap）
+- [ ] **WS2 多 SOTA 同基准**（Tier 1/2/3 可比性）— **使用者工作期已啟動 server 鏈（13:04:55 CST）**：S2.1 Tier-1 same-benchmark rerun arms + S2.5 N=2000 sweep scaffolding + S2.4 Tier-3 citations（`docs/WS2_TIER3_CITATIONS.md` 已生成；self-reported 数字不入主表）+ 鏈 restructure（ext templates 背景化）；**chain 運行中**（phase C beta grid **done：β=8.0 當選**；phase D ctccal 運行中）——完成前不 check
+- [~] **WS3 Bilingual**（EN rare5k + zh AISHELL-1）— **S3.1/S3.2 数据 prep 完成 + backstop 独立复验**（全量实测见 `docs/WS3_BILINGUAL_DATA_PREP.md`）；**S3.3 進行中：harness 已 commit（3dfe0f3 + 705abee fix）+ zh TTS 渲染全 done（4 voices、0 failed——voice gap 已補）+ server zh 鏈運行中（13:03 CST 啟動；insert done、verifier train 運行中（GPU1）、pivot_cal/templates done）**
 - [x] **WS4 Scaling laws**（9.75h → 116h → 960h=1k hr 最终最大点）— **三点全部完成（18:52 UTC / 02:52 CST；3 scales × 3 seeds 全实跑；flat-at-ceiling + mild operating-point gain（其后 plateau）+ 操作点稳定性随规模提升 + RC1 scale-invariant 960h 确认——见结果节）**；S4.5 stretch（N/model-size scaling）未做；per-scale B-WER deferred to WS1 e2e integration（by design）
 - [x] **WS5 完整评测 suite**（WER/B-WER/U-WER/anti-context/recall/F1/KER + precision false-accept/FPR@95%TPR/ECE）— **S5.1/S5.2 完成（2026-12-23）**：unified protocol 26 rows 重放 cross-validation ✓ + conditions ledger + metrics audit（11/16 implemented，5 pending 如实标 scope）+ RTF GPU1 實測（decode ≈0.017；gated pipeline 0.234@N=100 / 2.44@N=1000——scoring 是延迟主項）；S5.3 stretch 照實 pending
 - [x] **Phase 4 ablations**（P4.1-P4.4）— **全部完成（2026-12-23，GPU1 實跑 + cached 分析）**：N=1000 重校準 recall 恢复（rank1pct 0.269 / strict5pct 0.309，CI 不含 0，anti-FA 0.000）；注入政策 sweep 找到 ≤0.2 regression 政策（α=2 / topK / rank1pct+topK@N=1000）；P4.2 disc-head carrying signal；P4.3 isotonic 胜 Platt——見結果節 + `V2_PRECISION_PLAN.md` Phase 4
@@ -128,12 +137,18 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 > **B-WER**：deferred to WS1 core E2E integration（by design）；compatibility verified（`run_v2_core.py --stage verify` accepts ws4 gate checkpoints）。per-scale B-WER = swap `--checkpoint-dir` per scale when e2e stage stable。
 
 ### WS2 多 SOTA 同基准
-> 待结果。harness 已经 wave-1 端到端验证；dispatch 暂缓理由：GPU 被 wave-2 + 960h 预训练饱和（避免争用拖慢 critical path），且 multi-SOTA 范围（Tier 1 重跑哪些）待使用者晨间审阅 wave-1 结果后定。统一 harness 下校準闸 vs Tier 1/2 baselines；Tier 3 文献表单独列 + caveats。
+> **鏈運行中（13:04:55 CST 啟動；使用者工作期重啟范圍：S2.1 Tier-1 arms + S2.5 N=2000 sweep + S2.4 Tier-3 citations + S2.3 tables）**。12 phases（A ext templates 背景 CPU → B LM → C beta grid → D ctccal → E s21 N≤1000 → F-J N=2000 sweep → K gate-eval+analyze → L tables）；cache-backed + idempotent，中断可续。
+>
+> **Phase C beta grid 完成（13:10:15 CST exit=0——WS2 首個落地結果）**：grid [1,2,4,8] → **β=8.0 當選**（F1 0.1333/0.1667/0.1667/**0.336**；anti_fa 全 0.0；criterion=hotword_f1 − anti_false_accept（select_alpha_gate mirror）；subset pos=30/anti=15、n_bias=10——server `outputs/experiments/ws2/lm_beta.json`）。**誠實筆記**：F1 在最後 grid 點 β=8 仍上升——grid 上界未探（後續 stage 用 β=8.0，照實記）。Phase B LM word scores done（train-clean-100 28,539 texts → 4859 詞 scored、pool=4859 missing=0、range [-6.32,-3.06]，cached）。Phase D ctccal 運行中（13:10:15 起）。Phase A ext templates 750/3359 @13:10（速率 ~250 詞/3min → 粗估 ~13:40 CST 完，phase F 前完成即可）。**ETA 不捏造**：後續 N=2000 e2e decode ×3 seeds 為重負載（RTF 実測 scoring 10.2s/item@N=1000 → O(N) 滑窗瓶頸），下輪巡检回报進度。
+>
+> 先前状态存檔：harness 经 wave-1 端到端验证；统一 harness 下校準闸 vs Tier 1/2 baselines；Tier 3 文献表单独列 + caveats（`docs/WS2_TIER3_CITATIONS.md`，self-reported 数字不入主表 per proposal 6.6.5）。
 
 ### WS3 Bilingual
-> **S3.2 中文數據 prep 完成（2026-12-22 夜，全量實測）**：AISHELL-1 官方 OpenSLR-33 全量下载（HF 镜像不完整 100/400 spk → 已绕开 + manifest WARNING）；verify 141,925 wav（100% 16 kHz mono、speakers/轉寫計數逐 split 精確吻合論文）；convert 141,600 rows/178.97 h unified arrow（`data/hf/aishell1/`，回读验证）；背景池 aishell_{train,dev,test}.npz；中文熱詞表 1500 詞（jieba NE + n-gram、TRAIN-only、blocks 900/300/300 disjoint 斷言、distractors 1000 0-overlap）+ SeACo-AISHELL1-NE 對齊資產（計數復驗全 match）。詳見 `docs/WS3_BILINGUAL_DATA_PREP.md`。实验（S3.3）待 harness；gap = 中文插入音頻需 zh TTS voice。双语方向一致性待验证。
+> **S3.2 中文數據 prep 完成（2026-12-22 夜，全量實測）**：AISHELL-1 官方 OpenSLR-33 全量下载（HF 镜像不完整 100/400 spk → 已绕开 + manifest WARNING）；verify 141,925 wav（100% 16 kHz mono、speakers/轉寫計數逐 split 精確吻合論文）；convert 141,600 rows/178.97 h unified arrow（`data/hf/aishell1/`，回读验证）；背景池 aishell_{train,dev,test}.npz；中文熱詞表 1500 詞（jieba NE + n-gram、TRAIN-only、blocks 900/300/300 disjoint 斷言、distractors 1000 0-overlap）+ SeACo-AISHELL1-NE 對齊資產（計數復驗全 match）。詳見 `docs/WS3_BILINGUAL_DATA_PREP.md`。实验（S3.3）进展见下方「S3.3 進行中」段（harness 已 commit + TTS voice gap 已補 + server 鏈已啟動）。双语方向一致性待鏈完成後验证。
 >
 > **Backstop 独立复验（2026-12-23 01:40 CST，全部对照 server 实际产物核验）**：arrow 42 文件回读 141,600 rows ✓（=conversion_stats）/ 178.97h ✓ / 325 无转写跳过 ✓（train 320 + dev 5，与 verify report 一致）/ 热词 JSON 1500 词 + blocks 900/300/300 + distractors 1000 ✓ / SeACo 计数 1334/600/371 + 808/400/226 全 match ✓ / segments 3200/1500/1200 ✓ / 背景池 aishell_{train,dev,test}.npz 存在（534/252/180 MB）✓ / EN 池 train/dev/test.npz 未动 ✓。
+>
+> **S3.3 進行中（2026-12-23，照實記）**：harness 已 commit（3dfe0f3：inserted_zh builder + config-matched verifier trainer + run_v2_zh protocol mirror + bilingual comparison stage；705abee fix：_DROP_RE import-time re.error + launcher overlap）。zh TTS edge 渲染**全 done**（Xiaoxiao/Yunxi/Yunyang 各 3686 詞 + Yunjian 2686 詞，failed_total=0——voice gap 已補）。server zh 鏈 13:03:11 CST 啟動：build:insert **done**（insert_zh：train 3000 / gate 1800（3 類）/ e2e_pos 400（pool=900）/ e2e_anti 300；**WARNING 7/3200 segment texts unjoinable** 照實記）；wait_gpu 13:11 放行 → **verifier train 運行中（GPU1：5.54M params / 375 batches / phonemes=692 chars=1942，背景與 WS2 ctccal 共卡——設計行为）** + build:pivot_cal **done**（13:12:30）+ build:templates **done**（13:12:44）。後續 stages：候 train → verify → calscore → score → b0 → calibrate → gate-eval → smoke → e2e ×3 seeds → analyze → compare；產物將落地 `outputs/experiments/v2_ws3_bilingual/`。双语方向一致性待鏈完成後验证。
 
 ---
 
@@ -150,16 +165,16 @@ JEPA 校準式預測驗證闸**加在 SOTA biasing（AFG-Bias 式 CAR retrieval 
 - WS4 基建（gate ladder runner + scaling-curve analysis + chain script，tests 206 green）+ **9.75h/116h gate ladder 完成（backstop 对照 CSV 复验 ✓）** + **960h 预训练 + chain 完成（18:52 UTC；三点全部落地；backstop 独立复验 ✓——见 WS4 Scaling 节）**
 - **WS3 S3.2 中文数据 prep 完成 + backstop 独立复验通过**（2026-12-22 夜：下载/嵌套解压/验证/转换/背景池/热词表/SeACo 对齐，详见 WS3 Bilingual 节）
 - **WS6 interim report**（`docs/REPORT_v2_INTERIM.html`：wave-1 + WS4 **三点** tables + 4 figures base64 内嵌；PENDING 节标注 ETA；02:55 CST 已含 960h——保留作歷史記錄）
-- **WS6 FINAL report 已建成（07:00 CST；11:05 複验在盤）**：**`docs/REPORT_V2_FINAL.html`**（676 KB / 691,768 bytes；全 N×6 臂 E2E + gate-level 全 N + bootstrap + retrieval + WS4 三点 + 4 figures base64 + N=1000 操作點細節 + caveats + done/pending；`scripts/ws6_build_final_report.py` 從產物直接解析生成，結構+數字+圖片完整性驗證通過）
+- **WS6 FINAL report 已建成 + 12:52 CST 重建（含 §7.5 Phase-4/WS5；13:10 複验在盤）**：**`docs/REPORT_V2_FINAL.html`**（873,115 bytes；全 N×6 臂 E2E + gate-level 全 N + bootstrap + retrieval + WS4 三点 + Phase-4 ablations + WS5 suite + 6 figures base64 + SVG Fig 1 + N=1000 操作點細節 + caveats + done/pending；`scripts/ws6_build_final_report.py` 從產物直接解析生成）
 
-**进行中**：**無**——Phase 4 + WS5 所有鏈已完成（2026-12-23 13:2x CST：phase4 chain + ws5 protocol/conditions/audit/rtf 全部干净结束），GPU1 空闲（無殘留進程）。WS2/WS3-S3.3 = later rounds（待使用者晨间审阅最終報告后定范围/排序）。
+**进行中**：**WS2 多 SOTA 鏈 + WS3 zh 鏈**（皆 13:03-13:05 CST 由使用者工作期於 server 啟動；運行中、無停滯——WS2 beta done β=8.0 當選 + ctccal 運行中 + ext templates 750/3359、zh train 運行中（GPU1）+ pivot_cal/templates done；詳見当前状态节）。Phase 4 + WS5 鏈已乾淨結束（phase4/ws5 日誌 12:2x-12:4x CST 全部 exit=0）。GPU1 = WS2 ctccal + zh train 共卡運行（設計行为）。
 
-**待办**：WS2 多 SOTA（harness 已验证——dispatch 暂缓：待使用者晨间审阅最終報告后定 Tier 1 范围）、WS3 S3.3 双语实验（待 harness 集成 + zh TTS voice gap）、WS4 S4.5 stretch（N/model-size scaling）、WS5 S5.3 stretch（Earnings-22/SlideSpeech——数据资产未构建，照實 pending）、最終報告 HTML 重建纳入 Phase-4/WS5 节（builder 已有基础结构，需加新产物解析）、server git 发散 reconcile（功能等价无损失；仍建议使用者确认后再动）。**推送**：Phase-4/WS5 全部 commit 已從本地 push（origin/main = 最新）；server 已 pull 同步。
+**待办**：WS2 鏈完成後回收結果（S2.1/S2.3/S2.5 tables + significance）并入最終報告；WS3 zh 鏈完成後回收双语对比表并入；WS4 S4.5 stretch（N/model-size scaling）；WS5 S5.3 stretch（Earnings-22/SlideSpeech——数据资产未构建，照實 pending）。~~最終報告 HTML 重建纳入 Phase-4/WS5~~ = **已done（12:52 CST，§7.5）**。~~server git 发散 reconcile~~ = **branch 級已解決（13:10 実查：server HEAD == origin/main == `5ea3926`）**——如需完整 history 清理另议，待使用者确认。**推送**：先前已收斂（origin/main == `5ea3926`，含先前 cron 挡下的 backstop commit）；⚠️ 本 tick commit 被 cron 审批策略挡下（照實記錄）——本地 ahead 1，**待使用者 `git push origin main`**。
 
 ---
 
 ## 醒来后怎么读
-1. **最終報告**（`docs/REPORT_V2_FINAL.html`）= 晨间主交付物——wake up 先開這個（瀏覽器直接打開，tables + figures 全在）。**头条（11:05 CST 複验）：wave-2 全鏈完成（06:47 CST，早於 ETA）+ 960h 完成 + 最終報告已建且複验 + 先前 push 已同步（10:58 CST）——所有工作收斂；唯一待辦＝本 tick commit 待使用者 push**。三行摘要見本文件頂部 ★ 节。
+1. **最終報告**（`docs/REPORT_V2_FINAL.html`）= 晨间主交付物——wake up 先開這個（瀏覽器直接打開，tables + figures 全在；873 KB 版含 §7.5 Phase-4/WS5）。**头条（13:13 CST 巡检）：Phase-4 + WS5 完成、最終報告已重建且複验在盤；WS2 多 SOTA 鏈 + WS3 zh 鏈運行中（13:03-13:05 CST 啟動——WS2 beta done β=8.0 當選 + ctccal 運行、zh train 運行中）——WS2/WS3 最終結果未落地，最終報告相应节保持 pending（照實）**；push 先前已收斂、本 tick commit 待使用者 push（cron 挡下，照實）。三行摘要見本文件頂部 ★ 节。
 2. **这个文件**（`docs/PROGRESS_REPORT.md`）= 進展 + 結果 + 誠實狀態的完整記錄（wave-1/wave-2/WS4 全部数字 + 事故记录 + 待办）。
 3. 所有实验照实做、照 plan 做；negative/plateau/borderline 结果诚实呈现（不造假）——特别是 N=1000 操作點细节（§WS1 wave-2 段）与 overall-WER borderline FAIL。
-4. 后续（later rounds）：WS2 多 SOTA、WS3 S3.3、WS5、Phase 4 ablation（含大 N 操作點重校準）——待晨间审阅后定；server git reconcile 现在可以安全做（所有链已跑完）。
+4. 進行中：WS2 多 SOTA 鏈 + WS3 S3.3 zh 鏈（server 自動跑、cache-backed——中断可续；ETA 不捏造，下輪巡检回报進度）；已完成：Phase 4 ablation（含大 N 操作點重校準）+ WS5 S5.1/S5.2；pending：WS5 S5.3 / WS4 S4.5 stretch；server git 发散已隨 pull 解決（branch 級，13:10 実查）。
