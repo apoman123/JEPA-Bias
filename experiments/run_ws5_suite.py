@@ -303,7 +303,21 @@ def stage_rtf(args: argparse.Namespace) -> int:
     thr = v2.compute_gate_thresholds(args.tag, deploy_fpr=v2.DEPLOY_FPR,
                                      ns=(100, 1000))
     t_utt100 = float(thr["utt"][("jepa", 100)])
-    t_utt1000 = float(thr["utt"][("jepa", 1000)])
+    # N=1000: the strict 1% threshold is the known inert operating point
+    # (Ablation A); time the gated pass under the recalibrated rank-1%
+    # threshold so injection actually fires, and record both.
+    t_utt1000_strict = float(thr["utt"][("jepa", 1000)])
+    recal_p = P4_CACHE.parent / "recal_thresholds.json"
+    t_utt1000 = t_utt1000_strict
+    if recal_p.exists():
+        try:
+            t_utt1000 = float(
+                v2.load_json(recal_p)["variants"]["rank1pct"]["threshold"])
+        except Exception:
+            pass
+    out["meta"]["utt_thresholds"] = {"n100": t_utt100,
+                                     "n1000_strict": t_utt1000_strict,
+                                     "n1000_used_for_gated": t_utt1000}
 
     for n, n_items, t_utt in ((100, RTF_N_SMALL, t_utt100),
                               (1000, RTF_N_LARGE, t_utt1000)):
