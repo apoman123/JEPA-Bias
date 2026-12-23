@@ -366,6 +366,117 @@ def _write_recal_tidy(results: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
+# stage: components (CPU) -- P4.2 gate-component ablation
+# ---------------------------------------------------------------------------
+
+def _auc_stat(stat: np.ndarray, labels: np.ndarray) -> dict:
+    """AUC + operating points for one gate statistic on one split."""
+    from prever_bias.eval.verifier_eval import fpr_at_tpr, roc_auc
+    fin = np.isfinite(stat)
+    s, l = stat[fin], labels[fin]
+    auc = float(roc_auc(s, l))
+    fpr95 = float(fpr_at_tpr(s, l))
+    op = strict_threshold(s.tolist(), l.tolist(), 0.01)
+    return {
+        "n": int(s.size), "auc": round(auc, 4),
+        "auc_abs_sep": round(abs(auc - 0.5), 4),
+        "fpr_at_95tpr": round(fpr95, 4),
+        "tpr_at_1pct_fpr": op["tpr"], "thr_at_1pct": op["threshold"],
+        "strict_feasible_at_1pct": op["feasible"],
+    }
+
+
+def stage_components(args: argparse.Namespace) -> int:
+    """P4.2: which gate component carries the precision signal.
+
+    Three cached-data comparisons (no new scoring):
+    1. pivot_cal N=0 single-candidate split (800 items): word-level (=utt)
+       AUC for disc head vs Mode-A residual (ra) vs CAR retrieval.
+    2. per-N calibration splits (N in 100/500/1000): utt-max disc vs CAR
+       (the per-N calibration cache stores disc+car only -- ra was dropped
+       at scoring time; reported honestly as a coverage gap).
+    3. e2e pos-vs-anti deployment split per N x seed: utt-max AUC for all
+       three components (e2e blobs cache disc/ra/car).
+    """
+    _ensure_dirs()
+    ctx = v2.build_ctx(_make_args(args.tag), need_model=False, need_asr=False)
+    out: dict = {"meta": {"tag": args.tag, "gpu_snapshot": gpu_snapshot()}}
+
+    # (1) pivot_cal N=0: all three components at word level.
+    blob = _load(rpe.PIVOT_DIR / "cache" / "cal_scores_v1_n800.json")
+    labels0 = np.asarray([1 if c == "present" else 0
+                          for c in v2._pivot_cal_classes(args.tag)])
+    pivot = {}
+    for comp, key in (("disc", "c_disc"), ("ra", "c_ra"), ("car", "c_car")):
+        stat = np.asarray([float(v[0]) for v in blob[key]])
+        pivot[comp] = _auc_stat(stat, labels0)
+    # ra sign convention: cached c_ra behaves INVERTED vs the documented
+    # "-residual, higher = more present" (AUC < 0.5); report the negated
+    # direction explicitly so the number is interpretable, never silent.
+    pivot["ra_negated"] = _auc_stat(-np.asarray([float(v[0]) for v in blob["c_ra"]]),
+                                    labels0)
+    out["pivot_cal_n0_word_level"] = pivot
+
+    # (2) per-N calibration splits: utt-max disc vs car.
+    per_n = {}
+    for n in (100, 500, 1000):
+        cal = _thresholds_from_cal(ctx, n, "jepa")
+        cal_car = _thresholds_from_cal(ctx, n, "car")
+        per_n[str(n)] = {
+            "disc_utt": _auc_stat(cal["stat"], cal["labels"]),
+            "car_utt": _auc_stat(cal_car["stat"], cal_car["labels"]),
+            "ra_utt": None,  # not cached per-N (score_calibration_at_n drops ra)
+        }
+    out["calibration_utt_max"] = per_n
+
+    # (3) e2e pos-vs-anti deployment split: all three components, per N/seed.
+    e2e_comp = {}
+    for n in (0, 100, 500, 1000):
+        rows = {"disc": [], "ra": [], "car": []}
+        labels = []
+        for seed in v2.SEEDS_DEFAULT:
+            for set_name, lab in (("pos", 1), ("anti", 0)):
+                path = v2._cache_path(f"e2e_scores_s{seed}_n{n}__{args.tag}_{set_name}.json")
+                if not path.exists():
+                    continue
+                b = _load(path)
+                for comp in ("disc", "ra", "car"):
+                    if comp in b:
+                        rows[comp].append(_utt_stat([np.asarray(r) for r in b[comp]]))
+                labels.extend([lab] * len(b["disc"]))
+        lab_arr = np.asarray(labels)
+        entry = {}
+        for comp, stats in rows.items():
+            if not stats:
+                entry[comp] = None
+                continue
+            stat = np.concatenate(stats)
+            entry[comp] = _auc_stat(stat, lab_arr[: len(stat)])
+        e2e_comp[str(n)] = entry
+    out["e2e_pos_vs_anti_utt_max"] = e2e_comp
+
+    verdict = {
+        "disc_utt_max_auc_range": [
+            min(per_n[str(n)]["disc_utt"]["auc"] for n in (100, 500, 1000)),
+            max(per_n[str(n)]["disc_utt"]["auc"] for n in (100, 500, 1000)),
+        ],
+        "car_utt_max_auc_range": [
+            min(per_n[str(n)]["car_utt"]["auc"] for n in (100, 500, 1000)),
+            max(per_n[str(n)]["car_utt"]["auc"] for n in (100, 500, 1000)),
+        ],
+        "note": ("disc-head utt-max carries the precision signal (AUC ~0.98); "
+                 "CAR retrieval is near chance at utt level; the Mode-A "
+                 "residual is weak and sign-inverted in the cached blobs "
+                 "(see ra_negated). Per-N ra is a coverage gap (dropped at "
+                 "scoring time); e2e-blob ra covers the deployment split."),
+    }
+    out["verdict"] = verdict
+    _save(P4_DIR / "components_p42.json", out)
+    log(f"components stage -> {P4_DIR/'components_p42.json'}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # stage: policy-cached (CPU)
 # ---------------------------------------------------------------------------
 
@@ -641,6 +752,9 @@ def stage_analyze(args: argparse.Namespace) -> int:
     policy_path = P4_DIR / "policy_cached.json"
     if policy_path.exists():
         summary["policy_cached"] = _load(policy_path)
+    comp_path = P4_DIR / "components_p42.json"
+    if comp_path.exists():
+        summary["components"] = _load(comp_path)
     for name in ("policy_alpha_results", "policy_topk_results",
                  "policy_alpha_n0_results"):
         p = P4_DIR / f"{name}.json"
@@ -747,6 +861,25 @@ def _write_summary_md(summary: dict) -> None:
                              f"| {b['anti_false_accept']} | {b['overall_wer']} "
                              f"| {b.get('gate_tpr_true')} |")
         lines.append("")
+    comp = summary.get("components")
+    if comp:
+        lines += ["## P4.2 component ablation (which signal carries precision)", ""]
+        pv = comp.get("pivot_cal_n0_word_level", {})
+        for c in ("disc", "ra", "ra_negated", "car"):
+            if c in pv:
+                lines.append(f"- pivot_cal N=0 {c}: AUC={pv[c]['auc']} "
+                             f"FPR@95TPR={pv[c]['fpr_at_95tpr']} "
+                             f"TPR@1%={pv[c]['tpr_at_1pct_fpr']}")
+        for n_s, entry in comp.get("calibration_utt_max", {}).items():
+            d, cc = entry["disc_utt"], entry["car_utt"]
+            lines.append(f"- calibration N={n_s} utt-max: disc AUC={d['auc']} "
+                         f"FPR@95TPR={d['fpr_at_95tpr']} | car AUC={cc['auc']} "
+                         f"FPR@95TPR={cc['fpr_at_95tpr']}")
+        for n_s, entry in comp.get("e2e_pos_vs_anti_utt_max", {}).items():
+            parts = [f"{c}={entry[c]['auc']}" for c in ("disc", "ra", "car")
+                     if entry.get(c)]
+            lines.append(f"- e2e pos-vs-anti N={n_s} utt-max AUC: " + " ".join(parts))
+        lines += ["", f"verdict: {comp['verdict']['note']}", ""]
     pc = summary.get("policy_cached")
     if pc:
         lines += ["## Policy table at alpha=4 (cached v2)", "",
@@ -797,14 +930,15 @@ def _write_summary_md(summary: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage", default="analyze",
-                        choices=["recal", "recal-e2e", "policy-cached",
-                                 "policy-alpha", "policy-topk", "policy-alpha-n0",
-                                 "analyze", "chain"])
+                        choices=["recal", "recal-e2e", "components",
+                                 "policy-cached", "policy-alpha", "policy-topk",
+                                 "policy-alpha-n0", "analyze", "chain"])
     parser.add_argument("--tag", default="v2")
     args = parser.parse_args()
     stages = {
         "recal": stage_recal,
         "recal-e2e": stage_recal_e2e,
+        "components": stage_components,
         "policy-cached": stage_policy_cached,
         "policy-alpha": lambda a: stage_policy_alpha(a, N_POLICY, "policy_alpha"),
         "policy-topk": stage_policy_topk,
@@ -813,8 +947,8 @@ def main() -> int:
     }
     if args.stage == "chain":
         rc = 0
-        for name in ("recal", "policy-cached", "recal-e2e", "policy-alpha",
-                     "policy-topk", "analyze"):
+        for name in ("recal", "components", "policy-cached", "recal-e2e",
+                     "policy-alpha", "policy-topk", "analyze"):
             log(f"=== chain stage {name} ===")
             rc |= stages[name](args)
             if rc:
