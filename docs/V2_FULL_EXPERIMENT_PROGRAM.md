@@ -126,9 +126,10 @@ paired bootstrap（jepa_utt − car_utt，95% CI）：recall Δ=+0.1573 [+0.1147
 - [ ] **S4.5**（stretch）bias 词表规模 scaling（N）+ model size scaling
 
 ### WS5 — 完整評測 suite
-- [ ] **S5.1** cbias 式統一協議（固定 base model + 詞表构造 + distractor 种子）
-- [ ] **S5.2** 指標實作完整（含 occurrence 級 KER、anti-context（Zhao 2019）、RTF 延遲）
-- [ ] **S5.3**（stretch）更多資料集（Earnings-22 真實域、SlideSpeech 語碼切換）——**诚实标注边界**（缩放实验先主 benchmark）
+- [x] **S5.1** cbias 式統一協議（固定 base model + 詞表构造 + distractor 种子）——2026-12-23：`src/prever_bias/eval/cbias_harness.py` 扩展 per-item bias 模式（`Sample.bias_words` + `SampleRunner` hook + per-item anti-context FA；全局模式不变，向后兼容，+3 integration tests）+ `experiments/run_ws5_suite.py --stage protocol`：固定 base model（whisper-large-v3）/rare5k 词表构造/distractor 种子（20261221-22-23）下**重放全部真实 cached decodes**——6 臂 × N∈{0,100,500,1000} + 2 个 N=1000 recal 变体 = 26 rows，0 missing cells；harness 重放与 v2_core 原始结果**数字一致**（cross-validation：jepa_utt N=100 recall 0.3042、N=1000 inert 0.14、recal_rank1pct 0.2689、recal_strict5pct 0.3089 ✓）；`--stage conditions` 机器对齐 ledger（`ws5_conditions_alignment.json`）：cbias_unified profile 3 violations 如实记录（beam 未跑、distractor sweep N∈{2000,5000} 超词表池 1500 上限、vocab_protocol 仅 EN 块）——其他 profile 的 dataset/model violations 亦如实列出
+- [x] **S5.2** 指標實作完整（含 occurrence 級 KER、anti-context（Zhao 2019）、RTF 延遲）——2026-12-23：`--stage audit`（`ws5_metrics_audit.json`）：16 项 listed metrics 中 **11 项 implemented**（wer/b_wer/u_wer/anti_context/occurrence_ker/hotword_recall/hotword_f1/fpr_at_95tpr/roc_auc/ece/rtf），5 项 pending **如实标注 scope 原因**（cer/b_cer→WS3 zh 范围、phrase_wer→dyn-vocab track、mer/b_mer→code-switch 范围）；**RTF 实测（GPU1，`--stage rtf` → `ws5_rtf.json`）**：decode RTF ≈0.0164-0.0173（no_gate/always_boost/gated，N=100 与 N=1000 同量级——injection 几乎不增加 decode 时间）；**gated pipeline RTF 0.234@N=100 / 2.44@N=1000**——gate scoring 是延迟主項（per-item scoring 1.02s@N=100 → **10.2s@N=1000**，O(N) sliding-window 瓶頸，诚实报告：大 N 部署需 scoring 缓存/批量化）；N=1000 gated pass 用 recalibrated rank-1% 阈值计时（strict-1% 是已知 inert 点，两个阈值都记录在 meta）
+- [ ] **S5.3**（stretch）更多資料集（Earnings-22 真實域、SlideSpeech 語碼切換）——**诚实标注边界**（缩放实验先主 benchmark）。**状态：pending（未做）**——Earnings-22/SlideSpeech 数据资产未构建，超出 v2.0 主协议范围；照實保留 unchecked
+- **诚实备注（S5.1/S5.2 交叉）**：v2.0 数据集每 item 恰 1 个 hotword occurrence → occurrence 級 KER 数值上等于 recall（`1−lost/total` ≡ `preserved/total`）——这是数据集性质非指标重复 bug；KER 的 count-aware 逻辑在 multi-occurrence 数据（WS3 zh / stress sets）才有区分度，实现+单测已就位
 
 ### WS6 — Tables + figures + 報告
 - [ ] **S6.1** 主表：method × metric（bilingual、多 SOTA、≥3 seeds mean±std）

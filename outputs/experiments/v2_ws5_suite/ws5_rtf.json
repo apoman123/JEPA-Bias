@@ -1,0 +1,75 @@
+{
+  "meta": {
+    "seed": 20261221,
+    "n_small": 24,
+    "n_large": 12,
+    "alpha_gate": 4.0,
+    "batch_size": 8,
+    "device": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+    "gpu_snapshot_start": "1, 0, 3818",
+    "utt_thresholds": {
+      "n100": 0.9999983310699463,
+      "n1000_strict": 2.0,
+      "n1000_used_for_gated": 1.0
+    },
+    "gpu_snapshot_end": "1, 40, 7042"
+  },
+  "n100": {
+    "n_items": 24,
+    "gate_fired": 22,
+    "no_gate": {
+      "n_items": 24,
+      "wall_s": 1.85,
+      "audio_s": 112.29,
+      "rtf": 0.0165
+    },
+    "always_boost": {
+      "n_items": 24,
+      "wall_s": 1.94,
+      "audio_s": 112.29,
+      "rtf": 0.0172
+    },
+    "jepa_utt_gate": {
+      "n_items": 24,
+      "wall_s": 1.88,
+      "audio_s": 112.29,
+      "rtf": 0.0168
+    },
+    "gated_pipeline_rtf": 0.2337
+  },
+  "n1000": {
+    "n_items": 12,
+    "gate_fired": 8,
+    "no_gate": {
+      "n_items": 12,
+      "wall_s": 0.82,
+      "audio_s": 50.28,
+      "rtf": 0.0164
+    },
+    "always_boost": {
+      "n_items": 12,
+      "wall_s": 0.87,
+      "audio_s": 50.28,
+      "rtf": 0.0173
+    },
+    "jepa_utt_gate": {
+      "n_items": 12,
+      "wall_s": 0.85,
+      "audio_s": 50.28,
+      "rtf": 0.0169
+    },
+    "gated_pipeline_rtf": 2.4434
+  },
+  "scoring_probe": {
+    "n100": {
+      "items": 4,
+      "wall_s": 4.06,
+      "per_item_s": 1.015
+    },
+    "n1000": {
+      "items": 2,
+      "wall_s": 20.33,
+      "per_item_s": 10.167
+    }
+  }
+}

@@ -560,6 +560,83 @@ def auc_figure_svg(gm: dict) -> str:
     return "".join(s)
 
 
+def phase4_ws5_html(art: Path) -> str:
+    """Render the Phase-4 ablation + WS5 suite section from real artifacts.
+
+    Parses ``v2_phase4_ablations/phase4_summary.md`` and
+    ``v2_ws5_suite/ws5_summary.md`` when present (graceful empty string
+    otherwise so older artifact sets still build), and embeds the two
+    ablation figures (recal frontier, alpha sweep) as base64 PNGs.
+    """
+    p4_dir = art / "v2_phase4_ablations"
+    ws5_dir = art / "v2_ws5_suite"
+    p4_md = p4_dir / "phase4_summary.md"
+    ws5_md = ws5_dir / "ws5_summary.md"
+    if not p4_md.exists() and not ws5_md.exists():
+        return ""
+    out = ["<h2>7.5 Phase 4 Ablations + WS5 Full Suite（2026-12-23，GPU1 實跑）</h2>"]
+
+    def md_to_html(path: Path) -> str:
+        if not path.exists():
+            return ""
+        lines = path.read_text(encoding="utf-8").splitlines()
+        html_out, i = [], 0
+        while i < len(lines):
+            ln = lines[i]
+            if ln.startswith("## "):
+                html_out.append(f"<h3>{html.escape(ln[3:].strip())}</h3>")
+                i += 1
+            elif ln.strip().startswith("|"):
+                tbl_lines = []
+                while i < len(lines) and lines[i].strip().startswith("|"):
+                    tbl_lines.append(lines[i])
+                    i += 1
+                # parse as markdown table via the existing helper
+                head = [c.strip() for c in tbl_lines[0].strip("|").split("|")]
+                rows = []
+                for tl in tbl_lines[2:]:
+                    rows.append([c.strip() for c in tl.strip("|").split("|")])
+                html_out.append(md_table_html({"headers": head, "rows": rows}))
+            elif ln.strip().startswith("- "):
+                items = []
+                while i < len(lines) and lines[i].strip().startswith("- "):
+                    items.append(f"<li>{html.escape(lines[i].strip()[2:])}</li>")
+                    i += 1
+                html_out.append("<ul>" + "".join(items) + "</ul>")
+            elif ln.strip():
+                html_out.append(f"<p>{html.escape(ln.strip())}</p>")
+                i += 1
+            else:
+                i += 1
+        return "\n".join(html_out)
+
+    if p4_md.exists():
+        out.append("<h3>Phase 4 ablation summary（real runs）</h3>")
+        out.append(md_to_html(p4_md))
+    fig = p4_dir / "figures"
+    figs = []
+    if (fig / "recal_frontier.png").exists():
+        figs.append("<figure><img src='" + img_data_uri(fig / "recal_frontier.png") +
+                    "'><figcaption>Fig 6 — N=1000 操作點重校準 frontier："
+                    "strict 規則在 1% target 不可行（ceiling tie mass 1.33% &gt; 1%）→ "
+                    "rank 規則恢復（校準 TPR 0.827 @ achieved FPR 1.33%）；strict-5% "
+                    "可行（TPR 0.94 @ 4.67%）。e2e recall 由 inert 0.140 恢复至 "
+                    "0.269（rank1pct）/ 0.309（strict5pct），anti-FA 0.000。</figcaption></figure>")
+    if (fig / "policy_alpha.png").exists():
+        figs.append("<figure><img src='" + img_data_uri(fig / "policy_alpha.png") +
+                    "'><figcaption>Fig 7 — 注入政策 sweep（N=100，3 seeds）：recall vs "
+                    "overall-WER regression 权衡曲线。α=2 與 top-K（K=10/30）落在 "
+                    "≤0.2 判據內（regression +0.02~+0.09）；α=4 full-list 高 recall "
+                    "（0.30）但 regression +0.24 ✗；α=8 WER&gt;2.2（不可用，如實標注）。"
+                    "N=1000 組合政策（rank1pct+topK-10）regression +0.04~+0.05 ✓ 且 "
+                    "recall 0.213-0.233。</figcaption></figure>")
+    out.extend(figs)
+    if ws5_md.exists():
+        out.append("<h3>WS5 suite summary（unified protocol + conditions + RTF）</h3>")
+        out.append(md_to_html(ws5_md))
+    return "\n".join(out)
+
+
 def build_html(art: Path, generated: str) -> str:
     """Assemble the full final HTML report from the artifact directory.
 
@@ -839,12 +916,17 @@ def build_html(art: Path, generated: str) -> str:
         "（960h 预训练 28000 steps / 258.3 min 無坍缩；chain 自動接續完成）。</figcaption></figure>",
         ws4_interp_html(art),
 
+        phase4_ws5_html(art),
+
         "<h2>8. 誠實 caveats（完整清單，照實呈現）</h2>",
         "<ul>"
         "<li><b>Overall-WER 退化 borderline FAIL @α=4.0</b>：jepa_utt vs no_gate +0.212/+0.243/"
         "+0.227（N=0/100/500）&gt; 0.2 判據——源於 injection-policy U-WER 成本（always-boost "
-        "同样退化 +0.267/+0.280/+0.268）＝骨架/注入策略問題、非闸校準問題；α/更嚴 FPR target "
-        "ablation 列 Phase 4。N=1000 平凡通过（闸未触发）。</li>"
+        "同样退化 +0.267/+0.280/+0.268）＝骨架/注入策略問題、非闸校準問題。"
+        "<b>Phase 4 ablation 已完成（§7.5）</b>：α=2 / top-K-10 / top-K-30 / rank1pct+topK"
+        "（@N=1000）均把 regression 壓到 ≤0.2（+0.02~+0.09），代價是 recall 上限受注入覆蓋限制"
+        "（真詞 disc top-10 覆蓋 ~49-58%）；full-list α=4 的高 recall（0.30）與 ≤0.2 判據不可兼得。"
+        "N=1000 平凡通过（strict 闸未触发；重校準後見 §7.5）。</li>"
         "<li><b>B-WER N=100 Δ CI 含 0</b>（0.812±0.110 vs car 0.903）——seed 間變異大，照實報；"
         "N=0/500 显著（0.730±0.002 vs 0.897；0.749±0.008 vs 0.880）。</li>"
         "<li><b>轉寫級 anti_false_accept 全臂全 N ≈0</b>（floor effect，與 s3 一致）——precision "
@@ -852,8 +934,9 @@ def build_html(art: Path, generated: str) -> str:
         "jepa_utt 0.000）。</li>"
         "<li><b>CAR 骨架檢索瓶頸</b>：R@5 1.0→0.0775→0.024→0.0（N=0→1000）——recall 上限由檢索決定。</li>"
         "<li><b>N=1000 大 N 操作點</b>：1% target-FPR 阈值饱和（校準 TPR 0.0）→ e2e 闸未触发；"
-        "5% FPR 恢復 0.94。大 N 部署需重新推導操作點（更大校準 split + N-aware 阈值），"
-        "已列後續（Phase 4）。</li>"
+        "5% FPR 恢復 0.94。<b>Phase 4 重校準已完成（§7.5）</b>：rank-1% 規則（ceiling-aware）"
+        "恢复 e2e recall 0.269（paired Δ CI 不含 0，anti-FA 0.000）；strict-5% 恢复 0.309。"
+        "殘留邊界：ceiling ties 下 1% target 無法精確命中（achieved 1.33%，照實報）。</li>"
         "<li><b>word 级 1%FPR 不可行</b>（分數飽和）——部署信号為 utt 级闸。</li>"
         "<li><b>Platt 在 utt 闸失敗</b>（ECE 0.07-0.13）→ isotonic 是正確 calibrator。</li>"
         "<li><b>RC1 邊界</b>：near-miss 聲學消歧不可行（p-v-nearmiss AUC "
@@ -873,11 +956,15 @@ def build_html(art: Path, generated: str) -> str:
         "<li><b>Done</b>：WS1 wave-1 + wave-2（N∈{0,100,500,1000}×3 seeds 全鏈，主判據 GO——"
         "含 N=1000 誠實細節）；WS4 三点 scaling（9.75h/116h/960h×3 seeds + 曲线）；"
         "WS3 S3.1/S3.2 数据 prep（EN rare5k + zh AISHELL-1 141,600 rows/178.97h + 1500 热词表 "
-        "+ SeACo 对齐，backstop 独立复验通过）；WS6 本報告。</li>"
+        "+ SeACo 对齐，backstop 独立复验通过）；<b>Phase 4 ablations P4.1-P4.4（N=1000 "
+        "重校準 + 注入政策 sweep + 组件消融 + isotonic-vs-Platt，§7.5）</b>；<b>WS5 S5.1/S5.2"
+        "（unified protocol 重放 cross-validation + conditions ledger + metrics audit + RTF "
+        "實測；S5.3 stretch 照實 pending）</b>；WS6 本報告。</li>"
         "<li><b>Pending（later rounds）</b>：WS2 多 SOTA 同基準（Tier 1/2/3；harness 已驗證，"
         "範圍待使用者審閱本報告後定）；WS3 S3.3 双语实验（待 harness 集成 + zh TTS voice gap）；"
-        "WS5 完整评测 suite（KER/anti-context/RTF）；WS4 S4.5 stretch（N/model-size scaling）；"
-        "Phase 4 ablation（α/更嚴 FPR target、大 N 操作點重校準）；server git 发散 reconcile。</li>"
+        "WS4 S4.5 stretch（N/model-size scaling）；WS5 S5.3 stretch（Earnings-22/SlideSpeech，"
+        "数据资产未构建）；beam decoding（cbias profile 要求，v2.0 greedy-only，如实记录）；"
+        "gate scoring 延迟优化（O(N) sliding-window，N=1000 pipeline RTF 2.44）。</li>"
         "</ul></div>",
 
         "<h2>11. Artifacts 與重現</h2>",

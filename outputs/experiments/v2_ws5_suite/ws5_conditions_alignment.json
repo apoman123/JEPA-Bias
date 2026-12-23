@@ -1,0 +1,83 @@
+{
+  "run_spec": {
+    "profile_id": "cbias_unified",
+    "dataset": "librispeech_rare5k",
+    "split": "test-clean",
+    "base_model": "whisper-large-v3",
+    "metrics": [
+      "wer",
+      "b_wer",
+      "u_wer",
+      "anti_context",
+      "occurrence_ker",
+      "hotword_recall",
+      "hotword_f1",
+      "fpr_at_95tpr",
+      "roc_auc",
+      "ece"
+    ],
+    "decoding_modes": [
+      "greedy"
+    ],
+    "distractor_ns": [
+      0,
+      100,
+      500,
+      1000
+    ],
+    "seeds": 3,
+    "anti_context": true,
+    "vocab_protocol": "rare5k (EN, LibriSpeech train-frequency-derived)"
+  },
+  "alignment": {
+    "cbias_unified": [
+      "missing decoding modes to report: ['beam']",
+      "distractor sweep missing N: [2000, 5000]",
+      "vocab protocol mismatch: run='rare5k (EN, LibriSpeech train-frequency-derived)' profile='rare5k (EN, LibriSpeech train-frequency-derived); earnings entity list (EN)'"
+    ],
+    "afg_bias": [
+      "dataset 'librispeech_rare5k' not in profile afg_bias datasets ['aishell1']",
+      "base model 'whisper-large-v3' not accepted by profile afg_bias: ['fireredasr']",
+      "missing required metrics: ['cer']",
+      "missing decoding modes to report: ['beam']",
+      "distractor sweep missing N: [2000]",
+      "vocab protocol mismatch: run='rare5k (EN, LibriSpeech train-frequency-derived)' profile='AISHELL hotword list 500-2000 words'"
+    ],
+    "dyn_vocab": [
+      "missing required metrics: ['phrase_wer']",
+      "missing decoding modes to report: ['beam']",
+      "distractor sweep missing N: [2000, 5000]",
+      "vocab protocol mismatch: run='rare5k (EN, LibriSpeech train-frequency-derived)' profile='phrase-level bias lists per corpus'"
+    ],
+    "cbcb": [
+      "dataset 'librispeech_rare5k' not in profile cbcb datasets ['aishell1']",
+      "missing required metrics: ['cer', 'b_cer']",
+      "missing decoding modes to report: ['beam']",
+      "distractor sweep missing N: [2000]",
+      "vocab protocol mismatch: run='rare5k (EN, LibriSpeech train-frequency-derived)' profile='Mandarin hotword list'"
+    ],
+    "sap2": [
+      "missing decoding modes to report: ['beam']",
+      "distractor sweep missing N: [2000]",
+      "vocab protocol mismatch: run='rare5k (EN, LibriSpeech train-frequency-derived)' profile='slide keyword lists (EN presentation speech)'"
+    ],
+    "keyasrbench": [
+      "missing decoding modes to report: ['beam']",
+      "vocab protocol mismatch: run='rare5k (EN, LibriSpeech train-frequency-derived)' profile='frozen whole-phrase production annotations'"
+    ],
+    "llm_hb": [
+      "dataset 'librispeech_rare5k' not in profile llm_hb datasets ['aishell1', 'slidespeech']",
+      "missing required metrics: ['mer', 'b_mer', 'b_cer']",
+      "missing decoding modes to report: ['beam']",
+      "distractor sweep missing N: [2000]",
+      "vocab protocol mismatch: run='rare5k (EN, LibriSpeech train-frequency-derived)' profile='code-switching hotword lists'"
+    ]
+  },
+  "notes": {
+    "beam_mode": "beam decoding not run in v2.0 (greedy only); declared violation vs profiles requiring [greedy, beam] -- pending M1",
+    "distractor_sweep": "cbias profile requires N up to 5000; the v2 vocab pool is 1500 words (500 core + 1000 distractors), so N in {2000, 5000} is infeasible without vocab expansion -- honest scope note, not a silent swap",
+    "dataset": "eval sets are self-built insertions on LibriSpeech test-clean background segments with the rare5k-derived vocab blocks; the profile's test-other split is not used in v2.0",
+    "vocab_protocol": "the v2.0 runs use the rare5k-lineage EN block only (no earnings entity list); the profile string also covers earnings22, so strict string equality fails -- declared partial coverage, recorded here rather than papered over"
+  },
+  "gpu_snapshot": "1, 28, 6140"
+}

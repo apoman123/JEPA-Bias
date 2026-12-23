@@ -1,0 +1,214 @@
+{
+  "meta": {
+    "tag": "v2",
+    "gpu_snapshot": "1, 28, 6140"
+  },
+  "pivot_cal_n0_word_level": {
+    "disc": {
+      "n": 800,
+      "auc": 0.9761,
+      "auc_abs_sep": 0.4761,
+      "fpr_at_95tpr": 0.1125,
+      "tpr_at_1pct_fpr": 0.815,
+      "thr_at_1pct": 0.9994117021560669,
+      "strict_feasible_at_1pct": true
+    },
+    "ra": {
+      "n": 800,
+      "auc": 0.2383,
+      "auc_abs_sep": 0.2617,
+      "fpr_at_95tpr": 0.98,
+      "tpr_at_1pct_fpr": 0.0,
+      "thr_at_1pct": -0.028032787144184113,
+      "strict_feasible_at_1pct": true
+    },
+    "car": {
+      "n": 800,
+      "auc": 0.5973,
+      "auc_abs_sep": 0.0973,
+      "fpr_at_95tpr": 0.9225,
+      "tpr_at_1pct_fpr": 0.02,
+      "thr_at_1pct": 0.9291113018989563,
+      "strict_feasible_at_1pct": true
+    },
+    "ra_negated": {
+      "n": 800,
+      "auc": 0.7617,
+      "auc_abs_sep": 0.2617,
+      "fpr_at_95tpr": 0.7175,
+      "tpr_at_1pct_fpr": 0.0125,
+      "thr_at_1pct": 0.4821281135082245,
+      "strict_feasible_at_1pct": true
+    }
+  },
+  "calibration_utt_max": {
+    "100": {
+      "disc_utt": {
+        "n": 800,
+        "auc": 0.9891,
+        "auc_abs_sep": 0.4891,
+        "fpr_at_95tpr": 0.055,
+        "tpr_at_1pct_fpr": 0.9075,
+        "thr_at_1pct": 0.9999983310699463,
+        "strict_feasible_at_1pct": true
+      },
+      "car_utt": {
+        "n": 800,
+        "auc": 0.5819,
+        "auc_abs_sep": 0.0819,
+        "fpr_at_95tpr": 0.825,
+        "tpr_at_1pct_fpr": 0.0275,
+        "thr_at_1pct": 0.9506595730781555,
+        "strict_feasible_at_1pct": true
+      },
+      "ra_utt": null
+    },
+    "500": {
+      "disc_utt": {
+        "n": 400,
+        "auc": 0.9813,
+        "auc_abs_sep": 0.4813,
+        "fpr_at_95tpr": 0.1,
+        "tpr_at_1pct_fpr": 0.86,
+        "thr_at_1pct": 0.9999998807907104,
+        "strict_feasible_at_1pct": true
+      },
+      "car_utt": {
+        "n": 400,
+        "auc": 0.5714,
+        "auc_abs_sep": 0.0714,
+        "fpr_at_95tpr": 0.875,
+        "tpr_at_1pct_fpr": 0.005,
+        "thr_at_1pct": 0.9557714462280273,
+        "strict_feasible_at_1pct": true
+      },
+      "ra_utt": null
+    },
+    "1000": {
+      "disc_utt": {
+        "n": 300,
+        "auc": 0.9819,
+        "auc_abs_sep": 0.4819,
+        "fpr_at_95tpr": 0.1067,
+        "tpr_at_1pct_fpr": 0.0,
+        "thr_at_1pct": 2.0,
+        "strict_feasible_at_1pct": false
+      },
+      "car_utt": {
+        "n": 300,
+        "auc": 0.5776,
+        "auc_abs_sep": 0.0776,
+        "fpr_at_95tpr": 0.8,
+        "tpr_at_1pct_fpr": 0.0,
+        "thr_at_1pct": 0.9568055272102356,
+        "strict_feasible_at_1pct": true
+      },
+      "ra_utt": null
+    }
+  },
+  "e2e_pos_vs_anti_utt_max": {
+    "0": {
+      "disc": null,
+      "ra": null,
+      "car": null
+    },
+    "100": {
+      "disc": {
+        "n": 2100,
+        "auc": 0.988,
+        "auc_abs_sep": 0.488,
+        "fpr_at_95tpr": 0.0389,
+        "tpr_at_1pct_fpr": 0.8542,
+        "thr_at_1pct": 0.9999997615814209,
+        "strict_feasible_at_1pct": true
+      },
+      "ra": {
+        "n": 2100,
+        "auc": 0.2735,
+        "auc_abs_sep": 0.2265,
+        "fpr_at_95tpr": 0.9878,
+        "tpr_at_1pct_fpr": 0.0,
+        "thr_at_1pct": -0.01902499981224537,
+        "strict_feasible_at_1pct": true
+      },
+      "car": {
+        "n": 2100,
+        "auc": 0.5832,
+        "auc_abs_sep": 0.0832,
+        "fpr_at_95tpr": 0.7844,
+        "tpr_at_1pct_fpr": 0.0058,
+        "thr_at_1pct": 0.9535073041915894,
+        "strict_feasible_at_1pct": true
+      }
+    },
+    "500": {
+      "disc": {
+        "n": 1350,
+        "auc": 0.9814,
+        "auc_abs_sep": 0.4814,
+        "fpr_at_95tpr": 0.0367,
+        "tpr_at_1pct_fpr": 0.0,
+        "thr_at_1pct": 2.0,
+        "strict_feasible_at_1pct": false
+      },
+      "ra": {
+        "n": 1350,
+        "auc": 0.2992,
+        "auc_abs_sep": 0.2008,
+        "fpr_at_95tpr": 0.9933,
+        "tpr_at_1pct_fpr": 0.0,
+        "thr_at_1pct": -0.018712786957621574,
+        "strict_feasible_at_1pct": true
+      },
+      "car": {
+        "n": 1350,
+        "auc": 0.6026,
+        "auc_abs_sep": 0.1026,
+        "fpr_at_95tpr": 0.7633,
+        "tpr_at_1pct_fpr": 0.024,
+        "thr_at_1pct": 0.9535073041915894,
+        "strict_feasible_at_1pct": true
+      }
+    },
+    "1000": {
+      "disc": {
+        "n": 750,
+        "auc": 0.9916,
+        "auc_abs_sep": 0.4916,
+        "fpr_at_95tpr": 0.0267,
+        "tpr_at_1pct_fpr": 0.9133,
+        "thr_at_1pct": 0.9999995231628418,
+        "strict_feasible_at_1pct": true
+      },
+      "ra": {
+        "n": 750,
+        "auc": 0.3229,
+        "auc_abs_sep": 0.1771,
+        "fpr_at_95tpr": 0.9933,
+        "tpr_at_1pct_fpr": 0.0,
+        "thr_at_1pct": -0.01646931655704975,
+        "strict_feasible_at_1pct": true
+      },
+      "car": {
+        "n": 750,
+        "auc": 0.6069,
+        "auc_abs_sep": 0.1069,
+        "fpr_at_95tpr": 0.78,
+        "tpr_at_1pct_fpr": 0.0111,
+        "thr_at_1pct": 0.9540243148803711,
+        "strict_feasible_at_1pct": true
+      }
+    }
+  },
+  "verdict": {
+    "disc_utt_max_auc_range": [
+      0.9813,
+      0.9891
+    ],
+    "car_utt_max_auc_range": [
+      0.5714,
+      0.5819
+    ],
+    "note": "disc-head utt-max carries the precision signal (AUC ~0.98); CAR retrieval is near chance at utt level; the Mode-A residual is weak and sign-inverted in the cached blobs (see ra_negated). Per-N ra is a coverage gap (dropped at scoring time); e2e-blob ra covers the deployment split."
+  }
+}

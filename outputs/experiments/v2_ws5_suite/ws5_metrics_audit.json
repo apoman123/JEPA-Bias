@@ -1,0 +1,45 @@
+{
+  "listed_metrics": [
+    "wer",
+    "b_wer",
+    "u_wer",
+    "anti_context",
+    "occurrence_ker",
+    "hotword_recall",
+    "hotword_f1",
+    "cer",
+    "b_cer",
+    "phrase_wer",
+    "mer",
+    "b_mer",
+    "fpr_at_95tpr",
+    "roc_auc",
+    "ece",
+    "rtf"
+  ],
+  "implemented": {
+    "wer": "prever_bias.eval.e2e_eval.wer (unit-tested)",
+    "b_wer": "prever_bias.eval.e2e_eval.b_wer via alignment attribution",
+    "u_wer": "prever_bias.eval.e2e_eval.u_wer (over-biasing guard)",
+    "anti_context": "e2e_eval.anti_context_score + per-item anti_false_accept (Zhao 2019 style)",
+    "occurrence_ker": "e2e_eval.occurrence_ker (KeyASRBench-style, count-aware; wired into evaluate_block + harness)",
+    "hotword_recall": "e2e_eval.hotword_recall_f1",
+    "hotword_f1": "e2e_eval.hotword_recall_f1 (F1, regression-tested)",
+    "fpr_at_95tpr": "prever_bias.eval.verifier_eval.fpr_at_tpr",
+    "roc_auc": "prever_bias.eval.verifier_eval.roc_auc",
+    "ece": "prever_bias.eval.verifier_eval ECE (gate_metrics__v2.json)",
+    "rtf": "MEASURED HERE: ws5_rtf.json (decode + gated-pipeline RTF, GPU1, this suite)"
+  },
+  "measured_in_ws5": [
+    "rtf"
+  ],
+  "pending_with_reason": {
+    "cer": "pending -- character-level metrics target the zh/other benchmark suites (WS3 bilingual scope), not the EN v2.0 table; no EN implementation claimed",
+    "b_cer": "pending -- same scope note as cer",
+    "phrase_wer": "pending -- phrase-level bias lists belong to the dyn-vocab benchmark track (not v2.0 single-word hotword protocol)",
+    "mer": "pending -- code-switch metric (LLM-HB profile), zh scope",
+    "b_mer": "pending -- code-switch metric, zh scope"
+  },
+  "unknown": [],
+  "gpu_snapshot": "1, 29, 6140"
+}

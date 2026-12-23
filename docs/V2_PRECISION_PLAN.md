@@ -86,10 +86,13 @@ bias 詞表 B ──► [SOTA 骨架] CAR retrieval（候選選擇，AFG-Bias-st
 - [x] **P3.4** ≥3 seeds {20261221,22,23} + paired bootstrap CI / McNemar——2026-12-22：3 seeds × paired bootstrap（BOOT_N=10000，per-item 配對，pos/anti 分層重取樣）CI 进主表；McNemar 未实作（以 paired bootstrap 覆盖，照實註記）
 
 ### Phase 4 — 消融（robustness-first）
-- [ ] **P4.1** 校准 vs heuristic gate（核心消融）
-- [ ] **P4.2** 闸组件：disc head vs utt-gate vs 残差（哪个 carrying precision signal）
-- [ ] **P4.3** 校準方法：isotonic vs Platt
-- [ ] **P4.4** target-FPR / 阈值 sensitivity（false-accept 控制曲线）
+- [x] **P4.1** 校准 vs heuristic gate（核心消融）——2026-12-23：核心數據已存在（WS1 六臂 jepa校準闸 vs car heuristic闸 × 全 N × 3 seeds：`gate_metrics__v2.json` + `v2_results__v2.json`，主判據 GO 見 WS1 節）；Phase 4 補 **N=1000 操作點重校準 e2e 重跑**（`v2_phase4_ablations/recal_e2e_results.json`，3 seeds 全實跑）：rank-1% 規則 recall **0.253/0.273/0.280**（mean 0.269，vs inert 0.140；paired Δ CI [+0.073,+0.189] 不含 0）、strict-5% **0.287/0.313/0.327**（mean 0.309，Δ CI [+0.107,+0.236]）；**anti-FA 轉寫級全 seeds 0.000**（precision 控制保持）；overall-WER 代價照實報（rank1pct +0.198 borderline、strict5pct +0.297 FAIL——注入策略成本見 P4.4）
+- [x] **P4.2** 闸组件：disc head vs utt-gate vs 残差（哪个 carrying precision signal）——2026-12-23：`components_p42.json`（cached blobs，無新 scoring）——**disc head utt-max  carrying precision signal**：校準 split AUC 0.981-0.989（FPR@95TPR 0.055-0.107）、e2e pos-vs-anti AUC 0.981-0.992；CAR retrieval 近 chance（校準 0.571-0.607 / e2e 0.583-0.607，FPR@95TPR 0.80-0.93）；Mode-A 残差弱且**符號反轉**（cached c_ra AUC 0.24-0.32 → 取負 0.68-0.76，仍遠低於 disc；N=0 word-level 0.2383→0.7617）。诚实 coverage gap：per-N 校準 blob 無 ra（scoring 時丢弃）；N=0 e2e anti 行皆空 → None（如实记录，不造假）
+- [x] **P4.3** 校準方法：isotonic vs Platt——2026-12-23：引用既有 `gate_metrics__v2.json`（ece_iso_cv5 vs ece_platt_cv5，無新跑）——**Platt 在 utt 闸系统性失敗**：jepa_utt ECE(platt) 0.074-0.130（全 N >0.05 判據 ✗）vs ECE(iso) **0.026-0.044（全 N <0.05 ✓）**；car_utt 兩者皆未校準（0.057-0.076）；word 級兩者皆通過（≤0.0152/0.0026）→ **isotonic 是正確 calibrator**（與 pivot plateau 教訓一致：utt 分數天花板(platform)處 Platt 的 sigmoid 無法表達階梯）
+- [x] **P4.4** target-FPR / 阈值 sensitivity（false-accept 控制曲线）——2026-12-23：`recal_frontier.csv` + `recal_thresholds.json` + `policy_cached.json` + `policy_alpha_*`/`policy_topk_*`（GPU 實跑 + cached 分析）：
+  - **N=1000 飽和診斷**：strict 規則不可行（2/150 negatives 钉在 ceiling=1.0 → tie mass 1.33% > 1% target → 阈值饱和 → inert）；**rank 規則恢復**（k=⌈0.01×150⌉=2 → thr=1.0，校準 TPR 0.827，achieved FPR 1.33%——+0.33pp overshoot 照實報，ceiling ties 下無法精確命中 1%）；strict-5% 可行（thr=0.99999905，TPR 0.94，FPR 4.67%）
+  - **N=100 target-FPR sensitivity**：target 0.25%→10% → 校準 TPR 0.885→0.970、e2e pos-fire 0.881→0.974、anti-fire 0.014→0.128——**分數飽和使 FPR-target 操縱槓桿弱**（收紧 target 幾乎不減 firing）
+  - **注入策略 sweep（Ablation B 問答：存在 keeping regression ≤0.2 的 policy 嗎？——存在，但需牺牲部分 recall）**：α sweep N=100×3 seeds 實跑——α=2：recall 0.195-0.200、 regression **+0.021~+0.029 ✓**；α=4（既有）：recall 0.303-0.308、regression +0.235~+0.256 ✗（已知 borderline FAIL）；α=8：「recall」0.525-0.543 但 **WER>2.2（轉寫 destroyed——該 recall 是幻覺插入inflated，诚实标注不可用）**。topK 注入（gate fired → 只注入 disc top-K）：K=10@N=100 regression **+0.044~+0.075 ✓**（recall 0.205-0.223）、K=30 +0.053~+0.087 ✓（recall 0.215-0.238）；**N=1000 組合政策（rank1pct gate + topK）**：K=10 regression **+0.040~+0.051 ✓** 且 recall 0.213-0.233（vs inert 0.140）——大 N 下「recall 恢复 + WER 判據通過」可同時Achieved，代價是 recall 上限受 top-K 覆盖限制（真詞 disc rank：top-10 覆盖仅 ~49-58%@N=100，topk gate_tpr_true 0.40-0.56 vs full-list 0.77-0.96）
 
 ### Phase 5 — Benchmarks + SOTA 定位
 - [ ] **P5.1** cbias 式協議对齊（固定 base model + 詞表构造 + distractor 种子）
