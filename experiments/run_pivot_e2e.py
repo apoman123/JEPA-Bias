@@ -240,6 +240,7 @@ def score_words_sliding(
     seed_base: int = 0,
     control_windows: int = 8,
     batch_size: int = 128,
+    ms_per_phoneme: tuple | None = None,
 ) -> tuple[list[np.ndarray], list[np.ndarray]]:
     """Sliding-window disc-head + Mode-A scores for every candidate word.
 
@@ -255,6 +256,8 @@ def score_words_sliding(
         seed_base: Base RNG seed (per-utterance seed = seed_base + i).
         control_windows: K control windows per item.
         batch_size: Scoring batch size.
+        ms_per_phoneme: Window-duration prior; None = scoring default
+            (EN phoneme scale). WS3 zh passes the Mandarin syllable range.
 
     Returns:
         Tuple (disc_scores, ra_scores): ragged lists of per-item np arrays
@@ -271,10 +274,11 @@ def score_words_sliding(
         mel = frontend(
             torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)
         ).to(device).squeeze(0)
+        kwargs = {} if ms_per_phoneme is None else {"ms_per_phoneme": ms_per_phoneme}
         res = scoring.score_utterance_sliding(
             model, mel, words, nm_map, g2p_fn, phoneme_vocab, char_vocab,
             frontend, control_windows=control_windows, batch_size=batch_size,
-            seed=seed_base + i,
+            seed=seed_base + i, **kwargs,
         )
         disc = res["disc_max"]
         disc_out.append(np.asarray(disc if disc is not None else res["r_a_max"]))
@@ -289,6 +293,7 @@ def car_scores_sliding(
     frontend,
     g2p_fn,
     stride_frac: float = 0.5,
+    frames_per_unit: int | None = None,
 ) -> list[np.ndarray]:
     """CAR coverage-similarity scores per candidate word (gate_b2 convention).
 
@@ -299,12 +304,17 @@ def car_scores_sliding(
         frontend: Log-mel frontend.
         g2p_fn: Grapheme-to-phoneme function (window length estimation).
         stride_frac: Window stride fraction.
+        frames_per_unit: Mel frames per g2p unit for the candidate window;
+            None = 7 (EN phoneme scale, ~70 ms). WS3 zh passes the Mandarin
+            syllable scale (~26 frames at ~260 ms/syllable, calibrated from
+            the rendered TTS pool).
 
     Returns:
         List of per-item score arrays (same shape as ``words_per_item``).
     """
     import car_baseline
 
+    fpu = 7 if frames_per_unit is None else frames_per_unit
     out: list[np.ndarray] = []
     for wav, words in zip(waves, words_per_item):
         scores: list[float] = []
@@ -316,7 +326,7 @@ def car_scores_sliding(
                 scores.append(0.0)
                 continue
             n_ph = max(1, len(g2p_fn(w)))
-            win = max(2, min(n_ph * 7, t))
+            win = max(2, min(n_ph * fpu, t))
             spans = car_baseline.car_sliding_spans(t, win, stride_frac)
             span_scores = [
                 car_baseline.car_score_coverage(mel[:, s:e], tmpl, center=True)

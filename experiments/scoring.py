@@ -44,17 +44,19 @@ def make_frontend(n_mels: int = 128) -> LogMelFrontend:
     return LogMelFrontend(sample_rate=SAMPLE_RATE, n_fft=400, hop=HOP, n_mels=n_mels)
 
 
-def load_set(name: str) -> tuple[list[np.ndarray], list[dict]]:
+def load_set(name: str, root: Path | None = None) -> tuple[list[np.ndarray], list[dict]]:
     """Load an insertion dataset (waveforms + meta) by set name.
 
     Args:
         name: Set directory name under ``experiments/data/inserted/``
-            (``train`` / ``gate`` / ``e2e_pos`` / ``e2e_anti``).
+            (``train`` / ``gate`` / ``e2e_pos`` / ``e2e_anti``), or under
+            ``root`` when given (WS3 zh sets live in ``inserted_zh/``).
+        root: Optional override for the insertion-set root directory.
 
     Returns:
         Tuple (list of 1-D float32 waveforms, list of meta dicts).
     """
-    path = DATA_DIR / "inserted" / name
+    path = (root if root is not None else DATA_DIR / "inserted") / name
     blob = np.load(path.with_suffix(".npz"))
     flat, offsets = blob["waveforms"], blob["offsets"]
     waveforms = [
@@ -100,6 +102,7 @@ def build_training_batches(
     nm_fallback: list[str] | None = None,
     seed: int = 0,
     include_negatives: bool = False,
+    ms_per_phoneme: tuple[float, float] = (60.0, 80.0),
 ) -> list[dict]:
     """Build verifier training batches from inserted train-set items.
 
@@ -211,6 +214,7 @@ def build_training_batches(
                 s_s, e_s = sample_negative_span_s(
                     len(waveforms[i]), word, g2p_fn,
                     hop=HOP, sample_rate=SAMPLE_RATE, rng=rng_neg,
+                    ms_per_phoneme=ms_per_phoneme,
                 )
                 results.append(
                     InsertionResult(
@@ -226,6 +230,7 @@ def build_training_batches(
             phoneme_vocab=phoneme_vocab,
             char_vocab=char_vocab,
             control_windows=control_windows,
+            ms_per_phoneme=ms_per_phoneme,
             hop=HOP,
             sample_rate=SAMPLE_RATE,
             rng=np.random.default_rng(seed + 500 + b),
@@ -248,6 +253,7 @@ def score_gate_set(
     control_windows: int = 8,
     batch_size: int = 16,
     seed: int = 0,
+    ms_per_phoneme: tuple[float, float] = (60.0, 80.0),
 ) -> dict:
     """Score the 3-class gate set with Mode A/B residuals.
 
@@ -292,6 +298,7 @@ def score_gate_set(
             phoneme_vocab=phoneme_vocab,
             char_vocab=char_vocab,
             control_windows=control_windows,
+            ms_per_phoneme=ms_per_phoneme,
             hop=HOP,
             sample_rate=SAMPLE_RATE,
             rng=rng,

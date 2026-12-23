@@ -103,27 +103,37 @@ class WhisperASR:
         self._token_cache: dict[str, list[int]] = {}
 
     # ------------------------------------------------------------------
-    def words_to_token_ids(self, words: list[str]) -> dict[str, list[int]]:
+    def words_to_token_ids(self, words: list[str], bare_only: bool = False) -> dict[str, list[int]]:
         """Map hotword words to their subword token id sequences.
 
         Both the bare and space-prefixed encodings are unioned (Whisper's
         BPE distinguishes ``cloud`` from ``" cloud"``; mid-sentence
         occurrences carry the leading space). Cached per word.
 
+        ``bare_only`` skips the space-prefixed union: CJK content tokens
+        are identical in both encodings (verified on AISHELL hotwords),
+        and the prefixed variant only contributes the space token id --
+        WS3 zh fusion uses bare-only to avoid biasing whitespace.
+
         Args:
             words: Hotword words.
+            bare_only: Encode without the space-prefixed variant (zh).
 
         Returns:
             Word -> list of token ids (empty list when unencodable).
         """
         tok = self.processor.tokenizer
         for w in words:
-            if w in self._token_cache:
+            key = (w, True) if bare_only else w
+            if key in self._token_cache:
                 continue
             ids_a = tok(w, add_special_tokens=False)["input_ids"]
+            if bare_only:
+                self._token_cache[key] = ids_a
+                continue
             ids_b = tok(" " + w, add_special_tokens=False)["input_ids"]
-            self._token_cache[w] = sorted(set(ids_a) | set(ids_b))
-        return {w: self._token_cache[w] for w in words}
+            self._token_cache[key] = sorted(set(ids_a) | set(ids_b))
+        return {w: self._token_cache[(w, True) if bare_only else w] for w in words}
 
     def build_bias_matrix(
         self,
@@ -131,6 +141,7 @@ class WhisperASR:
         alpha_gate: float,
         vocab_size: int | None = None,
         word_weights_per_item: list[dict[str, float]] | None = None,
+        bare_only: bool = False,
     ) -> torch.Tensor:
         """Build the per-item sparse bias matrix (proposal §4.3a).
 
@@ -144,13 +155,15 @@ class WhisperASR:
                 instead of the uniform ``alpha_gate``; a token shared by
                 several words keeps the maximum weighted value. ``None``
                 (default) preserves the uniform-magnitude behavior.
+            bare_only: zh fusion -- encode hotwords without the space-
+                prefixed BPE variant (default False = EN behavior).
 
         Returns:
             Float tensor (B, V); verified token ids carry the bias.
         """
         vocab_size = vocab_size or self.model.config.vocab_size
         id_map = self.words_to_token_ids(
-            sorted({w for ws in bias_words_per_item for w in ws})
+            sorted({w for ws in bias_words_per_item for w in ws}), bare_only=bare_only
         )
         bias = torch.zeros(len(bias_words_per_item), vocab_size, dtype=torch.float32)
         for i, ws in enumerate(bias_words_per_item):
@@ -181,6 +194,8 @@ class WhisperASR:
         num_beams: int = 1,
         language: str = "en",
         word_weights_per_item: list[dict[str, float]] | None = None,
+        tokenize_fn=None,
+        bare_only: bool = False,
     ) -> tuple[list[list[str]], float]:
         """Transcribe a batch of waveforms, optionally with hotword fusion.
 
@@ -195,12 +210,18 @@ class WhisperASR:
             language: Decoding language hint.
             word_weights_per_item: Optional per-item word -> relative weight
                 (WS2 lm_shallow_fusion); None = uniform magnitude.
+            tokenize_fn: Hypothesis tokenizer (default ``tokenize_words``;
+                WS3 zh passes ``zh_lang.tokenize_zh`` -- the EN regex
+                yields empty lists for CJK text).
+            bare_only: zh fusion encoding (see :meth:`build_bias_matrix`).
 
         Returns:
             Tuple (hypothesis word lists, total wall seconds).
         """
         import time
 
+        if tokenize_fn is None:
+            tokenize_fn = tokenize_words
         t0 = time.time()
         hyps: list[list[str]] = []
         for b in range(0, len(waveforms), batch_size):
@@ -233,7 +254,8 @@ class WhisperASR:
             processors = None
             if batch_bias and any(batch_bias) and alpha_gate > 0:
                 bias = self.build_bias_matrix(batch_bias, alpha_gate,
-                                              word_weights_per_item=batch_weights)
+                                              word_weights_per_item=batch_weights,
+                                              bare_only=bare_only)
                 processors = [HotwordBiasProcessor(bias)]
             try:
                 generated = self.model.generate(
@@ -259,7 +281,7 @@ class WhisperASR:
                     return_timestamps=False,
                 )
             texts = self.processor.tokenizer.batch_decode(generated, skip_special_tokens=True)
-            hyps.extend(tokenize_words(t) for t in texts)
+            hyps.extend(tokenize_fn(t) for t in texts)
         return hyps, time.time() - t0
 
     def rtf(self, waveforms: list[np.ndarray], elapsed_s: float) -> float:

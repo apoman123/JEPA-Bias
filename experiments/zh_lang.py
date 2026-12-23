@@ -34,10 +34,31 @@ from collections import Counter
 
 from prever_bias.eval.e2e_eval import _alignment_ops, edit_distance
 
+# ---------------------------------------------------------------------------
+# Window-duration calibration (WS3 S3.3)
+# ---------------------------------------------------------------------------
+# Mandarin syllables are far longer than EN CMU phonemes. Measured on the
+# rendered zh TTS pool (piper zh_CN-huayan-medium, 1500 core words):
+# median 265 ms/char, p10-p90 = 228-314 ms/char; insertion applies speed
+# perturbation 0.9-1.1x, widening the effective range to ~207-349 ms.
+# The disc-head sliding scorer therefore uses the syllable range below in
+# place of the EN phoneme prior (60, 80) ms -- masking.estimate_window_frames
+# documents exactly this Mandarin usage ("syllable count works with
+# ms_per_phoneme set to the syllable range", §12.3).
+ZH_MS_PER_SYLLABLE: tuple[float, float] = (230.0, 320.0)
+# CAR sliding windows: EN convention is 7 mel frames (~70 ms) per g2p unit;
+# at ~265 ms/syllable and a 10 ms hop the zh analog is 26 frames.
+ZH_FRAMES_PER_SYLLABLE: int = 26
+
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _ALNUM_RE = re.compile(r"[a-z0-9]+")
 # Punctuation/whitespace to drop before tokenizing (CJK + ASCII common set).
-_DROP_RE = re.compile(r"[\s，。？！、；：""''（）《》〈〉【】〔〕—…·,.!?;:\"'()\[\]<>/\\|~`@#$%^&*_+=-]")
+# CJK quotes written as \u escapes: literal “”‘’ inside an r"..." string would
+# terminate/reopen it (adjacent-literal concatenation) and de-raw the tail.
+_DROP_RE = re.compile(
+    r"[\s，。？！、；：\u201c\u201d\u2018\u2019（）《》〈〉【】〔〕—…·"
+    r""",.!?;:\"'()\[\]<>/\\|~`@#$%^&*_+=-"""
+)
 
 
 def tokenize_zh(text: str) -> list[str]:

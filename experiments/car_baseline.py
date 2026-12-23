@@ -191,6 +191,8 @@ def build_templates_seq(
     frontend: LogMelFrontend,
     cache_path: Path | None = None,
     target_len: int = 40,
+    cache_root: Path | None = None,
+    models_dir: Path | None = None,
 ) -> dict[str, np.ndarray]:
     """Build per-word mel SEQUENCE templates (n_mels, target_len) from cached TTS.
 
@@ -204,6 +206,9 @@ def build_templates_seq(
         frontend: Log-mel frontend.
         cache_path: Optional npz destination (reused when present).
         target_len: common template length in frames.
+        cache_root: TTS cache root override (WS3 zh: ``tts_cache_zh``);
+            None = the historical EN ``piper_cache``.
+        models_dir: Piper model dir override; None = ``piper_models``.
 
     Returns:
         Word -> (n_mels, target_len) float32 mel sequence.
@@ -213,11 +218,13 @@ def build_templates_seq(
     if cache_path is not None and Path(cache_path).exists():
         blob = np.load(cache_path, allow_pickle=True)
         return {str(w): blob[f"seq_{i}"] for i, w in enumerate(blob["words"])}
+    tts_cache = cache_root if cache_root is not None else DATA_DIR / "piper_cache"
+    piper_models = models_dir if models_dir is not None else DATA_DIR / "piper_models"
     templates: dict[str, np.ndarray] = {}
     for w in words:
         seqs = []
         for voice in voices:
-            backend = make_backend(voice, DATA_DIR / "piper_cache", DATA_DIR / "piper_models")
+            backend = make_backend(voice, tts_cache, piper_models)
             if backend.has(w) or voice.startswith("piper:"):
                 wav = backend.synthesize(w)
                 mel = frontend(torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)).numpy()[0]
