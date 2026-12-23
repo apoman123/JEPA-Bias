@@ -52,19 +52,35 @@ run() {  # run <stage> <logfile> [extra args...]
     return $rc
 }
 
-# 0. Data build (CPU): insertion sets + CAR templates (TTS pools cached)
-echo "[zh $(date +%H:%M:%S)] === stage build -> logs/v2_zh_build.log ==="
-$PY experiments/build_experiment_data_zh.py --stage all >> logs/v2_zh_build.log 2>&1
-echo "[zh $(date +%H:%M:%S)] === stage build exit=$? ==="
+# 0a. Insertion sets (CPU): train/gate first -- the verifier trainer needs
+#     only these; e2e_pos/e2e_anti come along in the same stage.
+echo "[zh $(date +%H:%M:%S)] === stage build:insert -> logs/v2_zh_build.log ==="
+$PY experiments/build_experiment_data_zh.py --stage insert >> logs/v2_zh_build.log 2>&1
+echo "[zh $(date +%H:%M:%S)] === stage build:insert exit=$? ==="
 [ -f experiments/data/inserted_zh/train.npz ] \
     || { echo "FATAL: inserted_zh/train.npz missing after build"; exit 1; }
 
-# 1. zh verifier training (GPU; skip when the checkpoint already exists)
+# 1. zh verifier training (GPU; skip when the checkpoint already exists).
+#    Started in the background so the CPU-only pivot_cal/templates build can
+#    overlap with it (the trainer is GPU-bound once its batches are built).
+TRAIN_PID=""
 if [ ! -f outputs/experiments/verifier_zh_p1/checkpoint.pt ]; then
     wait_gpu
     echo "[zh $(date +%H:%M:%S)] === stage train -> logs/v2_zh_train.log ==="
-    $PY experiments/train_verifier_zh.py >> logs/v2_zh_train.log 2>&1
-    echo "[zh $(date +%H:%M:%S)] === stage train exit=$? ==="
+    $PY experiments/train_verifier_zh.py >> logs/v2_zh_train.log 2>&1 &
+    TRAIN_PID=$!
+fi
+
+# 0b. pivot_cal + CAR templates (CPU; overlaps with training above)
+echo "[zh $(date +%H:%M:%S)] === stage build:pivot_cal+templates -> logs/v2_zh_build.log ==="
+$PY experiments/build_experiment_data_zh.py --stage pivot_cal >> logs/v2_zh_build.log 2>&1
+echo "[zh $(date +%H:%M:%S)] === stage build:pivot_cal exit=$? ==="
+$PY experiments/build_experiment_data_zh.py --stage templates >> logs/v2_zh_build.log 2>&1
+echo "[zh $(date +%H:%M:%S)] === stage build:templates exit=$? ==="
+if [ -n "$TRAIN_PID" ]; then
+    wait "$TRAIN_PID"; TRAIN_RC=$?
+    echo "[zh $(date +%H:%M:%S)] === stage train exit=$TRAIN_RC ==="
+    [ "$TRAIN_RC" -eq 0 ] || exit 1
 fi
 
 # 2. Phase-0 verification (light GPU: 5-item disc rescore)

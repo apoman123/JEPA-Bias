@@ -53,11 +53,12 @@ ZH_FRAMES_PER_SYLLABLE: int = 26
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _ALNUM_RE = re.compile(r"[a-z0-9]+")
 # Punctuation/whitespace to drop before tokenizing (CJK + ASCII common set).
-# CJK quotes written as \u escapes: literal “”‘’ inside an r"..." string would
-# terminate/reopen it (adjacent-literal concatenation) and de-raw the tail.
+# The CJK quotes are literal characters: they are NOT ASCII quotes, so they
+# cannot terminate the r"..." string. The character class spans two literals;
+# the closing "]" lives at the end of the second one.
 _DROP_RE = re.compile(
-    r"[\s，。？！、；：\u201c\u201d\u2018\u2019（）《》〈〉【】〔〕—…·"
-    r""",.!?;:\"'()\[\]<>/\\|~`@#$%^&*_+=-"""
+    r"[\s，。？！、；：﷓”‘’（）《》〈〉【】〔〕—…·"
+    r""",.!?;:\"'()\[\]<>/\\|~`@#$%^&*_+=-]"""
 )
 
 
