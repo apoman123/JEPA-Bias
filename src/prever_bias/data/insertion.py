@@ -417,11 +417,38 @@ def collate_scoring_batch(
         candidate_spans.append(cand)
         control_spans.append(controls)
 
-    # normalise control count across the batch (repeat-pad if sampling fell short)
+    # normalise control count across the batch. sample_control_windows can
+    # return [] (the candidate window is too long for a same-length control
+    # to be placed without overlap -- e.g. zh syllable-scale windows in a
+    # 4 s crop) or fewer than k. Empty lists get a deterministic fallback
+    # control on the larger side complementary to the candidate, stopped one
+    # frame short of / starting one frame past it, so the control never
+    # overlaps the candidate and at least one frame stays unmasked (score()
+    # guards against the joint mask covering the whole utterance). Short
+    # lists are then repeat-padded. Without the empty-list branch the batch
+    # stack is ragged and VerifierModel.score crashes on torch.stack.
     if control_spans:
-        k = max(len(c) for c in control_spans)
-        for item in control_spans:
-            while len(item) < k and item:
+        k = max([len(c) for c in control_spans] + [1])
+        for item, cand in zip(control_spans, candidate_spans):
+            if not item:
+                s, e = cand[0]
+                wl = max(1, e - s)
+                left, right = s, n_frames - e
+                if left >= 2 and left >= right:
+                    a, b = 0, max(1, min(wl, s - 1))
+                elif right >= 2:
+                    a, b = e + 1, n_frames
+                elif left >= 1:
+                    a, b = 0, 1              # single free frame before cand
+                elif right >= 1:
+                    a, b = n_frames - 1, n_frames  # ... or after it
+                else:
+                    # candidate spans the whole utterance: unreachable for
+                    # real window estimates (win < n_frames always); keep
+                    # the stack rectangular with a 1-frame placeholder
+                    a, b = 0, 1
+                item.append((a, min(max(a + 1, b), n_frames)))
+            while len(item) < k:
                 item.append(item[len(item) % len(item)])
 
     phoneme_ids = encode_sequences([list(g2p_fn(w)) for w in candidate_words], phoneme_vocab)

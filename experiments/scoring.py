@@ -390,8 +390,23 @@ def build_window_batch(
                 item.append((e, e + wl))
             elif s - wl >= 0:        # ... or before it
                 item.append((s - wl, s))
-            else:                    # degenerate: candidate spans the whole
-                item.append((0, min(wl, t)))  # utterance; z-norm unreliable
+            else:
+                # Both same-length placements overflow: put the control on
+                # the larger complementary side, one frame clear of the
+                # candidate, so the joint mask can never cover the whole
+                # utterance (score() guards against that). Unreachable for
+                # real window estimates (win < t); keeps the stack safe.
+                left, right = s, t - e
+                if left >= 2 and left >= right:
+                    item.append((0, max(1, min(wl, s - 1))))
+                elif right >= 2:
+                    item.append((e + 1, t))
+                elif left >= 1:
+                    item.append((0, 1))
+                elif right >= 1:
+                    item.append((t - 1, t))
+                else:
+                    item.append((0, 1))
         while len(item) < k:
             item.append(item[len(item) % len(item)])
     words = [w for w, _n, _s, _e in word_specs]
