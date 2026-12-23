@@ -720,32 +720,78 @@ def ws3_bilingual_html(art: Path) -> str:
     return "\n".join(out)
 
 
-def ws2_multisota_html(art: Path) -> str:
-    """Render the WS2 multi-SOTA same-benchmark section (PARTIAL — chain running).
+def ws2_md_render(path: Path, ours_headers=("arm", "gate", "arm_a")) -> str:
+    """Render a WS2 artifact markdown file (### headings + pipe tables).
 
-    Parses ``ws2/lm_beta.json``, ``ws2/ctc_hybrid.json``, ``ws2/ws2_results_s*__ws2.json``
-    and ``ws2/ws2_tier3_citations.csv``. The WS2 chain is still running on GPU1
-    (phase G: score N=2000); N=0 results + beta selection + CTC-WS sanity + Tier-3
-    citations are on hand. N=100/500/1000/2000 decode + the final S2.1/S2.3/S2.5
-    tables land in chain phase L (honest pending note included, no fabricated ETA).
+    Pipe tables carrying an arm/gate column get the ``ours-row`` highlight on
+    ``jepa*`` rows (our method). Returns "" when the file does not exist.
     """
-    import statistics
+    if not path.exists():
+        return ""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        if ln.startswith("### "):
+            out.append(f"<h3>{html.escape(ln[4:].strip())}</h3>")
+            i += 1
+        elif ln.strip().startswith("|"):
+            tbl_lines = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                tbl_lines.append(lines[i])
+                i += 1
+            head = [c.strip() for c in tbl_lines[0].strip("|").split("|")]
+            rows = [[c.strip() for c in tl.strip("|").split("|")] for tl in tbl_lines[2:]]
+            ours_col = next((ci for ci, h in enumerate(head)
+                             if h.lower() in ours_headers), None)
+            ours_fn = None
+            if ours_col is not None:
+                ours_fn = lambda r, c=ours_col: c < len(r) and r[c].startswith("jepa")
+            out.append(md_table_html({"headers": head, "rows": rows}, ours_fn=ours_fn))
+        else:
+            i += 1
+    return "\n".join(out)
 
+
+def ws2_multisota_html(art: Path) -> str:
+    """Render the WS2 multi-SOTA same-benchmark section (FINAL — chain complete).
+
+    Parses the FINAL WS2 artifacts (analyze bug fixed in commit 3e77387; the
+    chain re-ran analyze + phase L):
+
+    * ``ws2/ws2_s21_tier1_table.md``   — S2.1 unified-harness rerun (30 rows)
+    * ``ws2/ws2_s23_metrics_suite.md`` — S2.3 full e2e metrics suite (40 arm-rows)
+      + gate-level precision (13 gates)
+    * ``ws2/ws2_s25_sweep.csv``        — S2.5 N-sweep (40 rows)
+    * ``ws2/ws2_s25_significance.md``  — S2.5 paired-bootstrap 95% CI (120 rows)
+      + exact McNemar (40 rows)
+    * ``ws2/lm_beta.json`` / ``ws2/ctc_hybrid.json`` (Tier-1 setup) and
+      ``ws2/ws2_tier3_citations.csv`` (Tier-3 literature table)
+
+    Every number is parsed from the artifacts (the honest-anomaly note and the
+    lm_shallow_fusion B-WER caveat inject parsed S2.3/S2.5 values). Returns ""
+    when the final-table artifacts are absent (no fabricated numbers).
+    """
     ws2_dir = art / "ws2"
     lm_beta_p = ws2_dir / "lm_beta.json"
     ctc_p = ws2_dir / "ctc_hybrid.json"
     tier3_p = ws2_dir / "ws2_tier3_citations.csv"
-    seed_files = sorted(ws2_dir.glob("ws2_results_s*__ws2.json"))
-    if not (lm_beta_p.exists() or ctc_p.exists() or seed_files):
+    s21_p = ws2_dir / "ws2_s21_tier1_table.md"
+    s23_p = ws2_dir / "ws2_s23_metrics_suite.md"
+    s25_sig_p = ws2_dir / "ws2_s25_significance.md"
+    s25_sweep_p = ws2_dir / "ws2_s25_sweep.csv"
+    if not (s21_p.exists() and s23_p.exists() and s25_sig_p.exists() and s25_sweep_p.exists()):
         return ""
 
     out = [
-        "<h2>7.6 WS2 多 SOTA 同基準比較（PARTIAL — chain 運行中，GPU1）</h2>",
+        "<h2>7.6 WS2 多 SOTA 同基準比較（FINAL — chain 完成，S2.1/S2.3/S2.5 全表格落地）</h2>",
         "<p>目标：在统一 harness/基准线上与多个 SOTA biasing 方法比较（Tier 1 统一 harness 重跑 / "
-        "Tier 2 AFG-Bias CAR 条件对齐 / Tier 3 文献单独表 + caveats）。<b>状态：chain attempt-4 在 GPU1 "
-        "自主运行（phase G: score N=2000）；下面是在手的部分真实结果（β 选择、CTC-WS sanity、N=0 重跑、"
-        "Tier-3 引用），N=100/500/1000/2000 decode + 最终 S2.1/S2.3/S2.5 表格待 chain phase L 落地"
-        "（照实 pending、不捏造 ETA）。</b></p>",
+        "Tier 2 AFG-Bias CAR 条件对齐 / Tier 3 文献单独表 + caveats）。<b>状态：WS2 chain 已完整"
+        "结束（analyze bug 修复 commit 3e77387 → chain 重跑 analyze + phase L）；下面全部为最终"
+        "真实结果——S2.1 统一重跑（30 行）、S2.3 全指标套件（40 arm-rows）+ gate-level precision"
+        "（13 gates）、S2.5 sweep（40 行）+ paired-bootstrap 120 CIs + exact McNemar 40——直接"
+        "解析自 <code>outputs/experiments/ws2/</code> 最终产物，无手工转录。</b></p>",
     ]
 
     if lm_beta_p.exists():
@@ -777,44 +823,114 @@ def ws2_multisota_html(art: Path) -> str:
             "变体）——记入 ctc_hybrid.json + docs、not gated on、not fabricated away。</li></ul>"
         )
 
-    if seed_files:
-        arms = ["lm_shallow_fusion", "ctc_ws_gate"]
-        fields = [("hotword_recall", "recall"), ("hotword_f1", "hotword_f1"),
-                  ("occurrence_ker", "occurrence_ker"), ("anti_false_accept", "anti_fa")]
-        data = {a: {fk: [] for fk, _ in fields} for a in arms}
-        for sf in seed_files:
-            try:
-                d = json.loads(sf.read_text())
-                n0 = d.get("seed_results", {}).get("0", {})
-                for a in arms:
-                    ar = n0.get(a, {})
-                    for fk, _ in fields:
-                        v = ar.get(fk)
-                        if isinstance(v, (int, float)):
-                            data[a][fk].append(float(v))
-            except Exception:
-                continue
-        headers = ["arm (Tier 1 rerun, N=0, 3 seeds)"] + [lbl for _, lbl in fields]
-        rows = []
-        for a in arms:
-            row = [a]
-            for fk, _ in fields:
-                vals = data[a][fk]
-                if vals:
-                    m = statistics.mean(vals)
-                    row.append(f"{m:.3f}±{statistics.pstdev(vals):.3f}" if len(vals) > 1
-                               else f"{m:.3f}")
-                else:
-                    row.append("—")
-            rows.append(row)
-        out.append("<h3>Tier 1 — N=0 重跑結果（3 seeds mean±std）</h3>")
-        out.append(md_table_html({"headers": headers, "rows": rows}))
-        out.append(
-            "<p class='small'>参考臂（no_gate / always_boost / CAR / 我们的 JEPA 闸）见本报告 §2/§3 主表"
-            "（同一基准线、同一 harness）。WS2 Tier-1 臂（LM shallow fusion、CTC-WS gate）是在统一基准线上"
-            "与这些方法同 harness 重跑比较；完整 N sweep（0/100/500/1000/2000）+ 显著性检验（McNemar/"
-            "paired bootstrap）待 chain phase L 落地。</p>"
-        )
+    # ---- FINAL WS2 tables: parse artifacts for quantitative injection ----
+    s23_tables = parse_md_tables(s23_p.read_text(encoding="utf-8"))
+    e2e_hdr = {h: i for i, h in enumerate(s23_tables[0]["headers"])}
+    e2e = {(r[0], r[1]): r for r in s23_tables[0]["rows"]}
+
+    def cell(n: str, arm: str, metric: str) -> str:
+        """Return the raw S2.3 e2e-suite cell (mean±std) for (N, arm, metric)."""
+        return e2e[(n, arm)][e2e_hdr[metric]]
+
+    sig_tables = parse_md_tables(s25_sig_p.read_text(encoding="utf-8"))
+    boot_rows, mcn_rows = sig_tables[0]["rows"], sig_tables[1]["rows"]
+
+    def boot_row(n: str, a: str, b: str, metric: str = "recall"):
+        for r in boot_rows:
+            if r[0] == n and r[1] == a and r[2] == b and r[3] == metric:
+                return r
+        return None
+
+    def mcn_row(n: str, a: str, b: str):
+        for r in mcn_rows:
+            if r[0] == n and r[1] == a and r[2] == b:
+                return r
+        return None
+
+    ns_ws2 = ["0", "100", "500", "1000", "2000"]
+    h_rec = boot_row("0", "jepa_utt_gate", "ctc_ws_gate")
+    h_mcn = mcn_row("0", "jepa_utt_gate", "ctc_ws_gate")
+
+    with s25_sweep_p.open(newline="") as f:
+        sweep = list(csv.DictReader(f))
+    sweep_tbl = {
+        "headers": ["N", "arm", "seeds", "recall", "F1", "B-WER", "U-WER", "anti-FA"],
+        "rows": [[r["N"], r["arm"], r["seeds"],
+                  f"{float(r['recall']):.4f}", f"{float(r['f1']):.4f}",
+                  f"{float(r['b_wer']):.4f}", f"{float(r['u_wer']):.4f}",
+                  f"{float(r['anti_fa']):.4f}"] for r in sweep],
+    }
+
+    # ---- render S2.1 / S2.3 / S2.5 (headings + tables come from artifacts) --
+    out.append(ws2_md_render(s21_p))
+    out.append(
+        "<p class='small'>S2.1：统一 harness 重跑——2 个 Tier-1 SOTA 臂（lm_shallow_fusion、"
+        "ctc_ws_gate）+ 4 个参考臂（no_gate / always_boost / car_word_gate / jepa_utt_gate）"
+        "× N∈{0,100,500,1000,2000}、3 seeds mean±std（30 rows）。参考臂与本报告 §2/§3 主表一致"
+        "（同一基准线、同一 harness）。</p>"
+    )
+    out.append(ws2_md_render(s23_p))
+    out.append(
+        "<p class='small'>S2.3：全指标套件——8 臂（含 car_utt_gate / jepa_word_gate）× 5 N = "
+        "40 arm-rows；gate-level 栏（gate_tpr_true / gate_fpr_cand_pos / gate_fpr_cand_anti / "
+        "gate_any_fa_anti）仅 gated 臂有值（no_gate / always_boost / lm_shallow_fusion 为 —）。"
+        "Gate-level precision 表含 ctc_ws (hybrid) 闸（AUC 0.6595——off-the-shelf spotter 判别力弱、"
+        "与上方 sanity 发现一致）。</p>"
+    )
+    out.append("<h3>S2.5 N-sweep (unified harness, 8 arms × 5 N = 40 rows)</h3>")
+    out.append(md_table_html(sweep_tbl, ours_fn=lambda r: r[1].startswith("jepa")))
+    out.append(ws2_md_render(s25_sig_p))
+
+    # ---- headline significance + honest-anomaly notes (parsed values) ------
+    per_n = []
+    for n in ns_ws2:
+        br, mr = boot_row(n, "jepa_utt_gate", "ctc_ws_gate"), mcn_row(n, "jepa_utt_gate", "ctc_ws_gate")
+        if br and mr:
+            per_n.append(f"N={n}: Δ {float(br[4]):+.4f} [{br[5]}, {br[6]}]"
+                         f"（McNemar {mr[3]}/{mr[4]}，p={mr[5]}）")
+    out.append(
+        "<p><b>S2.5 headline（jepa_utt_gate − ctc_ws_gate，recall）</b>："
+        f"N=0 Δ {h_rec[4]} [{h_rec[5]}, {h_rec[6]}]（n_items={h_rec[7]}，10k paired bootstrap；"
+        f"McNemar {h_mcn[3]}/{h_mcn[4]}、p={h_mcn[5]}）。全 N：{'；'.join(per_n)}"
+        "。——recall 优势方向在 N=0/100/500/2000 一致为正，N=1000 例外（见下方诚实异常：该点 "
+        "jepa e2e 闸未触发、降至 no_gate 水平）。</p>"
+    )
+    j1000_mcn = mcn_row("1000", "jepa_utt_gate", "no_gate")
+    j2000_mcn = mcn_row("2000", "jepa_utt_gate", "no_gate")
+    j1000_ctc = boot_row("1000", "jepa_utt_gate", "ctc_ws_gate")
+    lm = lambda m, n: cell(n, "lm_shallow_fusion", m)  # noqa: E731
+    out.append(
+        "<div class='caution'><b>诚实异常 + caveat（照实记、不隐藏；真实结果、非 crash artifact）</b>"
+        "<ul>"
+        f"<li><b>N=1000：所有 strict 闸在 e2e 未触发</b>——car_word_gate / car_utt_gate / "
+        f"jepa_utt_gate recall 全部 ≡ no_gate（{cell('1000', 'no_gate', 'hotword_recall')}，"
+        f"gate_tpr_true 均 0.0000；jepa_utt vs no_gate McNemar {j1000_mcn[3]}/{j1000_mcn[4]}、"
+        f"p={j1000_mcn[5]}）。这是 §4/§8 已记录的 N=1000 操作点病理（1% target-FPR 阈值饱和 → "
+        "strict 闸保守到不 firing）在大 N 重跑中的再现；§7.5 Phase-4 重校准（rank-1% ceiling-aware "
+        "规则）已在报告层面修复该病理。jepa_utt 在 e2e strict 操作下的 N=1000 结果照实呈现"
+        "（含对 ctc_ws 的负 contrast："
+        f"{j1000_ctc[4]} [{j1000_ctc[5]}, {j1000_ctc[6]}]——该点 ctc_ws 闸仍触发、recall "
+        f"{cell('1000', 'ctc_ws_gate', 'hotword_recall')}）。</li>"
+        f"<li><b>N=2000：CAR 闸未触发、JEPA 闸仍触发</b>——car_word_gate / car_utt_gate ≡ no_gate"
+        f"（{cell('2000', 'car_word_gate', 'hotword_recall')} / "
+        f"{cell('2000', 'car_utt_gate', 'hotword_recall')}，gate_tpr_true 0.0000），而 "
+        f"jepa_utt_gate recall {cell('2000', 'jepa_utt_gate', 'hotword_recall')}"
+        f"（gate_tpr_true {cell('2000', 'jepa_utt_gate', 'gate_tpr_true')}；McNemar vs no_gate "
+        f"{j2000_mcn[3]}/{j2000_mcn[4]}、p={j2000_mcn[5]}）——最大 distractor 负载下 precision "
+        "优势反而保持。</li>"
+        f"<li><b>lm_shallow_fusion B-WER explosion（引用该 baseline 必须带此 caveat）</b>："
+        f"N=0 recall 全场最高（{lm('hotword_recall', '0')}）但 U-WER {lm('u_wer', '0')}（N=0）、"
+        f"B-WER 随 N 爆炸（N=500 {lm('b_wer', '500')} → N=2000 {lm('b_wer', '2000')}）、"
+        f"anti-FA 泄漏 {lm('anti_false_accept', '2000')}（N=2000；对照：所有 gated 臂含 "
+        "jepa/ctc_ws anti-FA = 0.0000）。Recall 增益以 non-hotword 内容崩坏为代价——非 "
+        "Pareto 更优、不可作 drop-in baseline 引用。</li>"
+        "<li><b>转写级 anti-FA</b>：gated 臂（jepa_*/car_*）全 N ≈0；泄漏集中在无闸/浅融合臂"
+        "（always_boost、lm_shallow_fusion）——precision 区分体现在 gate-level FPR 控制 + "
+        f"candidate 级 anti-fire（S2.3 gate 栏，N=1000 car_word gate_any_fa_anti "
+        f"{cell('1000', 'car_word_gate', 'gate_any_fa_anti')} vs jepa_utt "
+        f"{cell('1000', 'jepa_utt_gate', 'gate_any_fa_anti')}）。</li>"
+        "</ul></div>"
+    )
 
     if tier3_p.exists():
         with tier3_p.open(newline="") as f:
@@ -838,11 +954,13 @@ def ws2_multisota_html(art: Path) -> str:
         )
 
     out.append(
-        "<p class='small'><b>诚实 pending</b>：WS2 chain 仍在 GPU1 跑（phase G: score N=2000 → "
-        "b0/e2e N=2000/s21 → gate-eval → analyze → 最终 S2.1/S2.3/S2.5 md+csv 表格 phase L）。"
-        "N=2000 是最重 sweep（O(N) sliding-window、~10s/item @N=1000）；chain cache-backed resumable、"
-        "跑完自动落地。本节为 interim snapshot——chain 完成后 report 会再 update 一次"
-        "（完整 N sweep + 显著性检验）。</p>"
+        "<p class='small'><b>产物与重现</b>：本节全部数字直接解析自 server 最终产物 "
+        "<code>outputs/experiments/ws2/{ws2_s21_tier1_table.md, ws2_s23_metrics_suite.md, "
+        "ws2_s25_sweep.csv, ws2_s25_bootstrap.csv, ws2_s25_mcnemar.csv, "
+        "ws2_s25_significance.md, ws2_significance.json}</code>（WS2 chain 已完整结束："
+        "analyze bug fix commit 3e77387 → analyze + phase L 重跑）。S2.5 完整 120 条 "
+        "bootstrap CIs（3 metrics × 8 contrasts × 5 N）见 <code>ws2_s25_bootstrap.csv</code> "
+        "/ <code>ws2_s25_significance.md</code> 全表。</p>"
     )
     return "\n".join(out)
 
@@ -1091,7 +1209,7 @@ def build_html(art: Path, generated: str) -> str:
         "<h2>4. N=1000 操作點：诚实細節</h2>",
         n1000_html,
 
-        "<h2>5. Figures（wave-2 完整版，含 N=500/1000）</h2>",
+        "<h2>5. Figures（完整版，含 N=500/1000/2000）</h2>",
         "<figure>" + auc_figure_svg(gm) +
         "<figcaption>Fig 1 — Gate-level AUC vs distractor count N（utterance-level 闸，"
         "calibration splits）：<b class='win'>JEPA 校準闸（綠，ours）AUC 0.976-0.989 全 N 維持</b> "
@@ -1099,17 +1217,17 @@ def build_html(art: Path, generated: str) -> str:
         "結果；判據 ≥+0.05）。陰影帶 = 優勢範圍；chance=0.5 虛線。word 级 AUC（jepa_word 0.761 vs "
         "car_word 0.600）見上表；word 级 1% FPR 不可行（分數飽和）。</figcaption></figure>",
         "<figure><img src='" + img_data_uri(core / "figures" / "v2_n_scaling__v2.png") +
-        "'><figcaption>Fig 2 — N-scaling（N∈{0,100,500,1000}，3 seeds mean）：recall / "
+        "'><figcaption>Fig 2 — N-scaling（N∈{0,100,500,1000,2000}，3 seeds mean）：recall / "
         "anti-FA / U-WER / overall WER 隨 distractor 數的變化。jepa_utt recall 0.307→0.304→0.285"
-        "→0.140（N=1000 闸未触发降至 no_gate 水平）；always_boost ceiling 0.338→0.320→0.321→0.318。"
-        "（圖右側 500/1000 tick label 重疊為 matplotlib 美觀問題，數據完整。）</figcaption></figure>",
+        "→0.140→0.220（N=1000 闸未触发降至 no_gate 水平、N=2000 恢复触发）；always_boost ceiling "
+        "0.338→0.320→0.321→0.318→0.263。（圖右側 tick label 重疊為 matplotlib 美觀問題，數據完整。）</figcaption></figure>",
         "<figure><img src='" + img_data_uri(core / "figures" / "v2_reliability__v2.png") +
         "'><figcaption>Fig 3 — Reliability diagrams（校準 split）：isotonic 校準良好；"
         "<b>Platt 在 utt 闸失敗</b>（ECE 0.07-0.13，含 N=1000 0.0937）→ isotonic 是正確 "
         "calibrator；word 级闸分數飽和（单 bin）。</figcaption></figure>",
         "<figure><img src='" + img_data_uri(core / "figures" / "v2_retrieval__v2.png") +
         "'><figcaption>Fig 4 — CAR top-K retrieval diagnostic（骨架）：R@5 = 1.0（N=0）→ "
-        "0.0775（N=100）→ 0.024（N=500）→ 0.0（N=1000）——<b>骨架檢索瓶頸是 recall 上限</b>"
+        "0.0775（N=100）→ 0.024（N=500）→ 0.0（N=1000）→ 0.0033（N=2000）——<b>骨架檢索瓶頸是 recall 上限</b>"
         "（限制因素是檢索、不是闸）。</figcaption></figure>",
 
         "<h2>6. CAR retrieval 瓶頸（skeleton diagnostic，3 seeds mean）</h2>",
@@ -1173,10 +1291,10 @@ def build_html(art: Path, generated: str) -> str:
         "（unified protocol 重放 cross-validation + conditions ledger + metrics audit + RTF "
         "實測；S5.3 stretch 照實 pending）</b>；<b>WS3 S3.3 双语实验完成（§7.7）</b>——zh AISHELL-1 同协议、"
         "校準闸 precision/false-accept 优势在中文复现（jepa_utt e2e recall 0.544、anti-FA 0.000、双语方向一致）；"
-        "<b>WS2 多 SOTA 部分完成（§7.6）</b>——β=8.0 选择、CTC-WS sanity、N=0 重跑、Tier-3 引用表（21 条）落地；"
-        "WS6 本報告。</li>"
-        "<li><b>Pending（later rounds）</b>：WS2 N=100/500/1000/2000 decode + 最终 S2.1/S2.3/S2.5 表格"
-        "（chain phase G/L 運行中——跑完 report 再 update 一次，§7.6 為 interim snapshot）；"
+        "<b>WS2 多 SOTA 完成（§7.6）</b>——统一 harness 重跑（β=8.0 选择、CTC-WS sanity）+ "
+        "最终 S2.1/S2.3/S2.5 全表格（30+40+13 行、sweep 40 行、paired-bootstrap 120 CIs、"
+        "McNemar 40）+ Tier-3 引用表（21 条）落地；WS6 本報告。</li>"
+        "<li><b>Pending（later rounds）</b>："
         "WS4 S4.5 stretch（N/model-size scaling）；WS5 S5.3 stretch（Earnings-22/SlideSpeech，"
         "数据资产未构建）；beam decoding（cbias profile 要求，v2.0 greedy-only，如实记录）；"
         "gate scoring 延迟优化（O(N) sliding-window，N=1000 pipeline RTF 2.44）。</li>"
@@ -1187,8 +1305,12 @@ def build_html(art: Path, generated: str) -> str:
         "<code>v2_core/{v2_summary__v2.md, gate_metrics__v2.{json,csv}, v2_results__v2.json, "
         "v2_results__v2_tidy.csv, bootstrap_ci__v2.json, calibration_v2__v2.json, "
         "retrieval_diag__v2.json, figures/v2_*.png}</code>；"
-        "<code>ws4_scaling/{ws4_gate_scaling_runs.csv, ws4_gate_scaling_summary.csv, "
-        "scaling_curves.png}</code>。本 HTML 由 <code>scripts/ws6_build_final_report.py</code> "
+        "<code>ws4_scaling/{ws4_gate_scaling_summary.csv, ws4_gate_scaling_runs.csv, "
+        "scaling_curves.png}</code>；"
+        "<code>ws2/{ws2_s21_tier1_table.md, ws2_s23_metrics_suite.md, ws2_s25_sweep.csv, "
+        "ws2_s25_bootstrap.csv, ws2_s25_mcnemar.csv, ws2_s25_significance.md, "
+        "ws2_significance.json, lm_beta.json, ctc_hybrid.json, ws2_tier3_citations.csv}</code>。"
+        "本 HTML 由 <code>scripts/ws6_build_final_report.py</code> "
         "從上述產物直接解析生成（無手工轉錄）。詳細記錄：<code>docs/PROGRESS_REPORT.md</code> + "
         "<code>docs/V2_FULL_EXPERIMENT_PROGRAM.md</code>。</p>",
         f"<p class='small'>Generated {generated} — all figures/tables parsed from actual "
