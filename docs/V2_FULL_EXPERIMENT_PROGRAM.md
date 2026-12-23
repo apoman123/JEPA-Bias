@@ -99,8 +99,10 @@ paired bootstrap（jepa_utt − car_utt，95% CI）：recall Δ=+0.1573 [+0.1147
 - [ ] **S2.1** Tier 1 rerun：LM shallow fusion、CTC-WS、無 biasing base（統一 harness；cbias/NeMo 或重實作）
 - [ ] **S2.2** Tier 2：AFG-Bias CAR（已重現）+ 我們校準闸——同骨架對照（heuristic vs 校準）
 - [ ] **S2.3** 完整指標 suite：WER/B-WER/U-WER/anti-context/recall/F1/occurrence-KER + precision（false-accept rate/FPR@95%TPR/ECE）
-- [ ] **S2.4** Tier 3 文獻表（BR-ASR/UGPCB/EHRA/NAM+ 自報數字 + caveats，**单独列、不进主表**）
+- [x] **S2.4** Tier 3 文獻表（BR-ASR/UGPCB/EHRA/NAM+ 自報數字 + caveats，**单独列、不进主表**）——產物：`docs/WS2_TIER3_CITATIONS.md` + `outputs/experiments/ws2/ws2_tier3_citations.csv`（由 `experiments/ws2_tier3_citations.py` 從 `benchmarks/registry.py` 單一來源生成；21 條 Tier-3，BR-ASR/UGPCB/EHRA/NAM+ 突出；自報數字照 caveat 隔離、不进主表）
 - [ ] **S2.5** distractor 扫描 N∈{0,100,500,1000,2000} + ≥3 seeds + paired bootstrap CI / McNemar
+
+**WS2 運行狀態（13:46 CST 如實）**：S2.1/S2.3/S2.5 的实验链已在 server GPU1 启动（`experiments/v2_ws2_chain.sh`，13:37 CST 重啟；cache-backed 可续跑）。已完成：LM 词表打分（train-clean-100 transcripts，4,859 词）、β grid 選定 **β=8.0**（F1 0.336 / anti_fa 0.0，grid {1,2,4,8} 上限——如實記錄）、CTC spotter 校準 sanity 全過（decode-CER 選定 blank=0，CER 0.134；per-row spoken-vs-random 控制 AUC 0.816 ≥ 0.65 gate）。**如實weak signal**：off-the-shelf wav2vec2-base-960h alignment scores 在本 insertion benchmark 上 pooled query-vs-distractor AUC 僅 ~0.50-0.57（探針實測：所有正規化變體皆然；row 內 query rank 中位 8.5/21）——ctc_ws_gate 臂照樣以 FPR-controlled threshold 跑，結果如實呈現（機件控制 AUC 0.816 證明 DP/blank/forward 機件正常，弱的是 pooled 判別力本身）。N=2000 sweep 的 rare_extra CAR templates 背景构建中（2750/3359）。結果落地路徑：`outputs/experiments/ws2/`（md+csv）+ `docs/WS2_TIER3_CITATIONS.md`；表格完成後本節勾選 S2.1/S2.3/S2.5。
 
 ### WS3 — Bilingual（英文 + 簡體中文）
 - [x] **S3.1** 英文：LibriSpeech rare5k（已有，116.72h）——`data/hf/librispeech_rare5k/`（36,801 utt / 116.72h，conversion_stats 2026-12-21）+ `experiments/data/inserted/`（train 3000 / gate 1800 / e2e_pos 400 / e2e_anti 300）；词表隔离 0 overlap 已由 WS1 Phase 0 验证（core/rare_pool/distractor pairwise disjoint）
