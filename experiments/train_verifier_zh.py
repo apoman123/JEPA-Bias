@@ -318,7 +318,9 @@ def main() -> int:
         **{k: v[k] for k in ("disc_logit", "disc_prob", "s_contrast")
            if v.get(k) is not None},
     )
-    del torch
+    # NOTE: no `del torch` here -- a `del` on a module-level name inside this
+    # function makes it local and raises UnboundLocalError after all outputs
+    # are written (cost us one chain restart on 2026-12-23).
     log(f"results -> {out_dir / 'gate2_results.json'}")
     return 0
 
