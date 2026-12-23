@@ -637,6 +637,216 @@ def phase4_ws5_html(art: Path) -> str:
     return "\n".join(out)
 
 
+def ws3_bilingual_html(art: Path) -> str:
+    """Render the WS3 bilingual (EN rare5k + zh AISHELL-1) section from artifacts.
+
+    Parses ``v2_ws3_bilingual/v2zh_summary__v2zh.md`` and ``bilingual_comparison.md``
+    (graceful empty string otherwise). The zh run used the identical protocol as EN
+    (same 6 arms, seeds, deploy FPR 1%, alpha_gate 4.0) with CER-family metrics, on
+    GPU0 under the serve-protective watchdog (serve untouched throughout).
+    """
+    zh_dir = art / "v2_ws3_bilingual"
+    zh_md = zh_dir / "v2zh_summary__v2zh.md"
+    comp_md = zh_dir / "bilingual_comparison.md"
+    if not zh_md.exists() and not comp_md.exists():
+        return ""
+
+    def render_md(path: Path) -> str:
+        """Render markdown (## headings, tables, bullets, paragraphs) to HTML.
+
+        Pipe tables whose header has an ``arm``/``gate`` column get the ``ours-row``
+        highlight on ``jepa*`` rows (our method, already grouped last in the source).
+        """
+        if not path.exists():
+            return ""
+        lines = path.read_text(encoding="utf-8").splitlines()
+        html_out, i = [], 0
+        while i < len(lines):
+            ln = lines[i]
+            if ln.startswith("## "):
+                html_out.append(f"<h3>{html.escape(ln[3:].strip())}</h3>")
+                i += 1
+            elif ln.strip().startswith("|"):
+                tbl_lines = []
+                while i < len(lines) and lines[i].strip().startswith("|"):
+                    tbl_lines.append(lines[i])
+                    i += 1
+                head = [c.strip() for c in tbl_lines[0].strip("|").split("|")]
+                rows = [[c.strip() for c in tl.strip("|").split("|")] for tl in tbl_lines[2:]]
+                ours_col = next((ci for ci, h in enumerate(head)
+                                 if h.lower() in ("arm", "gate")), None)
+                ours_fn = None
+                if ours_col is not None:
+                    ours_fn = lambda r, c=ours_col: c < len(r) and r[c].startswith("jepa")
+                html_out.append(md_table_html({"headers": head, "rows": rows}, ours_fn=ours_fn))
+            elif ln.strip().startswith("- "):
+                items = []
+                while i < len(lines) and lines[i].strip().startswith("- "):
+                    items.append(f"<li>{html.escape(lines[i].strip()[2:])}</li>")
+                    i += 1
+                html_out.append("<ul>" + "".join(items) + "</ul>")
+            elif ln.strip():
+                html_out.append(f"<p>{html.escape(ln.strip())}</p>")
+                i += 1
+            else:
+                i += 1
+        return "\n".join(html_out)
+
+    out = [
+        "<h2>7.7 WS3 双语（EN LibriSpeech rare5k WER + zh AISHELL-1 CER）— 校準闸优势在中文复现"
+        "（2026-12-23，GPU0 + serve 护欄 實跑）</h2>",
+        "<p>协议与英文完全一致：同 6 臂、seeds 20261221-22-23、deploy target FPR 1%、alpha_gate 4.0；"
+        "zh 用 CER 家族指标、窗口 (230, 320) ms/syllable + CAR 26 frames/syllable（从渲染的 zh TTS pool 实测）。"
+        "zh 链在 <b>GPU0</b> 跑、带 serve 保护 watchdog（~8 次 pause/resume 为 Qwen4-35B serve 让路、"
+        "serve 全程未受影响、GPU0 free 从未低于 ~30GB）。<b>结论：jepa&gt;car 的 recall 增益在两种语言、"
+        "两个 N 都方向一致；gated 臂 anti-FA 保持 ~0 而 always_boost 泄漏（0.005-0.013）"
+        "——precision/false-accept 优势在中文复现。</b></p>",
+    ]
+    if zh_md.exists():
+        out.append("<h3>zh (AISHELL-1) 实验结果（real runs）</h3>")
+        out.append(render_md(zh_md))
+    if comp_md.exists():
+        out.append("<h3>双语对比 EN vs zh（real artifacts）</h3>")
+        out.append(render_md(comp_md))
+    out.append(
+        "<p class='small'><b>诚实异常（照实记、不隐藏）</b>：① zh jepa_utt N=100 闸未触发"
+        "（recall == no_gate 0.302；gate-level recall@1%FPR = 0.0——raw-statistic 阈值在 1.0 附近 "
+        "tie mass 饱和，与 EN N=1000 操作点同家族病理；N=0 正常触发 recall 0.544）。② zh 基线比 EN 难"
+        "（no_gate recall 0.302 / overall CER 0.367 vs EN 0.117 / 0.116）。③ zh verifier gate2 verdict "
+        "go=False（Mode-B s-AUC 0.5336 &lt; CAR 0.6299）——照实记；pipeline 实际用的是 disc-head 信号"
+        "（disc_logit PVR AUC 0.7637，EN 参考 0.744），与 EN 结论一致。④ zh retrieval N=100 R@5 = 0.0917"
+        "（vs N=0 的 1.0）。</p>"
+    )
+    return "\n".join(out)
+
+
+def ws2_multisota_html(art: Path) -> str:
+    """Render the WS2 multi-SOTA same-benchmark section (PARTIAL — chain running).
+
+    Parses ``ws2/lm_beta.json``, ``ws2/ctc_hybrid.json``, ``ws2/ws2_results_s*__ws2.json``
+    and ``ws2/ws2_tier3_citations.csv``. The WS2 chain is still running on GPU1
+    (phase G: score N=2000); N=0 results + beta selection + CTC-WS sanity + Tier-3
+    citations are on hand. N=100/500/1000/2000 decode + the final S2.1/S2.3/S2.5
+    tables land in chain phase L (honest pending note included, no fabricated ETA).
+    """
+    import statistics
+
+    ws2_dir = art / "ws2"
+    lm_beta_p = ws2_dir / "lm_beta.json"
+    ctc_p = ws2_dir / "ctc_hybrid.json"
+    tier3_p = ws2_dir / "ws2_tier3_citations.csv"
+    seed_files = sorted(ws2_dir.glob("ws2_results_s*__ws2.json"))
+    if not (lm_beta_p.exists() or ctc_p.exists() or seed_files):
+        return ""
+
+    out = [
+        "<h2>7.6 WS2 多 SOTA 同基準比較（PARTIAL — chain 運行中，GPU1）</h2>",
+        "<p>目标：在统一 harness/基准线上与多个 SOTA biasing 方法比较（Tier 1 统一 harness 重跑 / "
+        "Tier 2 AFG-Bias CAR 条件对齐 / Tier 3 文献单独表 + caveats）。<b>状态：chain attempt-4 在 GPU1 "
+        "自主运行（phase G: score N=2000）；下面是在手的部分真实结果（β 选择、CTC-WS sanity、N=0 重跑、"
+        "Tier-3 引用），N=100/500/1000/2000 decode + 最终 S2.1/S2.3/S2.5 表格待 chain phase L 落地"
+        "（照实 pending、不捏造 ETA）。</b></p>",
+    ]
+
+    if lm_beta_p.exists():
+        lb = json.loads(lm_beta_p.read_text())
+        nsub = lb.get("n_subset", {})
+        out.append("<h3>Tier 1 — LM shallow fusion：β 選擇（real）</h3>")
+        out.append(
+            "<ul>"
+            f"<li>β grid {lb.get('grid')} → <b>β={lb.get('beta')}</b> 當選"
+            f"（criterion: {html.escape(str(lb.get('criterion', '')))}）。</li>"
+            f"<li>子集：pos {nsub.get('pos', '—')} / anti {nsub.get('anti', '—')}、"
+            f"n_bias {lb.get('n_bias', '—')}。</li>"
+            "<li><b>诚实笔记</b>：hotword_f1 在最后一个 grid 点（β=8.0，F1 0.336、anti_fa 0.0）仍在上升、"
+            "上界未探——照实记。</li></ul>"
+        )
+
+    if ctc_p.exists():
+        ctc = json.loads(ctc_p.read_text())
+        cer0 = ctc.get("blank_scan_cer", {}).get("0")
+        out.append("<h3>Tier 1 — CTC-WS spotter gate：sanity（real，4 probe rounds 修复）</h3>")
+        out.append(
+            "<ul>"
+            f"<li>spotter: {html.escape(str(ctc.get('model', '')))}；blank_id {ctc.get('blank_id', '—')}"
+            f"（decode-coherence CER 選 blank=0，CER {cer0}；旧 AUC scan 在 noise 上误选 blank=1 已修）。</li>"
+            f"<li>threshold_deploy_fpr {ctc.get('threshold_deploy_fpr', '—')}；per-row spoken-vs-random "
+            f"control AUC {ctc.get('control_auc_per_row', '—')}（mechanism gate，验证 sound）。</li>"
+            "<li><b>诚实发现</b>：off-the-shelf wav2vec2-base-960h 在此 insertion benchmark 上 pooled "
+            "query-vs-distractor 判别力 genuinely 弱（0.495-0.57，跨 raw/norm/centered/zscore/rank/sqrtT "
+            "变体）——记入 ctc_hybrid.json + docs、not gated on、not fabricated away。</li></ul>"
+        )
+
+    if seed_files:
+        arms = ["lm_shallow_fusion", "ctc_ws_gate"]
+        fields = [("hotword_recall", "recall"), ("hotword_f1", "hotword_f1"),
+                  ("occurrence_ker", "occurrence_ker"), ("anti_false_accept", "anti_fa")]
+        data = {a: {fk: [] for fk, _ in fields} for a in arms}
+        for sf in seed_files:
+            try:
+                d = json.loads(sf.read_text())
+                n0 = d.get("seed_results", {}).get("0", {})
+                for a in arms:
+                    ar = n0.get(a, {})
+                    for fk, _ in fields:
+                        v = ar.get(fk)
+                        if isinstance(v, (int, float)):
+                            data[a][fk].append(float(v))
+            except Exception:
+                continue
+        headers = ["arm (Tier 1 rerun, N=0, 3 seeds)"] + [lbl for _, lbl in fields]
+        rows = []
+        for a in arms:
+            row = [a]
+            for fk, _ in fields:
+                vals = data[a][fk]
+                if vals:
+                    m = statistics.mean(vals)
+                    row.append(f"{m:.3f}±{statistics.pstdev(vals):.3f}" if len(vals) > 1
+                               else f"{m:.3f}")
+                else:
+                    row.append("—")
+            rows.append(row)
+        out.append("<h3>Tier 1 — N=0 重跑結果（3 seeds mean±std）</h3>")
+        out.append(md_table_html({"headers": headers, "rows": rows}))
+        out.append(
+            "<p class='small'>参考臂（no_gate / always_boost / CAR / 我们的 JEPA 闸）见本报告 §2/§3 主表"
+            "（同一基准线、同一 harness）。WS2 Tier-1 臂（LM shallow fusion、CTC-WS gate）是在统一基准线上"
+            "与这些方法同 harness 重跑比较；完整 N sweep（0/100/500/1000/2000）+ 显著性检验（McNemar/"
+            "paired bootstrap）待 chain phase L 落地。</p>"
+        )
+
+    if tier3_p.exists():
+        with tier3_p.open(newline="") as f:
+            rdr = list(csv.DictReader(f))
+        out.append(f"<h3>Tier 3 — 文獻引用表（{len(rdr)} entries；单独表 + caveats，不与本基准直接比）</h3>")
+        headers = ["name", "venue", "year", "route", "tier", "reported / notes"]
+        rows = []
+        for r in rdr:
+            note = (r.get("reported", "") or "").strip()
+            extra = (r.get("notes", "") or "").strip()
+            if extra:
+                note = (note + " " + extra).strip()
+            rows.append([r.get("name", ""), r.get("venue", ""), r.get("year", ""),
+                         r.get("route", ""), r.get("tier", ""), note])
+        out.append(md_table_html({"headers": headers, "rows": rows}))
+        out.append(
+            "<p class='small'>Tier-3 为文献自报数据（各方法不同 dataset/协议）——单独成表 + caveats、"
+            "不与本基准线直接比较（三可比性红线）。完整 registry 见 "
+            "<code>docs/WS2_TIER3_CITATIONS.md</code> + "
+            "<code>outputs/experiments/ws2/ws2_tier3_citations.csv</code>。</p>"
+        )
+
+    out.append(
+        "<p class='small'><b>诚实 pending</b>：WS2 chain 仍在 GPU1 跑（phase G: score N=2000 → "
+        "b0/e2e N=2000/s21 → gate-eval → analyze → 最终 S2.1/S2.3/S2.5 md+csv 表格 phase L）。"
+        "N=2000 是最重 sweep（O(N) sliding-window、~10s/item @N=1000）；chain cache-backed resumable、"
+        "跑完自动落地。本节为 interim snapshot——chain 完成后 report 会再 update 一次"
+        "（完整 N sweep + 显著性检验）。</p>"
+    )
+    return "\n".join(out)
+
+
 def build_html(art: Path, generated: str) -> str:
     """Assemble the full final HTML report from the artifact directory.
 
@@ -917,6 +1127,8 @@ def build_html(art: Path, generated: str) -> str:
         ws4_interp_html(art),
 
         phase4_ws5_html(art),
+        ws2_multisota_html(art),
+        ws3_bilingual_html(art),
 
         "<h2>8. 誠實 caveats（完整清單，照實呈現）</h2>",
         "<ul>"
@@ -959,9 +1171,12 @@ def build_html(art: Path, generated: str) -> str:
         "+ SeACo 对齐，backstop 独立复验通过）；<b>Phase 4 ablations P4.1-P4.4（N=1000 "
         "重校準 + 注入政策 sweep + 组件消融 + isotonic-vs-Platt，§7.5）</b>；<b>WS5 S5.1/S5.2"
         "（unified protocol 重放 cross-validation + conditions ledger + metrics audit + RTF "
-        "實測；S5.3 stretch 照實 pending）</b>；WS6 本報告。</li>"
-        "<li><b>Pending（later rounds）</b>：WS2 多 SOTA 同基準（Tier 1/2/3；harness 已驗證，"
-        "範圍待使用者審閱本報告後定）；WS3 S3.3 双语实验（待 harness 集成 + zh TTS voice gap）；"
+        "實測；S5.3 stretch 照實 pending）</b>；<b>WS3 S3.3 双语实验完成（§7.7）</b>——zh AISHELL-1 同协议、"
+        "校準闸 precision/false-accept 优势在中文复现（jepa_utt e2e recall 0.544、anti-FA 0.000、双语方向一致）；"
+        "<b>WS2 多 SOTA 部分完成（§7.6）</b>——β=8.0 选择、CTC-WS sanity、N=0 重跑、Tier-3 引用表（21 条）落地；"
+        "WS6 本報告。</li>"
+        "<li><b>Pending（later rounds）</b>：WS2 N=100/500/1000/2000 decode + 最终 S2.1/S2.3/S2.5 表格"
+        "（chain phase G/L 運行中——跑完 report 再 update 一次，§7.6 為 interim snapshot）；"
         "WS4 S4.5 stretch（N/model-size scaling）；WS5 S5.3 stretch（Earnings-22/SlideSpeech，"
         "数据资产未构建）；beam decoding（cbias profile 要求，v2.0 greedy-only，如实记录）；"
         "gate scoring 延迟优化（O(N) sliding-window，N=1000 pipeline RTF 2.44）。</li>"
