@@ -449,6 +449,117 @@ def e2e_precision_table_html(e2e: dict, col: dict, ns: list) -> str:
     )
 
 
+def auc_figure_svg(gm: dict) -> str:
+    """Render a dark-themed SVG line chart of gate-level AUC vs distractor count.
+
+    Plots the utterance-level AUC of the JEPA calibrated gate vs the CAR
+    heuristic gate across N in {0, 100, 500, 1000} -- the headline precision
+    result -- from the ``gate_metrics__v2.json`` artifact. Hand-rolled SVG (no
+    matplotlib dependency, which is unavailable in this environment) styled to
+    match the dark report theme.
+
+    Args:
+        gm: Parsed ``gate_metrics__v2.json`` (keys ``meta``, ``gates``).
+
+    Returns:
+        SVG markup string for the AUC-vs-N figure.
+    """
+    ns = [0, 100, 500, 1000]
+    jepa = [gm["gates"][f"jepa_utt_n{n}"]["auc"] for n in ns]
+    car = [gm["gates"][f"car_utt_n{n}"]["auc"] for n in ns]
+
+    W, H = 720, 400
+    ML, MR, MT, MB = 64, 190, 48, 56
+    x0, x1 = ML, W - MR
+    y0, y1 = MT, H - MB
+    auc_lo, auc_hi = 0.45, 1.00
+
+    def xm(i: int) -> float:
+        return x0 + (i + 0.5) * (x1 - x0) / len(ns)
+
+    def ym(a: float) -> float:
+        return y1 - (a - auc_lo) / (auc_hi - auc_lo) * (y1 - y0)
+
+    s = [f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {W} {H}' "
+         f"width='{W}' height='{H}' style='max-width:100%;height:auto' "
+         f"preserveAspectRatio='xMidYMid meet' role='img' "
+         f"aria-label='Gate-level AUC vs distractor count N'>"]
+    # horizontal gridlines + y-axis tick labels
+    for a in (0.5, 0.6, 0.7, 0.8, 0.9, 1.0):
+        y = ym(a)
+        s.append(f"<line x1='{x0}' y1='{y:.1f}' x2='{x1}' y2='{y:.1f}' "
+                 f"stroke='#30363d' stroke-width='1'/>")
+        s.append(f"<text x='{x0 - 8}' y='{y + 4:.1f}' text-anchor='end' "
+                 f"fill='#8b949e' font-size='12'>{a:.1f}</text>")
+    # chance reference line (AUC = 0.5)
+    yc = ym(0.5)
+    s.append(f"<line x1='{x0}' y1='{yc:.1f}' x2='{x1}' y2='{yc:.1f}' "
+             f"stroke='#8b949e' stroke-width='1' stroke-dasharray='5,4'/>")
+    s.append(f"<text x='{x1 + 6}' y='{yc + 4:.1f}' fill='#8b949e' "
+             f"font-size='11'>chance</text>")
+    # shaded advantage band between the two curves
+    band = " ".join(f"{xm(i):.1f},{ym(jepa[i]):.1f}" for i in range(len(ns)))
+    band += " " + " ".join(f"{xm(i):.1f},{ym(car[i]):.1f}"
+                           for i in reversed(range(len(ns))))
+    s.append(f"<polygon points='{band}' fill='rgba(63,185,80,0.10)'/>")
+    # axes frame
+    s.append(f"<line x1='{x0}' y1='{y0}' x2='{x0}' y2='{y1}' "
+             f"stroke='#8b949e' stroke-width='1.5'/>")
+    s.append(f"<line x1='{x0}' y1='{y1}' x2='{x1}' y2='{y1}' "
+             f"stroke='#8b949e' stroke-width='1.5'/>")
+    # x-axis tick labels
+    for i, n in enumerate(ns):
+        s.append(f"<text x='{xm(i):.1f}' y='{y1 + 20}' text-anchor='middle' "
+                 f"fill='#e6edf3' font-size='12'>{n}</text>")
+    # the two AUC curves + markers
+    jp = " ".join(f"{xm(i):.1f},{ym(jepa[i]):.1f}" for i in range(len(ns)))
+    cp = " ".join(f"{xm(i):.1f},{ym(car[i]):.1f}" for i in range(len(ns)))
+    s.append(f"<polyline points='{jp}' fill='none' stroke='#3fb950' "
+             f"stroke-width='2.5'/>")
+    s.append(f"<polyline points='{cp}' fill='none' stroke='#f85149' "
+             f"stroke-width='2.5'/>")
+    for i in range(len(ns)):
+        s.append(f"<circle cx='{xm(i):.1f}' cy='{ym(jepa[i]):.1f}' r='4.5' "
+                 f"fill='#3fb950' stroke='#0d1117' stroke-width='1'/>")
+        s.append(f"<rect x='{xm(i) - 4:.1f}' y='{ym(car[i]) - 4:.1f}' "
+                 f"width='8' height='8' fill='#f85149' stroke='#0d1117' "
+                 f"stroke-width='1'/>")
+    # delta-AUC annotation at N=100
+    i = 1
+    xa = xm(i)
+    s.append(f"<line x1='{xa:.1f}' y1='{ym(car[i]):.1f}' x2='{xa:.1f}' "
+             f"y2='{ym(jepa[i]):.1f}' stroke='#e6edf3' stroke-width='1' "
+             f"stroke-dasharray='3,3'/>")
+    s.append(f"<text x='{xa + 8:.1f}' "
+             f"y='{(ym(car[i]) + ym(jepa[i])) / 2:.1f}' fill='#e6edf3' "
+             f"font-size='12' font-weight='bold'>+{jepa[i] - car[i]:.3f}</text>")
+    # title + axis labels
+    s.append(f"<text x='{W / 2}' y='24' text-anchor='middle' fill='#f0f6fc' "
+             f"font-size='15' font-weight='bold'>Gate-level AUC vs distractor "
+             f"count N (utterance-level gate)</text>")
+    s.append(f"<text x='{(x0 + x1) / 2}' y='{H - 14}' text-anchor='middle' "
+             f"fill='#8b949e' font-size='12'>N (distractors per bias list)"
+             f"</text>")
+    s.append(f"<text x='16' y='{(y0 + y1) / 2}' text-anchor='middle' "
+             f"fill='#8b949e' font-size='12' "
+             f"transform='rotate(-90 16 {(y0 + y1) / 2})'>AUC (ROC)</text>")
+    # legend (right margin)
+    lx, ly = x1 + 24, MT + 8
+    s.append(f"<line x1='{lx}' y1='{ly}' x2='{lx + 26}' y2='{ly}' "
+             f"stroke='#3fb950' stroke-width='2.5'/>")
+    s.append(f"<circle cx='{lx + 13}' cy='{ly}' r='4.5' fill='#3fb950'/>")
+    s.append(f"<text x='{lx + 34}' y='{ly + 4}' fill='#e6edf3' "
+             f"font-size='12'>jepa_utt (ours)</text>")
+    s.append(f"<line x1='{lx}' y1='{ly + 22}' x2='{lx + 26}' y2='{ly + 22}' "
+             f"stroke='#f85149' stroke-width='2.5'/>")
+    s.append(f"<rect x='{lx + 9}' y='{ly + 18}' width='8' height='8' "
+             f"fill='#f85149'/>")
+    s.append(f"<text x='{lx + 34}' y='{ly + 26}' fill='#e6edf3' "
+             f"font-size='12'>car_utt (heuristic)</text>")
+    s.append("</svg>")
+    return "".join(s)
+
+
 def build_html(art: Path, generated: str) -> str:
     """Assemble the full final HTML report from the artifact directory.
 
@@ -694,17 +805,23 @@ def build_html(art: Path, generated: str) -> str:
         n1000_html,
 
         "<h2>5. Figures（wave-2 完整版，含 N=500/1000）</h2>",
+        "<figure>" + auc_figure_svg(gm) +
+        "<figcaption>Fig 1 — Gate-level AUC vs distractor count N（utterance-level 闸，"
+        "calibration splits）：<b class='win'>JEPA 校準闸（綠，ours）AUC 0.976-0.989 全 N 維持</b> "
+        "vs CAR heuristic 闸（紅）0.571-0.597（≈chance）——ΔAUC +0.38~+0.41（headline precision "
+        "結果；判據 ≥+0.05）。陰影帶 = 優勢範圍；chance=0.5 虛線。word 级 AUC（jepa_word 0.761 vs "
+        "car_word 0.600）見上表；word 级 1% FPR 不可行（分數飽和）。</figcaption></figure>",
         "<figure><img src='" + img_data_uri(core / "figures" / "v2_n_scaling__v2.png") +
-        "'><figcaption>Fig 1 — N-scaling（N∈{0,100,500,1000}，3 seeds mean）：recall / "
+        "'><figcaption>Fig 2 — N-scaling（N∈{0,100,500,1000}，3 seeds mean）：recall / "
         "anti-FA / U-WER / overall WER 隨 distractor 數的變化。jepa_utt recall 0.307→0.304→0.285"
         "→0.140（N=1000 闸未触发降至 no_gate 水平）；always_boost ceiling 0.338→0.320→0.321→0.318。"
         "（圖右側 500/1000 tick label 重疊為 matplotlib 美觀問題，數據完整。）</figcaption></figure>",
         "<figure><img src='" + img_data_uri(core / "figures" / "v2_reliability__v2.png") +
-        "'><figcaption>Fig 2 — Reliability diagrams（校準 split）：isotonic 校準良好；"
+        "'><figcaption>Fig 3 — Reliability diagrams（校準 split）：isotonic 校準良好；"
         "<b>Platt 在 utt 闸失敗</b>（ECE 0.07-0.13，含 N=1000 0.0937）→ isotonic 是正確 "
         "calibrator；word 级闸分數飽和（单 bin）。</figcaption></figure>",
         "<figure><img src='" + img_data_uri(core / "figures" / "v2_retrieval__v2.png") +
-        "'><figcaption>Fig 3 — CAR top-K retrieval diagnostic（骨架）：R@5 = 1.0（N=0）→ "
+        "'><figcaption>Fig 4 — CAR top-K retrieval diagnostic（骨架）：R@5 = 1.0（N=0）→ "
         "0.0775（N=100）→ 0.024（N=500）→ 0.0（N=1000）——<b>骨架檢索瓶頸是 recall 上限</b>"
         "（限制因素是檢索、不是闸）。</figcaption></figure>",
 
@@ -717,7 +834,7 @@ def build_html(art: Path, generated: str) -> str:
         "<h2>7. WS4 Scaling laws（9.75h → 116h → 960h；三點完成）</h2>",
         ws4_table_html(art),
         "<figure><img src='" + img_data_uri(art / "ws4_scaling" / "scaling_curves.png") +
-        "'><figcaption>Fig 4 — WS4 scaling curves（4-panel：AUC p-v-a/p-v-r、near-miss RC1、"
+        "'><figcaption>Fig 5 — WS4 scaling curves（4-panel：AUC p-v-a/p-v-r、near-miss RC1、"
         "ECE、target-FPR gate；random-init+CAR+Mode-B 參考線）。3/3 點 × 3 seeds = 9 runs 全實跑"
         "（960h 预训练 28000 steps / 258.3 min 無坍缩；chain 自動接續完成）。</figcaption></figure>",
         ws4_interp_html(art),
