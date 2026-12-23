@@ -2,7 +2,16 @@
 """JEPA-Bias method architecture figure (paper-quality schematic).
 
 Precise text labels via matplotlib (no AI image generation).
-Outputs: docs/figures/method_architecture.{svg,pdf,png}
+Outputs: docs/figures/method_architecture.{svg,pdf,png}          (vertical, for paper)
+         docs/figures/method_architecture_landscape.{svg,pdf,png} (landscape, for PPT)
+
+Landscape layout (PPT-friendly, ~16:9): the proposed method is the centerpiece —
+a dominant orange group (JEPA encoder -> conditional latent prediction with the
+explicit residual computation -> calibration -> calibrated gate -> logits fusion
+-> output) with a prominent KEY-NOVELTY banner; the existing AFG-Bias-style CAR
+skeleton is kept concise in a left column clearly marked "EXISTING". Every text
+artist is measured programmatically (canvas / data-range / owner-box extent
+checks) before the landscape files are saved.
 
 Run:
   uv run --isolated --no-project --python 3.13 --with "matplotlib==3.11.2" \
@@ -185,3 +194,296 @@ for ext, kw in [("svg", {}), ("pdf", {}),
                 bbox_inches="tight", pad_inches=0.15,
                 facecolor="white", **kw)
     print("wrote", OUT / f"method_architecture.{ext}")
+
+
+# =====================================================================
+# LANDSCAPE (PPT-friendly) VERSION -> method_architecture_landscape.*
+#
+# The proposed method is the centerpiece. Layout (canvas 147 x 81 units,
+# 10 units/inch -> figsize 14.7 x 8.1, ~16:9):
+#   - left column  : EXISTING AFG-Bias-style CAR skeleton, kept concise
+#                    (Inputs -> CAR retrieval), clearly marked baseline;
+#                    elbow arrow feeds candidate hotwords into the method.
+#   - orange group : OUR PROPOSED METHOD (dominant, full width) as a
+#                    2-row flow -- row 1 left-to-right: JEPA encoder ->
+#                    conditional latent prediction (disc-head, explicit
+#                    residual computation) -> calibration (isotonic, CV5,
+#                    held-out calibration split); row 2 right-to-left:
+#                    calibrated gate @ target FPR -> logits fusion ->
+#                    output transcript. Prominent KEY-NOVELTY banner at
+#                    the group bottom.
+#   - right margin : dashed "Residual semantics" callout attached to the
+#                    gate; bottom-left notation key; footnote at bottom.
+# Every text artist is extent-checked (canvas / data-range / owner box)
+# before the landscape files are saved.
+# =====================================================================
+
+fig2, ax2 = plt.subplots(figsize=(15.2, 8.1))
+ax2.set_xlim(0, 152)
+ax2.set_ylim(0, 81)
+ax2.axis("off")
+fig2.patch.set_facecolor("white")
+
+_ltexts = []  # (text_artist, owner_patch_or_None)
+
+
+def Lrbox(x0, y0, x1, y1, fc, ec, lw=1.2, ls="solid", zorder=3,
+          alpha=1.0, rounding=1.4):
+    p = FancyBboxPatch(
+        (x0, y0), x1 - x0, y1 - y0,
+        boxstyle=f"round,pad=0,rounding_size={rounding}",
+        fc=fc, ec=ec, lw=lw, ls=ls, zorder=zorder, alpha=alpha,
+    )
+    ax2.add_patch(p)
+    return p
+
+
+def LT(x, y, s, owner=None, **kw):
+    kw.setdefault("ha", "center")
+    kw.setdefault("va", "center")
+    kw.setdefault("zorder", 4)
+    t = ax2.text(x, y, s, **kw)
+    _ltexts.append((t, owner))
+    return t
+
+
+def Lstack(cx, ytop, ybot, lines, owner=None, step=2.5):
+    """Vertically center (text, fontsize, fontweight, color|None) lines."""
+    n = len(lines)
+    y = (ytop + ybot) / 2 + (n - 1) * step / 2
+    for s, fs, wt, col in lines:
+        kw = {"fontsize": fs}
+        if wt == "italic":
+            kw["style"] = "italic"
+        else:
+            kw["fontweight"] = wt
+        if col:
+            kw["color"] = col
+        LT(cx, y, s, owner=owner, **kw)
+        y -= step
+
+
+def Larrow(x0, y0, x1, y1, label=None, lxy=None, lha="left", fs=7.5,
+           color=None, ls="solid", ms=11, lw=1.3):
+    ax2.add_patch(FancyArrowPatch(
+        (x0, y0), (x1, y1), arrowstyle="-|>", mutation_scale=ms,
+        color=color or ARROW, lw=lw, linestyle=ls,
+        shrinkA=0, shrinkB=0, zorder=2))
+    if label:
+        LT(lxy[0], lxy[1], label, ha=lha, va="center", fontsize=fs,
+           color="#222222")
+
+
+# ---------------- Title ----------------
+LT(76.0, 77.5,
+   "JEPA-Bias: Precision-Gated Contextual Biasing "
+   "via Calibrated Predictive Verification",
+   fontsize=13, fontweight="bold", color="#111111")
+LT(76.0, 73.9,
+   "method pipeline \u00b7 landscape (PPT) version \u00b7 focus: our proposed "
+   "calibrated predictive verification",
+   fontsize=8, style="italic", color="#666666")
+
+# ---------------- Left column: EXISTING skeleton (concise) -------------
+Lrbox(3.0, 30.5, 28.0, 68.0, fc=BLUE, ec=BLUE, lw=1.0, ls=(0, (4, 2)),
+      zorder=0, alpha=0.07, rounding=1.8)
+_rb = Lrbox(4.0, 64.6, 27.0, 67.6, BLUE, BLUE, lw=0, rounding=1.0)
+LT(15.5, 66.1, "EXISTING \u00b7 AFG-Bias-style baseline", owner=_rb,
+   fontsize=6.0, fontweight="bold", color="white")
+
+_p = Lrbox(4.3, 50.5, 26.7, 63.0, GRAY_F, GRAY_E)
+Lstack(15.5, 63.0, 50.5, [
+    ("Inputs", 8.5, "bold", None),
+    ("audio + target hotword inserted", 6.3, "normal", None),
+    ("bias list: target + distractors", 6.3, "normal", None),
+    ("CAR templates", 6.3, "normal", None)], owner=_p, step=2.7)
+
+Larrow(15.5, 50.2, 15.5, 46.8, ms=10)
+
+_p = Lrbox(4.3, 34.0, 26.7, 46.5, BLUE_F, BLUE, lw=1.3)
+Lstack(15.5, 46.5, 34.0, [
+    ("CAR retrieval", 8.5, "bold", "#0B4F80"),
+    ("sliding-window cosine alignment", 6.5, "normal", None),
+    ("proposes candidate hotwords", 6.5, "normal", None)], owner=_p, step=3.0)
+
+# elbow arrow: CAR retrieval -> JEPA encoder (row-1 col A)
+ax2.plot([26.9, 29.4, 29.4], [43.0, 43.0, 55.25], color=ARROW, lw=1.3,
+         zorder=2, solid_capstyle="projecting")
+Larrow(29.4, 55.25, 33.3, 55.25)
+
+# ---------------- Orange group: OUR PROPOSED METHOD ---------------------
+Lrbox(31.5, 12.0, 126.5, 68.0, fc=ORANGE, ec=ORANGE, lw=1.0,
+      ls=(0, (4, 2)), zorder=0, alpha=0.07, rounding=1.8)
+_ob = Lrbox(33.5, 64.6, 124.5, 67.6, ORANGE, ORANGE, lw=0, rounding=1.0)
+LT(79.0, 66.1,
+   "\u2605 OUR PROPOSED METHOD \u00b7 calibrated predictive verification",
+   owner=_ob, fontsize=8.5, fontweight="bold", color="black")
+
+# Row-1 column geometry (A: 33.5-56, B: 60-91, C: 96-122.5)
+R1T, R1B = 63.0, 47.5      # row-1 box y-extent (h = 15.5)
+R2T, R2B = 42.0, 26.5      # row-2 box y-extent (h = 15.5)
+_MID1 = (R1T + R1B) / 2    # 55.25
+_MID2 = (R2T + R2B) / 2    # 34.25
+
+# --- E1: JEPA encoder (row 1, col A) ---
+_p = Lrbox(33.5, R1B, 55.0, R1T, GRAY_F, GRAY_E)
+Lstack(44.25, R1T, R1B, [
+    ("JEPA encoder", 9, "bold", None),
+    ("encode audio context +", 7, "normal", None),
+    ("candidate hotword", 7, "normal", None),
+    ("\u2192 latent representations", 7, "normal", None),
+    (r"$z_{\mathrm{ctx}}$, $z_{\mathrm{hw}}$", 8, "normal", None)],
+    owner=_p, step=2.6)
+
+# --- E2: conditional latent prediction (disc-head) -- explicit computation
+_p = Lrbox(59.0, R1B, 90.0, R1T, ORANGE_F, ORANGE, lw=1.5)
+Lstack(74.5, R1T, R1B, [
+    ("Conditional latent prediction", 8.5, "bold", "#7A5200"),
+    ("(disc-head)", 8.5, "bold", "#7A5200"),
+    ("\u201cif this hotword were really in this audio, could", 7, "normal", None),
+    ("the model predict its latent rep from context?\u201d", 7, "normal", None),
+    (r"context-only prediction $\hat{z}_{\mathrm{hw}}$ of the window:",
+     7, "normal", None),
+    (r"$r\,=\,\mathrm{mean}\,[\,1-\cos(\hat{z}_{\mathrm{hw}},\, z_{\mathrm{hw}})\,]$",
+     8.3, "normal", "#7A5200"),
+    ("(verification residual for each candidate)", 6.4, "italic", "#555555")],
+    owner=_p, step=2.25)
+
+# --- E3: calibration (row 1, col C) ---
+_p = Lrbox(96.5, R1B, 123.0, R1T, ORANGE_F, ORANGE, lw=1.5)
+Lstack(109.75, R1T, R1B, [
+    ("Calibration (isotonic, 5-fold CV)", 8, "bold", "#7A5200"),
+    ("held-out calibration split;", 7, "normal", None),
+    ("isotonic map (CV5 ECE);", 7, "normal", None),
+    ("residual $r$ \u2192 calibrated", 7, "normal", None),
+    (r"$P(\mathrm{present}\ |\ \mathrm{audio},\ \mathrm{context})$",
+     7.2, "normal", None)], owner=_p, step=2.6)
+
+# --- Row-1 flow arrows ---
+Larrow(55.0, _MID1, 59.0, _MID1)                                   # E1 -> E2
+Larrow(90.0, _MID1, 96.5, _MID1)                                   # E2 -> E3
+LT(93.25, 58.1, "residual", fontsize=6.2, color="#222222")
+LT(93.25, 56.4, r"$r$", fontsize=6.2, color="#222222")
+Larrow(109.75, R1B, 109.75, R2T,                                   # E3 -> E4
+       label="calibrated\nP(present)", lxy=(111.3, 44.7),
+       lha="left", fs=6.8, ms=10)
+
+# --- E4: calibrated gate (row 2, col C) ---
+_p = Lrbox(96.5, R2B, 123.0, R2T, ORANGE_F, ORANGE, lw=1.5)
+Lstack(109.75, R2T, R2B, [
+    ("Calibrated gate @ target FPR", 8.5, "bold", "#7A5200"),
+    ("\u03c4 = threshold at target FPR", 7, "normal", None),
+    ("(deploy FPR = 1%)", 7, "normal", None),
+    ("P(present) \u2265 \u03c4 \u2192 inject bias;", 7, "normal", None),
+    ("P(present) < \u03c4 \u2192 suppress;", 7, "normal", None),
+    ("probabilistic false-accept control", 7, "normal", None)],
+    owner=_p, step=2.45)
+
+# --- E5: logits fusion (row 2, col B) ---
+_p = Lrbox(59.0, R2B, 90.0, R2T, GRAY_F, GRAY_E)
+Lstack(74.5, R2T, R2B, [
+    ("Logits fusion (plug-in, sparse mask)", 8.5, "bold", None),
+    ("+\u03b1 uniform bias on gated-in hotwords'", 7, "normal", None),
+    ("subword-token logits (\u03b1 = boost strength;", 7, "normal", None),
+    ("sparse mask: non-verified tokens untouched)", 7, "normal", None),
+    ("frozen Whisper-large-v3 decoder", 7, "normal", None),
+    ("(base model frozen)", 7, "normal", None)], owner=_p, step=2.45)
+
+# --- E6: output (row 2, col A) ---
+_p = Lrbox(33.5, R2B, 55.0, R2T, GRAY_F, GRAY_E, lw=1.6)
+Lstack(44.25, R2T, R2B, [
+    ("Output: transcript with", 8.5, "bold", None),
+    ("precision-gated biasing", 8.5, "bold", None),
+    ("bias injected only where", 7, "normal", None),
+    ("P(present) \u2265 \u03c4 (gated-in hotwords)", 7, "normal", None)],
+    owner=_p, step=2.7)
+
+# --- Row-2 flow arrows (right -> left) ---
+Larrow(96.5, _MID2, 90.0, _MID2, ms=10)                            # E4 -> E5
+Larrow(59.0, _MID2, 55.0, _MID2, ms=10)                            # E5 -> E6
+
+# --- Prominent KEY-NOVELTY banner (group bottom) ---
+_bn = Lrbox(33.5, 14.0, 124.5, 24.5, ORANGE, ORANGE, lw=0, rounding=1.2)
+LT(79.0, 21.9,
+   "\u2605 KEY NOVELTY \u2014 replaces the hand-crafted cosine-threshold gate",
+   owner=_bn, fontsize=8.5, fontweight="bold", color="black")
+LT(79.0, 19.1,
+   "with learned CALIBRATED predictive verification \u2192 calibrated",
+   owner=_bn, fontsize=8, fontweight="bold", color="black")
+LT(79.0, 16.5,
+   "false-accept probability control (\u03c4 @ target FPR; deploy FPR = 1%)",
+   owner=_bn, fontsize=8, fontweight="bold", color="black")
+
+# ---------------- Right margin: Residual-semantics callout ---------------
+_cb = Lrbox(129.5, 29.5, 150.5, 43.0, "#FAFAFA", NOTE_E, lw=0.9,
+            ls=(0, (3, 2)), rounding=1.0)
+LT(130.4, 40.8, "Residual semantics", owner=_cb, ha="left",
+   fontsize=7.2, fontweight="bold")
+for _i, _s in enumerate(["small r \u2192 acoustic evidence",
+                         "explains bias prior \u2192 keep",
+                         "(inject); large r \u2192 suppress",
+                         "(homophone / near-miss)."]):
+    LT(130.4, 38.0 - _i * 2.2, _s, owner=_cb, ha="left", fontsize=6.3)
+Larrow(123.3, _MID2, 129.2, _MID2, color=NOTE_E, ls=(0, (3, 2)),
+       ms=9, lw=0.9)
+
+# ---------------- Bottom-left: notation key -------------------------------
+_nt = Lrbox(4.8, 13.0, 26.2, 26.5, "#FAFAFA", NOTE_E, lw=0.9,
+            rounding=1.0)
+LT(5.7, 24.5, "Notation", owner=_nt, ha="left", fontsize=7.2,
+   fontweight="bold")
+for _i, _s in enumerate([r"$z_{\mathrm{ctx}},\ z_{\mathrm{hw}}$ — JEPA latents",
+                         "r — predictive residual",
+                         "\u03c4 — threshold @ target FPR",
+                         "\u03b1 — fusion boost strength"]):
+    LT(5.7, 22.1 - _i * 2.35, _s, owner=_nt, ha="left", fontsize=6.2)
+
+# ---------------- Footnote --------------------------------------------------
+LT(76.0, 8.6,
+   "JEPA ambiguity preservation attacks homophone / near-miss confusion",
+   fontsize=8, style="italic", color="#444444")
+LT(76.0, 5.2,
+   "bilingual evaluation: EN (LibriSpeech rare-5k) + zh (AISHELL-1)",
+   fontsize=8, style="italic", color="#444444")
+
+
+# ---------------- Programmatic overflow verification -----------------------
+def _verify_landscape(fig, ax, items):
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    fw, fh = fig.get_size_inches() * fig.dpi
+    inv = ax.transData.inverted()
+    X0, X1, Y0, Y1 = 0.5, 151.5, 3.8, 79.5
+    fails = []
+    for t, owner in items:
+        s = t.get_text()
+        bb = t.get_window_extent(renderer=rend)
+        if bb.x0 < -1 or bb.y0 < -1 or bb.x1 > fw + 1 or bb.y1 > fh + 1:
+            fails.append(f"canvas overflow: {s!r}")
+        (dx0, dy0), (dx1, dy1) = inv.transform(
+            [(bb.x0, bb.y0), (bb.x1, bb.y1)])
+        if dx0 < X0 or dx1 > X1 or dy0 < Y0 or dy1 > Y1:
+            fails.append(f"data-range overflow: {s!r} -> "
+                         f"x[{dx0:.1f},{dx1:.1f}] y[{dy0:.1f},{dy1:.1f}]")
+        if owner is not None:
+            ob = owner.get_window_extent(renderer=rend)
+            tol = 4.0
+            if (bb.x0 < ob.x0 - tol or bb.x1 > ob.x1 + tol
+                    or bb.y0 < ob.y0 - tol or bb.y1 > ob.y1 + tol):
+                fails.append(f"box overflow: {s!r}")
+    return fails
+
+
+_lfails = _verify_landscape(fig2, ax2, _ltexts)
+if _lfails:
+    for _f in _lfails:
+        print("OVERFLOW:", _f)
+    raise SystemExit(f"landscape figure: {len(_lfails)} text-extent "
+                     "failure(s); nothing saved")
+print(f"landscape overflow check: PASS ({len(_ltexts)} text artists)")
+
+for ext, kw in [("svg", {}), ("pdf", {}), ("png", {"dpi": 300})]:
+    fig2.savefig(OUT / f"method_architecture_landscape.{ext}",
+                 bbox_inches="tight", pad_inches=0.15,
+                 facecolor="white", **kw)
+    print("wrote", OUT / f"method_architecture_landscape.{ext}")
