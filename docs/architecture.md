@@ -1,5 +1,10 @@
 # PreVer-Bias 架構文件（Architecture）
 
+> **方法架構圖（論文圖）：**[`docs/figures/method_architecture.svg`](figures/method_architecture.svg)
+> （點陣圖 [`method_architecture.png`](figures/method_architecture.png) 300 DPI、向量 [`method_architecture.pdf`](figures/method_architecture.pdf)；
+> 生成腳本 [`scripts/make_method_architecture.py`](../scripts/make_method_architecture.py)，以 matplotlib 精確標籤繪製，非 AI 點陣生成。
+> 圖中藍色 = 既有 AFG-Bias 式 CAR skeleton；橘色 = 本文貢獻：calibrated predictive verification gate。）
+
 本文件描述程式碼結構、資料流、以及「哪些是真實實作、哪些是 offline 樁腳（stub）」。
 對應論文提案 §4（方法設計）與 §12（實作規劃）。
 
