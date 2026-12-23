@@ -66,6 +66,8 @@ th,td{border:none;padding:6px 11px;text-align:right}
 th{font-weight:600;color:#f0f6fc;background:transparent;
    border-bottom:1px solid #e6edf3}
 td:first-child,th:first-child{text-align:left}
+tr.ours-row{background:rgba(63,185,80,0.15)}
+tr.ours-row td:first-child{color:#3fb950;font-weight:700}
 .tblwrap{overflow-x:auto}
 figure{margin:18px 0;text-align:center}
 figcaption{font-size:0.85em;color:#8b949e;margin-top:6px}
@@ -141,11 +143,13 @@ def img_data_uri(path: Path) -> str:
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
 
 
-def md_table_html(table: dict) -> str:
+def md_table_html(table: dict, ours_fn=None) -> str:
     """Render a parsed markdown table as an HTML table inside a scroll wrapper.
 
     Args:
         table: Output of :func:`parse_md_tables`.
+        ours_fn: Optional callable(row) -> bool; rows where it returns True get
+            the ``ours-row`` highlight class (our method, grouped last).
 
     Returns:
         HTML string for the table.
@@ -153,7 +157,8 @@ def md_table_html(table: dict) -> str:
     head = "".join(f"<th>{html.escape(h)}</th>" for h in table["headers"])
     body = ""
     for row in table["rows"]:
-        body += "<tr>" + "".join(f"<td>{html.escape(c)}</td>" for c in row) + "</tr>"
+        cls = " class='ours-row'" if (ours_fn is not None and ours_fn(row)) else ""
+        body += f"<tr{cls}>" + "".join(f"<td>{html.escape(c)}</td>" for c in row) + "</tr>"
     return f"<div class='tblwrap'><table><tr>{head}</tr>{body}</table></div>"
 
 
@@ -369,9 +374,8 @@ def gate_precision_table_html(gm: dict) -> str:
         HTML string for the gate-level precision/recall/F1/false-positive table.
     """
     order = [
-        "jepa_utt_n0", "car_utt_n0", "jepa_utt_n100", "car_utt_n100",
-        "jepa_utt_n500", "car_utt_n500", "jepa_utt_n1000", "car_utt_n1000",
-        "jepa_word", "car_word",
+        "car_utt_n0", "car_utt_n100", "car_utt_n500", "car_utt_n1000", "car_word",
+        "jepa_utt_n0", "jepa_utt_n100", "jepa_utt_n500", "jepa_utt_n1000", "jepa_word",
     ]
     rows = []
     for name in order:
@@ -387,10 +391,10 @@ def gate_precision_table_html(gm: dict) -> str:
             prec_s, f1_s = f"{prec:.4f}", f"{f1:.4f}"
         else:
             prec_s, f1_s = "&mdash;", "&mdash;"
-        cls = " class='win'" if name.startswith("jepa") else ""
+        tr_cls = " class='ours-row'" if name.startswith("jepa") else ""
         rows.append(
-            f"<tr><td>{html.escape(name)}</td><td>{tpr:.4f}</td>"
-            f"<td{cls}>{prec_s}</td><td{cls}>{f1_s}</td>"
+            f"<tr{tr_cls}><td>{html.escape(name)}</td><td>{tpr:.4f}</td>"
+            f"<td>{prec_s}</td><td>{f1_s}</td>"
             f"<td>{fpr:.4f}</td><td>{fp:.1f}</td><td>{n_pos}/{n_neg}</td></tr>"
         )
     return (
@@ -428,11 +432,11 @@ def e2e_precision_table_html(e2e: dict, col: dict, ns: list) -> str:
             f1 = float(r[col["hotword_f1"]].split("\u00b1")[0])
             denom = 2 * rec - f1
             prec = f1 * rec / denom if denom > 1e-9 else 0.0
-            cls = " class='win'" if arm == "jepa_utt_gate" else ""
+            tr_cls = " class='ours-row'" if arm.startswith("jepa") else ""
             rows.append(
-                f"<tr><td>{n}</td><td>{html.escape(arm)}</td>"
-                f"<td>{r[col['hotword_recall']]}</td><td{cls}>{prec:.4f}</td>"
-                f"<td{cls}>{r[col['hotword_f1']]}</td>"
+                f"<tr{tr_cls}><td>{n}</td><td>{html.escape(arm)}</td>"
+                f"<td>{r[col['hotword_recall']]}</td><td>{prec:.4f}</td>"
+                f"<td>{r[col['hotword_f1']]}</td>"
                 f"<td>{r[col['anti_false_accept']]}</td>"
                 f"<td>{r[col['gate_any_fa_anti']]}</td></tr>"
             )
@@ -460,6 +464,15 @@ def build_html(art: Path, generated: str) -> str:
     gm = json.loads((core / "gate_metrics__v2.json").read_text())
     tables = parse_md_tables(summary)
     e2e_table, gate_table = tables[0], tables[1]
+
+    # Group related-work (CAR heuristic) gates first; our JEPA gates last and
+    # highlighted (user request: related works together, ours at the bottom).
+    _gate_order = ["car_utt_n0", "car_utt_n100", "car_utt_n500", "car_utt_n1000",
+                   "car_word", "jepa_utt_n0", "jepa_utt_n100", "jepa_utt_n500",
+                   "jepa_utt_n1000", "jepa_word"]
+    gate_table["rows"].sort(
+        key=lambda r: _gate_order.index(r[0]) if r[0] in _gate_order else len(_gate_order)
+    )
 
     # --- Parse summary header facts -------------------------------------
     meta_seeds = re.search(r"seeds: ([0-9, ]+?), N sweep", summary).group(1).strip()
@@ -607,6 +620,10 @@ def build_html(art: Path, generated: str) -> str:
         "非闸校準）；RC1 near-miss 聲學消歧不可行（三點 ≈chance）；CAR 骨架 retrieval 瓶頸"
         "（R@5 1.0→0.078→0.024→0.0）；word 级 1%FPR 不可行；N=1000 大 N 操作點需重新校準。</div>",
 
+        "<p class='small'>表格註：baseline / related-work 臂（<code>no_gate</code> / <code>always_boost</code> / "
+        "CAR heuristic = AFG-Bias 式）列於上方；<b style='color:#3fb950'>我們的方法（JEPA 校準闸，"
+        "绿色 highlight 列）置於最下方</b>。</p>",
+
         "<h2>0. 設置</h2>",
         f"<p class='small'>seeds: {html.escape(meta_seeds)}；N sweep: [0, 100, 500, 1000]；"
         f"deploy target FPR: {html.escape(meta_fpr)}；alpha_gate: {html.escape(meta_alpha)}；"
@@ -628,7 +645,7 @@ def build_html(art: Path, generated: str) -> str:
         "N=1000 見 §4（precision 存活、1% 操作點 recall 收益歸零）。</p></div>",
 
         "<h2>2. Gate-level 判別 + 校準（calibration splits，deploy FPR=1%）</h2>",
-        md_table_html(gate_table),
+        md_table_html(gate_table, ours_fn=lambda r: r[0].startswith("jepa")),
         "<p class='small'>jepa_utt 全 N 判別 0.976-0.989 + 校準（ECE(iso) 0.026-0.044）；"
         "car_utt 全 N ≈chance-0.58 + 未校準（ECE(iso) 0.057-0.076）。word 级闸 raw 空间 1%FPR "
         "不可行（jepa_word 分數飽和：threshold_raw=2.0 → TPR 0；car_word TPR@1% 仅 0.0075）——"
@@ -646,7 +663,7 @@ def build_html(art: Path, generated: str) -> str:
         "jepa_utt_n1000 1% 操作點飽和（—）、5% FPR 恢復（見 §4）。</p>",
 
         "<h2>3. E2E（插入音訊，α=4.0，3 seeds mean±std，全 N×6 臂）</h2>",
-        md_table_html(e2e_table),
+        md_table_html(e2e_table, ours_fn=lambda r: r[1].startswith("jepa")),
         "<h3>Recall vs ceiling + overall-WER 退化（derived）</h3>",
         recall_table,
         "<h3>Precision / F1 / false-accept（E2E，研究重點——derived + artifact）</h3>",
