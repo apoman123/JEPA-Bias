@@ -203,6 +203,10 @@ def stage_cache(args) -> int:
     out = af_dir(args.lang)
     cache_dir = out / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
+    if (cache_dir / "manifest.json").exists() and not args.no_cache:
+        log(f"[{args.lang}] cache present -- skipping encode "
+            "(--no-cache to redo)")
+        return 0
 
     # ---- train items: encoder features + TF decoder hidden states ----
     train_waves, train_items = load_items(args.lang, "train")
@@ -483,15 +487,18 @@ def stage_taucal(args) -> int:
     tokenizer = asr.processor.tokenizer
     embed = asr.model.model.decoder.embed_tokens
     out = af_dir(args.lang)
-    train_pairs, _val, allowed, offs = build_pairs(args, args.lang)
+    train_pairs, val_pairs, allowed, offs = build_pairs(args, args.lang)
     afg._GLOBAL_POOL = allowed
     feats = load_combined_feats(args, args.lang, offs)
     cfg, proj_a, proj_t, _, meta = load_checkpoint(
         out / "checkpoints" / "projector.pt", device, with_module=False)
+    # Calibrate on VAL pairs (word-level holdout): deployment-matched scoring
+    # on UNSEEN words. In-sample (train-pair) AUC saturates at 1.0 once the
+    # projector fits, which degenerates the tau selection to the grid minimum.
     rng = np.random.default_rng(cfg.seed)
-    idx = rng.permutation(len(train_pairs))[:min(300, len(train_pairs))]
-    cal = [train_pairs[i] for i in idx]
-    log(f"[{args.lang}] taucal on {len(cal)} TRAIN pairs")
+    idx = rng.permutation(len(val_pairs))[:min(300, len(val_pairs))]
+    cal = [val_pairs[i] for i in idx]
+    log(f"[{args.lang}] taucal on {len(cal)} held-out-WORD TRAIN pairs")
     res = calibrate_tau(cal, feats, proj_a, proj_t, embed, tokenizer, device,
                         log=log)
     write_json(out / "taucal.json", res)
