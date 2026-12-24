@@ -26,7 +26,8 @@ def _norm(x: torch.Tensor) -> torch.Tensor:
 def _brute_car(a: torch.Tensor, embs: torch.Tensor, lens: torch.Tensor,
                tau: int) -> torch.Tensor:
     """Reference implementation of CAR Eq. 1-2 (naive loops)."""
-    t, n, lmax, _ = a.shape
+    t = a.shape[0]
+    n, lmax, _ = embs.shape
     tau_eff = min(tau, max(1, t // lmax))
     out = []
     for cand in range(n):
