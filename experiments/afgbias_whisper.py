@@ -213,6 +213,7 @@ class HotwordBiasModule(nn.Module):
         Returns:
             (g (B, Tq, d), p (B, Tq, 1) sigmoid gate values).
         """
+        h_dec = h_dec.float()  # hook captures fp16 decoder states
         q = self.q_proj(h_dec)
         g, _ = self.ac_attn(q, a_pad, a_pad, key_padding_mask=a_mask)
         p = torch.sigmoid(self.gate_mlp(torch.cat([h_dec, g], dim=-1)))
