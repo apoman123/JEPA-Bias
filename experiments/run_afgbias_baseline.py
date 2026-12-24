@@ -72,7 +72,7 @@ LANG_CFG = {
         "lang": "en",
         "mask_bare_only": False,
         "segments_split": "test",
-        "n_sweep": (0, 100, 500, 1000),
+        "n_sweep": (0, 100, 500, 1000, 2000),
         "tag": "afgb",
     },
     "zh": {
@@ -91,6 +91,27 @@ LANG_CFG = {
 
 
 _SMOKE = False  # set by stage_smoke: redirect all outputs to a smoke subdir
+
+
+def effective_vocab(vocab: dict, n_bias: int) -> dict:
+    """Bias-list pool for a given N (mirror of run_v2_core.effective_vocab).
+
+    N above the base pool (core+distractors) extends deterministically with
+    the Rare5k ``rare_extra`` words via ws2_arms.extend_pool (verified
+    block-disjoint), so N=2000 lists match the v2/WS2 protocol exactly.
+
+    Args:
+        vocab: Vocab dict.
+        n_bias: Bias-list size.
+
+    Returns:
+        The original vocab, or a copy with the extended distractor pool.
+    """
+    base = len(vocab["core"]) + len(vocab["distractors"])
+    if n_bias > base and vocab.get("rare_pool"):
+        import ws2_arms
+        return ws2_arms.extend_pool(vocab)
+    return vocab
 
 
 def af_dir(lang: str) -> Path:
@@ -619,7 +640,7 @@ def stage_score(args) -> int:
                 if path.exists() and not args.no_cache:
                     continue
                 s = seed if root_key == "pos" else seed + 7919
-                bias = blf(items, vocab, n, seed=s)
+                bias = blf(items, effective_vocab(vocab, n), n, seed=s)
                 topks, ranks, recalls = [], [], []
                 for i, bl in enumerate(bias):
                     topk, _sc, order = car_topk_for_item(a_list[i], bl, tix,
@@ -729,8 +750,9 @@ def stage_e2e(args) -> int:
                                              | set(args.n_sweep))}
         for n in args.n_sweep:
             k_pos, k_anti = subset_for(n, len(pos_items), len(anti_items))
-            bias_pos = blf(pos_items[:k_pos], vocab, n, seed=seed)[:k_pos]
-            bias_anti = blf(anti_items[:k_anti], vocab, n,
+            vocab_n = effective_vocab(vocab, n)
+            bias_pos = blf(pos_items[:k_pos], vocab_n, n, seed=seed)[:k_pos]
+            bias_anti = blf(anti_items[:k_anti], vocab_n, n,
                             seed=seed + 7919)[:k_anti]
             topk_pos = read_json(score_dir /
                                  f"car_topk_{args.lang}_s{seed}_n{n}_pos.json")["topk"][:k_pos]
