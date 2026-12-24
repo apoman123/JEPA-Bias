@@ -203,7 +203,10 @@ def stage_cache(args) -> int:
     out = af_dir(args.lang)
     cache_dir = out / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    if (cache_dir / "manifest.json").exists() and not args.no_cache:
+    if ((cache_dir / "manifest.json").exists()
+            and (cache_dir / "features_tts_hdec.npz").exists()
+            and (cache_dir / "tts_refs.json").exists()
+            and not args.no_cache):
         log(f"[{args.lang}] cache present -- skipping encode "
             "(--no-cache to redo)")
         return 0
@@ -296,6 +299,8 @@ def stage_cache(args) -> int:
             n_words += 1
     tts_waves = [np.load(p).astype(np.float32).reshape(-1) for _, p in clips]
     tts_feats = []
+    ht_flat, ht_offs, ht_tdec = [], [0], []
+    tts_refs_out = []
     t0 = time.time()
     for b0 in range(0, len(tts_waves), bs):
         chunk = tts_waves[b0:b0 + bs]
@@ -310,10 +315,30 @@ def stage_cache(args) -> int:
             feat = F.pad(feat, (0, 3000 - feat.shape[-1]))
         with torch.no_grad():
             eo = asr.model.model.encoder(input_features=feat).last_hidden_state
-        for r, w in enumerate(chunk):
-            dur = float(len(tts_waves[b0 + r]) ) / 16000.0
-            nv = valid_frames(dur)
-            tts_feats.append(eo[r, :nv].float().cpu())
+            for r in range(len(chunk)):
+                w = clips[b0 + r][0]
+                dur = float(len(chunk[r])) / 16000.0
+                nv = valid_frames(dur)
+                tts_feats.append(eo[r, :nv].float().cpu())
+                # TTS pseudo-item for module training: the isolated word
+                # rendering IS the hotword utterance (ref = word tokens,
+                # every position hotword-aligned).
+                ids = word_subword_ids(tokenizer, w)
+                if not ids:
+                    tts_refs_out.append(None)
+                    continue
+                dec_input = prompt + ids + [afg.EOS_ID]
+                dec_ids = torch.tensor([dec_input], dtype=torch.long,
+                                       device=device)
+                do = asr.model.model.decoder(input_ids=dec_ids,
+                                             encoder_hidden_states=eo[r:r + 1])
+                h = do.last_hidden_state[0].half().cpu()
+                ht_flat.append(h.reshape(-1).numpy())
+                ht_offs.append(ht_offs[-1] + h.numel())
+                ht_tdec.append(h.shape[0])
+                tts_refs_out.append({"word": w, "ref_ids": ids,
+                                     "hw_positions": list(range(len(ids))),
+                                     "hdec_k": len(ht_tdec) - 1})
     flat_tt = torch.cat([f.reshape(-1) for f in tts_feats]) if tts_feats \
         else torch.zeros(0)
     offs_tt = np.zeros(len(tts_feats) + 1, dtype=np.int64)
@@ -322,11 +347,19 @@ def stage_cache(args) -> int:
         offs_tt[i + 1] = offs_tt[i] + f.shape[0] * afg.D_DEC
         nv_tt[i] = f.shape[0]
     np.savez(cache_dir / "features_tts.npz", feats=flat_tt.numpy(),
-                        offsets=offs_tt, n_valid=nv_tt)
+             offsets=offs_tt, n_valid=nv_tt)
+    np.savez(cache_dir / "features_tts_hdec.npz",
+             feats=np.concatenate(ht_flat) if ht_flat
+             else np.zeros(0, dtype=np.float16),
+             offsets=np.asarray(ht_offs, dtype=np.int64),
+             tdec=np.asarray(ht_tdec, dtype=np.int64))
+    write_json(cache_dir / "tts_refs.json", tts_refs_out)
     tts_pairs = [{"word": w, "feat_idx": i, "span": None}
                  for i, (w, _) in enumerate(clips)]
     write_json(cache_dir / "tts_pairs.json", tts_pairs)
-    log(f"[{args.lang}] TTS clips: {len(clips)} ({time.time() - t0:.0f}s)")
+    n_pseudo = sum(1 for r in tts_refs_out if r is not None)
+    log(f"[{args.lang}] TTS clips: {len(clips)} ({n_pseudo} pseudo-items, "
+        f"{time.time() - t0:.0f}s)")
 
     # ---- e2e pos/anti features ----
     for set_name in ("e2e_pos", "e2e_anti"):
@@ -543,9 +576,32 @@ def stage_trainmod(args) -> int:
                   "hw_positions": refs[i]["hw_positions"]} for i in usable]
     items = [{"word": refs[i]["word"]} for i in usable]
     feats_mod = [feats[i] for i in usable]
+    # TTS pseudo-items: isolated renderings of pool words (ref = the word's
+    # tokens, every position hotword-aligned). Expands module-training
+    # hotword-vocabulary coverage (train-block + distractor words) without
+    # touching gate/e2e targets -- the bias-generation pathway must learn
+    # word-agnostic (subword-compositional) mapping to transfer to unseen
+    # e2e-block words (diagnosed: train-word-only training left the learned
+    # bias ineffective on e2e words).
+    tts_feats = load_features(cache_dir / "features_tts.npz")
+    tb = np.load(cache_dir / "features_tts_hdec.npz")
+    tts_refs = read_json(cache_dir / "tts_refs.json")
+    n_pseudo = 0
+    for k, ref in enumerate(tts_refs):
+        if ref is None:
+            continue
+        kk = ref["hdec_k"]
+        items.append({"word": ref["word"]})
+        feats_mod.append(tts_feats[k])
+        hdecs.append(torch.from_numpy(
+            tb["feats"][tb["offsets"][kk]:tb["offsets"][kk + 1]])
+            .reshape(-1, afg.D_DEC).float())
+        ref_cache.append({"ref_ids": ref["ref_ids"],
+                          "hw_positions": ref["hw_positions"]})
+        n_pseudo += 1
     module = HotwordBiasModule(cfg).to(device)
-    log(f"[{args.lang}] trainmod: {len(items)} items, tau={cfg.tau}, "
-        f"pool={len(allowed)}")
+    log(f"[{args.lang}] trainmod: {len(items)} items ({n_pseudo} TTS "
+        f"pseudo), tau={cfg.tau}, pool={len(allowed)}")
     hist = train_module(items, feats_mod, proj_a, proj_t, embed, tokenizer,
                         hdecs, ref_cache, module, cfg, device, allowed,
                         log=log)
