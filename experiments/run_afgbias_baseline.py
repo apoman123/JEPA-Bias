@@ -826,8 +826,8 @@ def stage_alpha(args) -> int:
     def topks(a_list, biases):
         outs = []
         for i, bl in enumerate(biases):
-            tk, _ = car_topk_for_item(a_list[i], bl, tix, cfg.tau, cfg.top_k,
-                                      device)
+            tk, _sc, _order = car_topk_for_item(a_list[i], bl, tix, cfg.tau,
+                                                cfg.top_k, device)
             outs.append(tk)
         return outs
 
@@ -995,7 +995,13 @@ def main() -> int:
     ap.add_argument("--epochs", type=int, default=0)
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--no-cache", action="store_true")
+    ap.add_argument("--smoke-isolate", action="store_true",
+                    help="redirect outputs to the smoke subdir (stage-level "
+                         "smoke runs without re-running the whole chain)")
     args = ap.parse_args()
+    global _SMOKE
+    if args.smoke_isolate:
+        _SMOKE = True
     if args.n_sweep is None:
         args.n_sweep = list(LANG_CFG[args.lang]["n_sweep"])
     if args.stage == "all":
