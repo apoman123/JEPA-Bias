@@ -12,6 +12,13 @@ Similarity: each hotword gets a mel template from its TTS renderings
 (mean-pooled log-mel over voices, L2-normalized); an utterance window gets
 the same treatment; score = max over windows of the cosine (with a
 top-3 mean for stability — the max-mean aggregation spirit of CAR).
+
+Superseded (2026-12-24): the faithful AFG-Bias mechanism adaptation for
+Whisper-large-v3 (learned cross-modal projector space + paper-faithful CAR
+Eq. 1-2 + HotwordBiasModule + sparse-masked learned-bias logits fusion)
+lives in ``experiments/afgbias_whisper.py`` / ``run_afgbias_baseline.py``
+(arm ``afgbias_whisper``); see docs/AFG_BIAS_WHISPER_ADAPTATION.md. This
+strawman is retained only for the historical v2/v2zh result files.
 """
 
 from __future__ import annotations
