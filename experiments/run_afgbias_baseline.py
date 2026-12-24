@@ -426,7 +426,7 @@ def stage_trainproj(args) -> int:
     set_seed(AfgConfig().seed)
     asr = load_asr(device)
     tokenizer = asr.processor.tokenizer
-    embed = asr.model.model.decoder.embed_tokens.weight
+    embed = asr.model.model.decoder.embed_tokens
     out = af_dir(args.lang)
     train_pairs, val_pairs, allowed, offs = build_pairs(args, args.lang)
     afg._GLOBAL_POOL = allowed
@@ -460,7 +460,7 @@ def stage_taucal(args) -> int:
     set_seed(AfgConfig().seed)
     asr = load_asr(device)
     tokenizer = asr.processor.tokenizer
-    embed = asr.model.model.decoder.embed_tokens.weight
+    embed = asr.model.model.decoder.embed_tokens
     out = af_dir(args.lang)
     train_pairs, _val, allowed, offs = build_pairs(args, args.lang)
     afg._GLOBAL_POOL = allowed
@@ -494,7 +494,7 @@ def stage_trainmod(args) -> int:
     set_seed(AfgConfig().seed)
     asr = load_asr(device)
     tokenizer = asr.processor.tokenizer
-    embed = asr.model.model.decoder.embed_tokens.weight
+    embed = asr.model.model.decoder.embed_tokens
     out = af_dir(args.lang)
     cache_dir = out / "cache"
     _tp, _vp, allowed, _offs = build_pairs(args, args.lang)
@@ -595,7 +595,7 @@ def stage_score(args) -> int:
     lang = LANG_CFG[args.lang]["lang"]
     device, cfg, proj_a, proj_t, module, meta, asr = load_full(args)
     tokenizer = asr.processor.tokenizer
-    embed = asr.model.model.decoder.embed_tokens.weight
+    embed = asr.model.model.decoder.embed_tokens
     tix = TextEmbeddingIndex(embed, proj_t, tokenizer)
     vocab = read_json(LANG_CFG[args.lang]["vocab"])
     out = af_dir(args.lang)
@@ -688,7 +688,7 @@ def stage_e2e(args) -> int:
     lang = LANG_CFG[args.lang]["lang"]
     device, cfg, proj_a, proj_t, module, meta, asr = load_full(args)
     tokenizer = asr.processor.tokenizer
-    embed = asr.model.model.decoder.embed_tokens.weight
+    embed = asr.model.model.decoder.embed_tokens
     tix = TextEmbeddingIndex(embed, proj_t, tokenizer)
     mask_fn = build_mask_fn(asr, args.lang)
     alpha_path = af_dir(args.lang) / "alpha.json"
@@ -794,7 +794,7 @@ def stage_alpha(args) -> int:
     lang = LANG_CFG[args.lang]["lang"]
     device, cfg, proj_a, proj_t, module, meta, asr = load_full(args)
     tokenizer = asr.processor.tokenizer
-    embed = asr.model.model.decoder.embed_tokens.weight
+    embed = asr.model.model.decoder.embed_tokens
     tix = TextEmbeddingIndex(embed, proj_t, tokenizer)
     mask_fn = build_mask_fn(asr, args.lang)
     vocab = read_json(LANG_CFG[args.lang]["vocab"])

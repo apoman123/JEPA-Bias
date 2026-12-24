@@ -658,7 +658,7 @@ def train_projectors(pairs: list[dict], feats: list[torch.Tensor],
     for epoch in range(cfg.proj_epochs):
         order = rng.permutation(len(pairs))
         total_loss, n_batches = 0.0, 0
-        for i in range(0, len(order) - n + 1, n):
+        for i in range(0, len(order), n):
             batch = [pairs[j] for j in order[i:i + n]]
             ac = torch.stack([ac_vec(p) for p in batch])          # (B, d)
             tx = torch.stack([text_vec(p["word"]) for p in batch])  # (B, d)
@@ -976,7 +976,7 @@ def train_module(items: list[dict], feats: list[torch.Tensor],
         order = rng.permutation(len(items))
         module.train()
         tot_hw, tot_gate, tot, nb, rh = 0.0, 0.0, 0.0, 0, 0
-        for i0 in range(0, len(order) - n + 1, n):
+        for i0 in range(0, len(order), n):
             batch = item_batch(order[i0:i0 + n].tolist(), epoch)
             if batch is None:
                 continue
