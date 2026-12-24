@@ -1,8 +1,8 @@
 # V2.2 Pivot 實驗計畫：AFG-Bias 忠實複現（原骨幹＋web-scale 訓練）× JEPA-Bias 多骨幹通用性
 
 > **Status**: 🆕 新計畫（2026-12-24 pivot）——隨執行進度更新 checkbox（做完打勾）
-> **Last updated**: 2026-12-24
-> **對應**: proposal v2.2 ＋ `docs/AFG_BIAS_WHISPER_ADAPTATION.md`（被取代的 Whisper 適配，保留為 deviation/ablation）＋ `docs/NOVELTY_VERIFICATION.md`（commit 63099a4）＋ `docs/BASELINE_FAITHFULNESS_AUDIT.md`（commit 25a5cd0）
+> **Last updated**: 2026-12-24（**v2.3 revision**：雙語對稱複現 scope——使用者第二輪修正，見 §0.3；取代 v2.2 的「zh-only 忠实複現／AFG-Bias EN=OOD caveat」假設）
+> **對應**: proposal v2.3（v2.2→v2.3：bilingual scope 修正）＋ `docs/AFG_BIAS_WHISPER_ADAPTATION.md`（被取代的 Whisper 適配，保留為 deviation/ablation）＋ `docs/NOVELTY_VERIFICATION.md`（commit 63099a4）＋ `docs/BASELINE_FAITHFULNESS_AUDIT.md`（commit 25a5cd0）
 > **算力**: GPU1 主力（RTX PRO 6000, 95GB）；GPU0 他人 Qwen4 serve（33–59GB 浮動）——**仅在 serve guard 監控下、VRAM 餘裕足夠時使用**（`experiments/ws3_gpu0_serve_guard.py`，commit 1020c3b/e18e61a）
 > **git 紀律**: 本 pivot 文件任務只碰 `docs/`；另一 subagent 同時在 `experiments/` 工作——push 前一律 `git pull --rebase`
 
@@ -46,20 +46,52 @@ adapter＋embedding 幾何**之上；Whisper 沒有 adapter 共享空間，我�
 | `car_baseline.py`（hand-crafted CAR proxy） | audit 判定 **strawman as AFG-Bias representative**——relabel（WS-C P0），忠实複現由 WS-A 補上 |
 | Whisper-adapted AFG 的 EN/zh 3-seed 結果（bf802d4） | 入論文當 deviation/ablation 證據，**不当 headline baseline** |
 
+### 0.3 v2.3 修正（2026-12-24，使用者第二輪指示——取代 §1 的 v2.2 假設 #1）
+
+使用者在 bda740b（plan/proposal 最後更新）之後兩度修正實驗設計（verbatim）：
+
+1. 「**我們的datasets也要一起比較**」——比較必須涵蓋我們的資料集 **一起**
+   （英文 LibriSpeech rare5k ＋ 中文 AISHELL-1，bilingual），不是只有中文。
+2. 「**AFG-Bias's method should be transferable to English——the same setup trained in
+   English is feasible**」——AFG-Bias 的**方法**（CAR＋gating＋sparse-mask logits fusion）是
+   **language-agnostic** 的；同一套 recipe 用英文資料訓練就是可行的 EN 複現。
+
+**被取代（v2.2 §1 假設 #1，WRONG）**：「忠实複現在中文 AISHELL-1 only；AFG-Bias 是
+Mandarin 方法；EN 側由 JEPA-Bias 覆蓋；AFG-Bias 的 EN 結果一律標 OOD caveat、不與 zh
+結果混講。」
+
+**修正後設計——雙語對稱複現（symmetric bilingual reproduction）**：
+
+| Track | 訓練資料 | Backbone | 評估（我們的資料集） |
+|---|---|---|---|
+| **zh** | AISHELL-1＋KeSpeech（per paper） | FireRedASR（論文主要骨幹，native adapter 共享空間） | 我們的 AISHELL-1 held-out |
+| **en** | 英文資料（LibriSpeech 或更大英文語料＋英文熱詞） | English-capable backbone（same recipe） | 我們的 LibriSpeech rare5k held-out |
+
+JEPA-Bias（bilingual＋multi-backbone FireRedASR/OSUM/Kimi/Whisper）＋baselines 在
+**兩個資料集上一起比較**（§4 WS-B）。兩個複現 subagent（zh FireRedASR＋en）正在以這個
+scope 续跑中（resume point：commit 761c243，見 §3 A5）。
+
 ---
 
-## 1. 設計假設（明確標註——待使用者確認，先照此執行）
+## 1. 設計假設（v2.3 修正：使用者第二輪指示已確認雙語對稱 scope，見 §0.3）
 
-1. **忠实 AFG-Bias 複現在中文（AISHELL-1）上跑**：AFG-Bias 是 Mandarin 方法（論文用
-   AISHELL-1+KeSpeech 訓練、AISHELL-1/SeACo/內部域評估）。**英文（LibriSpeech rare5k）對 AFG-Bias
-   是 out-of-domain** → EN 側由 JEPA-Bias（bilingual）覆蓋；AFG-Bias 的 EN 結果若跑，一律標
-   caveat（OOD），不與 zh 結果混講。
+1. **雙語對稱複現（v2.3 修正——原「忠实 AFG-Bias 複現在中文（AISHELL-1）上跑；AFG-Bias 是
+   Mandarin 方法；英文（LibriSpeech rare5k）對 AFG-Bias 是 out-of-domain→EN 側由 JEPA-Bias
+   覆蓋、AFG EN 標 OOD caveat」假設 WRONG、SUPERSEDED，見 §0.3）**：AFG-Bias 的方法
+   （CAR Eq.1-2＋HotwordBiasModule gating＋sparse-mask logits fusion）是 **language-agnostic**
+   的——**zh track**：AISHELL-1＋KeSpeech（per paper）訓練→我們的 AISHELL-1 held-out 評估；
+   **en track**：**同一套 recipe** 在英文資料（LibriSpeech 或更大英文語料＋英文熱詞、
+   English-capable backbone）上訓練→我們的 LibriSpeech rare5k held-out 評估。
 2. **Train/test  separation**：AFG-Bias module 在 **AISHELL-1 TRAIN split + KeSpeech** 上訓練；
    評估在 **held-out test**（我們的 AISHELL-1 test set，與訓練 disjoint——避免 AISHELL-1 leakage）。
    附加檢查：(i) KeSpeech 27,237 speakers 與 AISHELL-1 400 speakers 的 overlap 掃描（預期極低但
    要實測記錄）；(ii) 沿用 WS3 熱詞詞表紀律（1500 詞，train 900/val 300/test 300 disjoint blocks、
-   distractors 1000、0-overlap 斷言）。
-3. **FireRedASR 優先**（論文主要骨幹——AFG-Bias 自報 FireRedASR 相對 CER −51.0%），OSUM/Kimi 跟進。
+   distractors 1000、0-overlap 斷言）；(iii) **en track 同等紀律（v2.3）**：EN 訓練熱詞池
+   （rare-domain ~4.7k 詞）與我們 rare5k 評估 target blocks（gate/e2e）disjoint 硬斷言——
+   resume code `afgbias_en.py` 已實作。
+3. **FireRedASR 優先**（論文主要骨幹——AFG-Bias 自報 FireRedASR 相對 CER −51.0%），OSUM/Kimi 跟進；
+   **en track 用 English-capable backbone**（resume code：frozen Whisper-large-v3，dev 實測
+   WER ~1.25%）——same recipe，只差訓練語言與 backbone 語言能力。
 
 ---
 
@@ -70,9 +102,11 @@ adapter＋embedding 幾何**之上；Whisper 沒有 adapter 共享空間，我�
 | **FireRedASR** | HF `FireRedTeam/FireRedASR-LLM-L` ＋ `FireRedTeam/FireRedASR-AED-L`；GitHub `FireRedTeam/FireRedASR`；ModelScope | Apache-2.0；tech report arXiv:2501.14350 | AED-L 1.1B 參數；LLM-L 總計 8.3B（encoder 710M + adapter 22M + **Qwen2-7B-Instruct 依賴**）；Mandarin＋方言＋EN | ✅ 驗證 |
 | **OSUM** | GitHub `ASLP-lab/OSUM`；HF `ASLP-lab/OSUM` | Apache-2.0（per repo）；arXiv:2501.13306 | Whisper-encoder + Qwen2-LLM；論文自報 50.5K hr 訓練 | ✅ 驗證 |
 | **Kimi-Audio** | GitHub `MoonshotAI/Kimi-Audio`；HF `moonshotai/Kimi-Audio-7B(-Instruct)` | weights released；arXiv:2504.18425 | 12.5Hz audio tokenizer + LLM（7B） | ✅ 驗證 |
-| **KeSpeech** | GitHub `tzyll/KeSpeech` | NeurIPS 2021 Datasets & Benchmarks | **1542h、27,237 speakers、34 cities**；國語＋8 子方言；⚠ **需接受 usage agreement**（可能需要使用者親自同意——flag） | ✅ 驗證 |
+| **KeSpeech** | GitHub `tzyll/KeSpeech` | NeurIPS 2021 Datasets & Benchmarks | **1542h、27,237 speakers、34 cities**；國語＋8 子方言；⚠ **需接受 usage agreement**——resume subagent 實查（761c243）：**本 server 無法拉取**（官方 distributes Baidu Pan behind agreement；HF mirrors 僅 test-split；modelscope.cn unreachable）→ 已實作 fallback：AISHELL-1 TRAIN only（~150h、120,418 utts ≈ paper 9% 數據量），如實標 **deviation #1** | ⚠ fallback 已 real |
 | **AISHELL-1** | 已在手（OpenSLR-33） | ~178h（141,600 rows / 178.97h，`data/hf/aishell1/`） | WS3 已下載＋前處理＋1500 詞熱詞表（`docs/WS3_BILINGUAL_DATA_PREP.md`） | ✅ 完成 |
-| **訓練規模** | AISHELL-1 + KeSpeech | **≈1720h = 論文訓練規模** | 178.97 + 1542 ≈ 1721h | ✅ 帳面吻合 |
+| **LibriSpeech rare5k（EN 評估場，v2.3）** | 已在手（WS3） | 36,801 utt / 116.72h（`data/hf/librispeech_rare5k/`） | 我們的 EN held-out 協議（N-sweep＋anti-FA，`run_v2_core.py` 譜系） | ✅ 完成 |
+| **EN 訓練語料＋熱詞（v2.3）** | resume code `afgbias_en.py`（761c243） | rare-domain ~4.7k 詞（piper TTS 已 render，free）＋LibriSpeech 自然背景 crops | **HARD ASSERTION**：訓練詞池與評估 target blocks（gate/e2e）disjoint（防背詞表）；insertion 協議與 zh track 對齊（SNR 5–25dB、speed 0.9–1.1、RIR 0.3、4s crops、4 piper voices） | ✅ builder 已 preserved |
+| **訓練規模** | AISHELL-1 + KeSpeech | **≈1720h = 論文訓練規模** | 178.97 + 1542 ≈ 1721h；⚠ KeSpeech 拉取受阻→zh fallback AISHELL-1 TRAIN only（deviation #1，見上） | ⚠ 部分 |
 
 **已完成項目（check off）**：
 - [x] 可行性驗證（FireRedASR/OSUM/Kimi/KeSpeech 全部 open，2026-12-24）
@@ -81,10 +115,16 @@ adapter＋embedding 幾何**之上；Whisper 沒有 adapter 共享空間，我�
 - [x] Novelty verification（`docs/NOVELTY_VERIFICATION.md`，63099a4）
 - [x] Baseline faithfulness audit（`docs/BASELINE_FAITHFULNESS_AUDIT.md`，25a5cd0）
 - [x] JEPA-Bias 核心實驗（WS1/WS3/WS4——有效，不需重跑）
+- [x] **複現 code resume point 保存（commit 761c243，stalled subagents 的產物 preserved）**：
+      zh——`afgbias_firered.py`＋`run_afgbias_firered.py`（**20 unit tests 通過**；carprobe 早期訊號：
+      SeACo Dev items、真熱詞 vs 20 distractors、**retrieval@5=0.950、pairwise AUC=0.971**，τ=3、
+      **native FireRedASR adapter 空間、frozen backbone、NO training**）；en——`afgbias_en.py`＋
+      `run_afgbias_en.py`＋`afgbias_en_verify.py`（EN-scale smoke：feature cache 8/80 時 subagent 停頓，
+      当时在 GPU1 上跑）。兩個複現 subagent 正以雙語對稱 scope resume 中。
 
 ---
 
-## 3. Workstream A — 忠实 AFG-Bias 複現（WS-A）【headline baseline，取代 Whisper 適配】
+## 3. Workstream A — 忠实 AFG-Bias 複現（WS-A）【headline baseline，取代 Whisper 適配；v2.3：雙語對稱 zh＋en 兩 track】
 
 ### A0. 可行性驗證 ✅（2026-12-24，見 §2）
 
@@ -96,7 +136,11 @@ adapter＋embedding 幾何**之上；Whisper 沒有 adapter 共享空間，我�
 - 每个骨幹：凍結、frozen-base 紀律（AFG-Bias module 是唯一可訓練組件——與原論文一致）
 
 ### A2. KeSpeech 取得＋訓練語料整合
-- [ ] **A2.1** 接受 usage agreement（⚠ 若需真人同意→ask user；這是唯一可能的外部阻塞）
+- [ ] **A2.1** 接受 usage agreement——**v2.3 狀態更新（resume subagent 實查，761c243）**：本 server
+      無法拉取 KeSpeech（官方 distributes 在 Baidu Pan behind agreement；HF mirrors 僅含 test-split；
+      modelscope.cn unreachable）。**已實作 fallback 並如實標記**：zh track 先用 AISHELL-1 TRAIN only
+      （~150h、120,418 utts ≈ paper 數據量的 ~9%）＝ **deviation #1**；若使用者能親自取得 KeSpeech
+      （agreement＋檔案），再升級回 paper-scale（≈1720h）重跑
 - [ ] **A2.2** 下載＋前處理（16kHz 單聲道統一；speaker/subdialect metadata 記錄——8 子方言是
       paper 訓練分佈的一部分，忠实複現不.filter，但评估时记录分布）
 - [ ] **A2.3** AISHELL-1 TRAIN + KeSpeech 合并训练池（≈1720h）；**speaker-overlap 掃描**
@@ -125,22 +169,60 @@ adapter＋embedding 幾何**之上；Whisper 沒有 adapter 共享空間，我�
 - [ ] **A3.3** OSUM 重复（論文自報 OSUM −74.1% 相對 CER——方向性對照，非数字 parity）
 - [ ] **A3.4** Kimi-Audio 重复（第三骨幹；tokenizer 差异记录）
 
-### A4. 評估（我們的資料集＋held-out 协议）
-- **zh 主場**：AISHELL-1 held-out test（與訓練 disjoint）；沿用 WS3 資產（1500 詞熱詞表、
+### A4. 評估（我們的資料集＋held-out 协议；v2.3：**EN＋ZH 一起比較**）
+- **zh track**：AISHELL-1 held-out test（與訓練 disjoint）；沿用 WS3 資產（1500 詞熱詞表、
   插入 e2e sets、背景池）＋可選自然語音熱詞評估（對齊 AFG-Bias AISHELL-1 設定）
+- **en track（v2.3）**：我們的 **LibriSpeech rare5k** held-out 協議（N-sweep＋anti-FA，
+  `run_v2_core.py` 譜系）——與 zh 結果**同一張比較表**呈现（使用者指示：「我們的datasets也要
+  一起比較」）
 - [ ] **A4.1** 协议：同 bias lists / seeds（20261221-22-23）/ subsets / 指標 blocks；
-      arms = no_gate / always_boost / **faithful AFG（per backbone）** / JEPA gate（WS-B）
+      arms = no_gate / always_boost / **faithful AFG（per backbone×language）** / JEPA gate（WS-B）
 - [ ] **A4.2** 指標：CER 族（overall / bias-region / non-bias）、hotword recall・F1、
       false-accept、retrieval recall@5/@50、gate AUC/FPR@95%TPR/ECE；3 seeds
 - [ ] **A4.3** 结果如實呈現：**不期待與論文表格数字 parity**（協議不同：我們的 insertion-based
       e2e vs 他們的 domain sets）——success = 方向性複現（見 §7）＋ mechanism 診斷
+- [ ] **A4.4** **bilingual 比較表（v2.3）**：同一 harness 下 faithful AFG-Bias（zh track＋en track）
+      vs JEPA-Bias vs controls，EN（rare5k）與 ZH（AISHELL-1）两欄併列——這是 headline 比較圖
+
+### A5. EN track——同一 recipe 在英文上重訓（v2.3 新增，使用者指示 (2)）
+**前提**：AFG-Bias 的方法（CAR Eq.1-2＋gating＋sparse-mask logits fusion）是 **language-agnostic**
+的——「the same setup trained in English is feasible」。EN 不是 OOD caveat，而是對稱複現 track。
+- [ ] **A5.1** EN 訓練資料 builder（resume code `afgbias_en.py`，761c243 已 preserved）：
+      rare-domain 詞池扩充至 ~4.7k 詞（`train_vocab_en_scale.json`；piper TTS 已 render）＋
+      in-context insertion items（自然 LibriSpeech 背景 crops；SNR 5–25dB、speed 0.9–1.1、
+      RIR 0.3、4s crops、4 piper train voices——與 zh track insertion 協議對齊）；
+      **HARD ASSERTION**：訓練詞池與評估 target blocks（gate/e2e）disjoint（防背詞表）
+- [ ] **A5.2** Backbone：**English-capable、frozen**（resume code 採 Whisper-large-v3，dev 實測
+      WER ~1.25%）；mechanism 复用 `afgbias_whisper.py` 的 unit-tested 實作（CAR Eq.1-2、
+      HotwordBiasModule、fusion）——**關鍵差异 vs 舊 Whisper 適配**：舊版 train vocab 只有
+      ~1.3–2.3k 詞（learned-space 資料規模限制→EN recall-inert）；EN track 把訓練詞池扩到
+      全 rare-domain pool 並在 EN 資料上重訓 module/projector，directly attacking 那個限制
+- [ ] **A5.3** 訓練 stages（`run_afgbias_en.py`，resume code 已 preserved）：cache（encoder feats
+      ＋teacher-forced decoder hidden states）→ trainproj → taucal → trainmod → alpha →
+      score/e2e/analyze；frozen-backbone 紀律（module 是唯一可訓練組件）
+- [ ] **A5.4** 評估：我們的 LibriSpeech rare5k held-out（N-sweep＋anti-FA），3 seeds
+      （20261221-22-23），arms 與 zh track/A4.1 一致——结果入 A4.4 bilingual 比較表
+- [ ] **A5.5** honest deviation flag（resume code docstring 已記）：論文用 natural transcripts 的
+      dynamic char-span sampling；自然 LibriSpeech transcripts 無 word-level timestamps 且本環境無
+      forced-alignment 工具→EN track 用 insertion 协议（known-span TTS hotword on 自然背景）。
+      CAR retrieval 本身 span-free（sliding-window over full-utterance frames），natural-transcript
+      module training 列為可行 extension——如實記錄，不隱瞞
+- **resume point（761c243）**：EN-scale smoke（feature cache 8/80）当时在 GPU1 上跑、subagent
+  停頓時的代碼已 preserved；resume subagent 正以本 scope 续跑
 
 ### 诚实预期（pre-registered）
 - web-scale adapter 幾何应大幅改善 unseen-word retrieval（vs Whisper 適配的 0.35/0.77 retr@5）；
   **若沒有改善，如實記錄**——那會是比「資料規模限制」更深的發現（骨幹幾何本身不transfer 到
-  我們的詞表域）。
+  我們的詞表域）。**zh track 早期訊號（carprobe，761c243，frozen backbone、NO training）**：
+  native FireRedASR adapter 空間 retrieval@5=**0.950**、pairwise AUC=**0.971**（SeACo Dev、
+  真熱詞 vs 20 distractors、τ=3）——远优于 Whisper 適配的 learned-space 基线，支持「inherited
+  幾何」假設；但 carprobe≠端到端 conversion，仍須 A3/A4 實測。
 - FA suppression（gate+sparse mask）在 Whisper 適配已雙語完美（0.000–0.013）——原骨幹上預期
   复现，但必须实測。
+- **EN track（v2.3）**：同一 recipe 在 EN 資料上重訓后，预期 mechanism 至少達到 zh track 的
+  方向性結果（recall 增益 vs no_gate＋FA suppression）；**若 EN recall 仍 inert**，如實記錄——
+  那將是「language-agnostic 假設的邊界」發現（方法可 transfer 但 EN 詞域幾何 differently），
+  不是复现失敗掩蓋的理由。
 
 ---
 
@@ -161,13 +243,17 @@ adapter＋embedding 幾何**之上；Whisper 沒有 adapter 共享空間，我�
 - 闸本体（JEPA encoder ~57M + disc head + calibrator）跨骨幹共享；**校準 split 紀律逐骨幹維持**
   （校準集凍結版本化；骨幹-specific recal 若需→記錄為 deviation＋ablation「transfer vs recal」）
 
-### B2. 實驗
+### B2. 實驗（v2.3：**EN＋ZH 兩個資料集一起比較**）
 - [ ] **B2.1** JEPA gate × FireRedASR（AED-L + LLM-L）：與 WS-A 完全相同的 zh 协议
       （同 held-out test、同 seeds、同 arms）——head-to-head：faithful AFG vs JEPA gate vs controls
 - [ ] **B2.2** JEPA gate × OSUM、× Kimi-Audio（同协议）
-- [ ] **B2.3** EN 側：Whisper（既有结果）＋可選 FireRedASR-EN（FireRedASR 支援英文）——
-      JEPA-Bias bilingual×multibackbone 矩陣
-- [ ] **B2.4** Versatility 證據表：cross-backbone × {FPR@95%TPR、AUC、ECE、anti-FA、recall}
+- [ ] **B2.3** **EN 側（v2.3 升格為对称 track，非「JEPA 代打」）**：JEPA gate × Whisper（既有结果）
+      ＋可選 FireRedASR-EN（FireRedASR 支援英文）——與 WS-A en track（A5）頭對頭，
+      评估在我們的 LibriSpeech rare5k；JEPA-Bias bilingual×multibackbone 矩陣
+- [ ] **B2.4** **Bilingual headline 比較表（v2.3，使用者指示 (1)）**：同一 harness 下
+      {faithful AFG-Bias zh track、faithful AFG-Bias en track、JEPA-Bias、controls} ×
+      {EN rare5k、ZH AISHELL-1} 两欄併列——「我們的datasets一起比較」的落地形式
+- [ ] **B2.5** Versatility 證據表：cross-backbone × {FPR@95%TPR、AUC、ECE、anti-FA、recall}
       ——判據沿用 v2 core（FPR@95%TPR −30% 或 AUC +0.05 vs CAR-style、ECE<0.05）
 
 ### B3. 诚实 scope
@@ -235,20 +321,24 @@ adapter＋embedding 幾何**之上；Whisper 沒有 adapter 共享空間，我�
 - JEPA encoder（~57M）＋ disc head：可忽略；Whisper-large-v3：~4–6GB
 - AFG/JEPA module 訓練（frozen backbone + 小 module）：backbone 推理显存 + module 訓練開銷
 
-**并行策略**：WS-A（FireRedASR 训练/评估）住 GPU1；WS-C relabel（C1/C3/C4）纯 CPU 立即做；
+**并行策略**：WS-A（zh FireRedASR 训练/评估＋**en track（v2.3）**）住 GPU1；WS-C relabel（C1/C3/C4）纯 CPU 立即做；
 WS-B 整合开发 CPU-first、实验错峰上 GPU；GPU0 只跑 guard 下的 eval 類工作负载。
 
 ---
 
 ## 7. 成功標準（開跑前寫死、可證偽）
 
-**WS-A（忠实複現）**：
-1. faithful pipeline 在 FireRedASR 上 end-to-end 跑通（paper-scale 訓練資料、held-out 评估、
-   train/test 分离断言通過）；
-2. **方向性複現**：held-out（disjoint）詞上 hotword recall 相对 no_gate 有增益 ＋ FA suppression
-   （anti-FA ≈ 0，gate+mask as designed）；
+**WS-A（忠实複現——v2.3：雙語對稱 zh＋en 兩 track）**：
+1. faithful pipeline 在 **FireRedASR（zh track）＋English-capable backbone（en track，resume code：
+   Whisper-large-v3）** 上各自 end-to-end 跑通（paper-scale/对应語言訓練資料、held-out 评估、
+   train/test 分离断言通過；zh fallback deviation #1＝AISHELL-1 TRAIN only 如實標記）；
+2. **方向性複现（雙語各一）**：held-out（disjoint）詞上 hotword recall 相对 no_gate 有增益 ＋
+   FA suppression（anti-FA ≈ 0，gate+mask as designed）——zh track 在 AISHELL-1、en track 在
+   LibriSpeech rare5k，**两結果入同一張比較表**；
 3. web-scale adapter 幾何的 retrieval recall@5（unseen e2e words）**显著优于** Whisper 適配的
    learned-space 基线（0.35 EN / 0.77 zh）——若不然，如實記錄為更深發現；
+   zh track 早期 carprobe 訊號（761c243：retr@5=0.950、AUC=0.971，frozen、no training）支持此項，
+   但端到端仍須實測；
 4. **不要求**與論文表格数字 parity（協議不同）——方向＋机制 diagnostic 即達標。
 
 **WS-B（多骨幹通用性）**：
@@ -268,10 +358,12 @@ WS-B 整合开发 CPU-first、实验错峰上 GPU；GPU0 只跑 guard 下的 eva
 | 里程碑 | 內容 | 依赖 |
 |---|---|---|
 | **M-A0** ✅ | 可行性驗證＋資產清單（本計畫 §2） | — |
-| **M-A1/A2**（先行） | 骨幹權重下载＋smoke；KeSpeech agreement＋整合；speaker-overlap 掃描 | A2.1 可能需 user |
-| **M-A3/A4** | FireRedASR 忠实訓練＋held-out 评估（AED-L→LLM-L）；3 seeds；诊断链 | M-A1/A2 |
-| **M-A5** | OSUM＋Kimi-Audio 重复 | M-A3/A4 跑通 |
-| **M-B1–B4** | 注入層適配→JEPA gate × 各骨幹→versatility 證據表 | M-A4 协议就緒 |
+| **M-A-resume** ✅（部分） | 複現 code resume point 保存（761c243）：zh FireRedASR pipeline＋20 unit tests＋carprobe 訊號（retr@5=0.950/AUC=0.971）；en builder＋runner＋verify（smoke 中斷點：feature cache 8/80） | — |
+| **M-A1/A2**（先行） | 骨幹權重下载＋smoke；KeSpeech agreement＋整合（受阻→fallback deviation #1 已 real）；speaker-overlap 掃描 | A2.1 可能需 user |
+| **M-A3/A4（zh track）** | FireRedASR 忠实訓練＋held-out 评估（AED-L→LLM-L）；3 seeds；诊断链 | M-A1/A2 |
+| **M-A5（en track，v2.3）** | EN 訓練資料 builder 完成→module/projector 訓練→rare5k held-out 评估（3 seeds）；**與 zh track 入同一張 bilingual 比較表（A4.4/B2.4）** | resume code 已 preserved；GPU1 |
+| **M-A5b** | OSUM＋Kimi-Audio 重复 | M-A3/A4 跑通 |
+| **M-B1–B4** | 注入層適配→JEPA gate × 各骨幹→versatility 證據表＋bilingual headline 比較表 | M-A4/A5 协议就緒 |
 | **M-C1**（立即，CPU） | P0 relabel＋novelty 措辭落地＋Whisper 適配 reframe | — |
 | **M-C2**（资源允许时） | P1 強化＋LTT/CRC stretch | — |
 
@@ -281,27 +373,36 @@ WS-B 整合开发 CPU-first、实验错峰上 GPU；GPU0 只跑 guard 下的 eva
 
 | # | 風險 | 備案 |
 |---|---|---|
-| R1 | **KeSpeech usage agreement 阻塞**（需真人同意？） | ask user；過渡方案：AISHELL-1 only（178h，遠低於 paper scale——記錄為 deviation，WS-A 结论降级为 preliminary） |
+| R1 | **KeSpeech usage agreement 阻塞**——**已实现（resume subagent 实查，761c243）**：本 server 無法拉取（Baidu Pan behind agreement；HF mirrors 僅 test-split；modelscope unreachable） | **fallback 已 real**：zh track 先用 AISHELL-1 TRAIN only（~150h ≈ paper 9%）＝deviation #1 如實標記、结论降级为 preliminary；若 user 能取得 KeSpeech→升級 paper-scale 重跑 |
 | R2 | GPU0 serve 冲突 | serve guard（已验证机制）＋ GPU1-only fallback；本任务本身 CPU-only |
 | R3 | FireRedASR-LLM 显存/依赖（Qwen2-7B） | AED-L 先行（1.1B）；LLM-L 排后 |
 | R4 | OSUM/Kimi 整合工作量（tokenizer/注入路径差异） | minimum viable versatility = FireRedASR + Whisper（2 骨幹）；OSUM/Kimi 为 stretch，如实标注覆盖度 |
-| R5 | τ/adapter frame 單位逐骨幹不可直接搬 | per-backbone recalibration＋記錄 deviation（Whisper 適配已有先例：τ=3→10/12） |
+| R5 | τ/adapter frame 單位逐骨幹不可直接搬 | per-backbone recalibration＋記錄 deviation（Whisper 適配已有先例：τ=3→10/12）；en track 的 τ 校準 stage（taucal）已在 resume code 内 |
 | R6 | 論文超參（α=0.4、K=5）在我們协议下需調 | val 上 grid、記錄 selection 協議；忠实起点照報 |
-| R7 | web-scale 幾何對我們詞表域不 transfer（retr@5 仍差） | 如實記錄＝比資料規模限制更深發現；WS-B 不受影响（JEPA gate 不依赖骨幹幾何） |
+| R7 | web-scale 幾何對我們詞表域不 transfer（retr@5 仍差） | 如實記錄＝比資料規模限制更深發現；WS-B 不受影响（JEPA gate 不依赖骨幹幾何）；zh carprobe 早期訊號（0.950/0.971）目前支持 transfer，端到端待驗 |
+| R8 | **EN track：language-agnostic 假設边界**（同一 recipe 重訓後 EN recall 仍 inert） | 如實記錄＝「方法可 transfer 但 EN 詞域幾何 differently」的邊界發現；bilingual 比較表兩語言结果都报，不挑好写的讲 |
 
 ---
 
-## 10. 诚实账本（completed vs planned，2026-12-24）
+## 10. 诚实账本（completed vs planned，2026-12-24；v2.3 更新）
 
-**已完成**：可行性驗證（§2 全表）；AISHELL-1 资产＋zh 熱詞表；AFG-Bias→Whisper 適配
-（完成→被取代→保留為 deviation/ablation）；novelty verification（63099a4）；baseline audit
-（25a5cd0）；JEPA-Bias 核心实验（WS1/WS3/WS4——有效）；本计划＋proposal v2.2。
+**已完成**：可行性驗證（§2 全表）；AISHELL-1 资产＋zh 熱詞表；LibriSpeech rare5k 资产（WS3）；
+AFG-Bias→Whisper 適配（完成→被取代→保留為 deviation/ablation）；novelty verification（63099a4）；
+baseline audit（25a5cd0）；JEPA-Bias 核心实验（WS1/WS3/WS4——有效）；本计划＋proposal v2.2→
+**v2.3（雙語對稱 scope 修正，2026-12-24）**；**複現 code resume point（761c243）**：zh
+`afgbias_firered.py`＋`run_afgbias_firered.py`（20 unit tests 通過；carprobe retrieval@5=0.950、
+pairwise AUC=0.971，native FireRedASR adapter 空間、frozen backbone、NO training）；en
+`afgbias_en.py`＋`run_afgbias_en.py`＋`afgbias_en_verify.py`（builder/runner/verify preserved；
+EN-scale smoke feature cache 8/80 中斷點）；KeSpeech 取得性实查（受阻→fallback deviation #1）。
 
-**计划中（未做，checkbox 见上）**：WS-A 全部实跑；WS-B 全部；WS-C P0/P1；KeSpeech 下载。
+**计划中（未做，checkbox 见上）**：WS-A zh track 全部实跑（cache/train/eval）；WS-A en track 全部
+实跑（A5.1–A5.4，builder 已 preserved、训练未跑）；WS-B 全部；WS-C P0/P1；KeSpeech 升级重跑
+（若 user 能取得）。
 
 **红线**：不 fabricate 数字/引用；論文自報数字（AFG-Bias −51.0%/−74.1%、OSUM 50.5K hr 等）永不进
-我们的结果表（Tier-3 discipline）；对手协议数字与本计划结果分表呈现。
+我们的结果表（Tier-3 discipline）；对手协议数字与本计划结果分表呈现；carprobe 0.950/0.971 是
+**frozen-backbone retrieval 探针**數字、非端到端結果——引用時必須標明。
 
 ---
 
-*V2.2 Pivot Experiment Plan｜2026-12-24｜docs-only 任務（CPU）；experiments/ 由并发 subagent 管理*
+*V2.2 Pivot Experiment Plan（v2.3 revision：雙語對稱複現 scope）｜2026-12-24｜docs-only 任務（CPU）；experiments/ 由并发 subagent 管理*
