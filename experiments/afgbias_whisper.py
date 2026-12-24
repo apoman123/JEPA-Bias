@@ -663,11 +663,15 @@ def train_projectors(pairs: list[dict], feats: list[torch.Tensor],
             ac = torch.stack([ac_vec(p) for p in batch])          # (B, d)
             tx = torch.stack([text_vec(p["word"]) for p in batch])  # (B, d)
             words = [p["word"] for p in batch]
-            same = (torch.tensor(words)[:, None] ==
-                    torch.tensor(words)[None, :])                  # (B, B)
-            logits = ac @ tx.t() / cfg.contrastive_temp
-            neg_mask = same.clone()
+            wid: dict[str, int] = {}
+            wids = []
+            for w in words:
+                wid.setdefault(w, len(wid))
+                wids.append(wid[w])
+            wt = torch.tensor(wids, device=device)
+            neg_mask = (wt[:, None] == wt[None, :])
             neg_mask.fill_diagonal_(False)
+            logits = ac @ tx.t() / cfg.contrastive_temp
             logits = logits.masked_fill(neg_mask, float("-inf"))
             labels = torch.arange(len(batch), device=device)
             loss = 0.5 * (F.cross_entropy(logits, labels) +
