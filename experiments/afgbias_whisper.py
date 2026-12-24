@@ -824,7 +824,8 @@ def _pair_auc(p: dict, feats, proj_a, proj_t, embed_tokens, tokenizer,
         AUC (0.5 when degenerate).
     """
     cfg = AfgConfig()
-    rng = np.random.default_rng(cfg.seed + hash(p["word"]) % 10000)
+    import zlib
+    rng = np.random.default_rng(cfg.seed + zlib.crc32(p["word"].encode()) % 10000)
     f = feats[p["feat_idx"]].to(device)
     a = l2n(proj_a(f))
     word = p["word"]
