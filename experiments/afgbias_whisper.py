@@ -1003,12 +1003,16 @@ def train_module(items: list[dict], feats: list[torch.Tensor],
             tgt = batch["hw_tgt"].reshape(-1)[rows * 16 + cols]
             loss_hw = (F.cross_entropy(z_hw, tgt) if tgt.numel() > 0
                        else torch.zeros((), device=device))
-            # L_gate: BCE over valid positions.
-            pos_w = (batch["dec_valid"].sum() - batch["g_lab"].sum()).clamp(
-                min=1.0) / batch["g_lab"].sum().clamp(min=1.0)
-            loss_gate = F.binary_cross_entropy(
-                p.squeeze(-1)[batch["dec_valid"]], batch["g_lab"][batch["dec_valid"]],
-                pos_weight=pos_w.clamp(max=20.0))
+            # L_gate: weighted BCE over valid positions (pos_weight applied
+            # manually -- F.binary_cross_entropy has no pos_weight kwarg).
+            n_pos = batch["g_lab"].sum().clamp(min=1.0)
+            pos_w = ((batch["dec_valid"].sum() - n_pos) / n_pos).clamp(max=20.0)
+            p_v = p.squeeze(-1)[batch["dec_valid"]].clamp(1e-6, 1 - 1e-6)
+            g_v = batch["g_lab"][batch["dec_valid"]]
+            bce = F.binary_cross_entropy(p_v, g_v, reduction="none")
+            w = torch.where(g_v > 0.5, pos_w.to(bce.dtype),
+                            torch.ones_like(bce))
+            loss_gate = (bce * w).mean()
             loss = loss_hw + cfg.lambda_gate * loss_gate
             opt.zero_grad()
             loss.backward()
