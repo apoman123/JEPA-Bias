@@ -281,7 +281,7 @@ def car_scores(a: torch.Tensor, cand_embs: torch.Tensor,
         seg = pooled[lo:lo + q, :, l]  # (q, N); seg[j] <-> offset p = j
         p_lim = (t - cand_lens * tau_eff).clamp_min(0)  # (N,)
         p_grid = torch.arange(q, device=a.device)
-        valid = (p_grid[:, None] <= p_lim[None, :]) & (cand_lens[:, None] > l)
+        valid = (p_grid[:, None] <= p_lim[None, :]) & (cand_lens[None, :] > l)
         seg = seg.masked_fill(~valid, float("-inf"))
         m_l = seg.max(dim=0).values  # (N,)
         scores = scores + torch.where(torch.isfinite(m_l), m_l,
