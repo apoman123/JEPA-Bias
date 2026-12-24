@@ -834,35 +834,35 @@ def stage_alpha(args) -> int:
     tk_pos = topks(a_pos, bias_pos)
     tk_anti = topks(a_anti, bias_anti)
     states_pos = [build_item_state(module, a_pos[i], tk_pos[i], tix, mask_fn,
-                                   device) for i in range(ALPHA_N_POS)]
+                                   device) for i in range(n_pos)]
     states_anti = [build_item_state(module, a_anti[i], tk_anti[i], tix, mask_fn,
-                                    device) for i in range(ALPHA_N_ANTI)]
+                                    device) for i in range(n_anti)]
     grid = ALPHA_GRID
     table = []
     best = None
     for alpha in grid:
         hyps_pos, _, _ = transcribe_afgbias(asr.model, asr.processor, tokenizer,
-                                            pos_waves[:ALPHA_N_POS], states_pos,
+                                            pos_waves[:n_pos], states_pos,
                                             alpha, module, lang=lang,
                                             tokenize_fn=tokenize_fn,
                                             device=device)
         hyps_anti, _, _ = transcribe_afgbias(asr.model, asr.processor, tokenizer,
-                                             anti_waves[:ALPHA_N_ANTI],
+                                             anti_waves[:n_anti],
                                              states_anti, alpha, module,
                                              lang=lang, tokenize_fn=tokenize_fn,
                                              device=device)
         if args.lang == "zh":
-            block = evaluate_block_zh("afgbias_whisper", pos_refs[:ALPHA_N_POS],
-                                      pos_spans[:ALPHA_N_POS], hyps_pos,
-                                      pos_items[:ALPHA_N_POS], bias_pos, tk_pos,
-                                      anti_refs[:ALPHA_N_ANTI], hyps_anti,
-                                      anti_items[:ALPHA_N_ANTI], bias_anti,
+            block = evaluate_block_zh("afgbias_whisper", pos_refs[:n_pos],
+                                      pos_spans[:n_pos], hyps_pos,
+                                      pos_items[:n_pos], bias_pos, tk_pos,
+                                      anti_refs[:n_anti], hyps_anti,
+                                      anti_items[:n_anti], bias_anti,
                                       tk_anti)
         else:
-            block = evaluate_block("afgbias_whisper", pos_refs[:ALPHA_N_POS],
-                                   hyps_pos, pos_items[:ALPHA_N_POS], bias_pos,
-                                   tk_pos, anti_refs[:ALPHA_N_ANTI], hyps_anti,
-                                   anti_items[:ALPHA_N_ANTI], bias_anti,
+            block = evaluate_block("afgbias_whisper", pos_refs[:n_pos],
+                                   hyps_pos, pos_items[:n_pos], bias_pos,
+                                   tk_pos, anti_refs[:n_anti], hyps_anti,
+                                   anti_items[:n_anti], bias_anti,
                                    tk_anti)
         crit = block["hotword_f1"] - block["anti_false_accept"]
         table.append({"alpha": alpha, "f1": block["hotword_f1"],
