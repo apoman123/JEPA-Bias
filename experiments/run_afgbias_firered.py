@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import sys
 import time
@@ -62,9 +63,18 @@ from afgbias_firered import (AfgFRConfig, FireRedBackbone,
                              save_checkpoint, load_checkpoint)
 from common import DATA_DIR, OUT_DIR, log
 
-MODEL_DIR = Path("/data/apoman/models/FireRedASR-LLM-L")
-AISH_ROOT = Path("/home/apoman/JEPA-Bias/data/raw/aishell1/data_aishell")
-SEACO_VOCAB = Path("/home/apoman/JEPA-Bias/data/vocabs/seaco_aishell1")
+# Paths default to the original dev-server layout; override via env for
+# other machines (e.g. nano4: JEPA_FR_MODEL_DIR=/work/apoman123/models/
+# FireRedASR-LLM-L, JEPA_AISH_ROOT=<repo>/data/raw/aishell1/data_aishell,
+# JEPA_SEACO_VOCAB=<repo>/data/vocabs/seaco_aishell1 — see
+# experiments/slurm/README.md).
+MODEL_DIR = Path(os.environ.get(
+    "JEPA_FR_MODEL_DIR", "/data/apoman/models/FireRedASR-LLM-L"))
+AISH_ROOT = Path(os.environ.get(
+    "JEPA_AISH_ROOT",
+    "/home/apoman/JEPA-Bias/data/raw/aishell1/data_aishell"))
+SEACO_VOCAB = Path(os.environ.get(
+    "JEPA_SEACO_VOCAB", "/home/apoman/JEPA-Bias/data/vocabs/seaco_aishell1"))
 CACHE_DIR = DATA_DIR / "afgb_fr_cache"
 OUT_ROOT = OUT_DIR / "afgbias_firered"
 TRAIN_SEEDS = (20261221, 20261222, 20261223)   # harness seeds (zh)

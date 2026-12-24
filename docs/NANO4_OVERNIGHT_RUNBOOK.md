@@ -31,14 +31,30 @@
 2. Check download: `tail -30 /work/apoman123/download.log` — librispeech + aishell1 done? If interrupted, resume: `.venv-gpu/bin/python scripts/download_datasets.py --download --ids librispeech_rare5k,aishell1`.
 3. Finish data prep: `--make-vocabs` then `--generate-selfbuilt`.
 4. Verify CUDA on a compute node: `srun --account=MST114506 -p dev --gres=gpu:1 --time=00:10:00 .venv-gpu/bin/python -c "import torch;print(torch.cuda.is_available(),torch.cuda.get_device_name(0))"` (or check job 1116071 output).
-5. Download/confirm models (Whisper-large-v3, FireRedASR, OSUM, Kimi-Audio) → `/work/apoman123/models`.
-6. Write/verify Slurm job scripts, then submit experiments (faithful AFG-Bias bilingual repro + JEPA-Bias multi-backbone): `sbatch --account=MST114506 --partition=8gpus --gpus-per-node=... <script>`.
+5. Download/confirm models (Whisper-large-v3, FireRedASR, OSUM, Kimi-Audio) → `/work/apoman123/models`. **Overnight update**: `experiments/slurm/00_setup_login_node.sh` now automates this (HF downloads + FireRedASR/SeACo repos + piper voices) — run it instead of doing this by hand.
+6. Submit experiments with the committed turnkey scripts: `experiments/slurm/` (README + `01_data_download` → `02_data_build` → `20_afgb_zh_firered` / `21_afgb_en`; WS-B JEPA multi-backbone is BLOCKED pending injection-layer code B1.1/B1.2 — see `30_jepa_multibackbone.sbatch.tmpl`). Submit form: `sbatch --account=MST114506 experiments/slurm/<script>`.
 7. Monitor (squeue sparingly / email). Collect results.
 8. Final report: fill the two tables below (cron preps the templates overnight).
 
 ## Final-report requirements (user, 2026-12-24) — MUST appear in the final report
 - **(a) Main results table** — JEPA-Bias (ours) vs the SOTA baselines, on **OUR datasets**: EN (LibriSpeech rare5k) + ZH (AISHELL-1), **all in ONE table** (metrics: recall / F1 / precision / false-accept / WER / CER as applicable; dark-bg booktabs style consistent with `docs/REPORT_V2_FINAL.html`).
 - **(b) AFG-Bias head-to-head** — an explicit answer to: **are we BETTER on precision, recall, false-accept?**
+
+## Overnight prep (2026-12-24 cron backstop, local+git only — nano4 NOT touched)
+- **Final-report templates are BUILT**: `scripts/ws6_build_final_report.py` renders §F — (a) bilingual
+  main results table + (b) AFG-Bias head-to-head, ready-to-fill. Optional artifact
+  `outputs/experiments/final_v23/final_headline__v23.json` fills real numbers; absent → ⟨pending⟩
+  placeholders (no fabricated numbers). Rebuild command is in the report (§F) and
+  `experiments/slurm/README.md`.
+- **Turnkey nano4 scripts committed**: `experiments/slurm/` (README, `00_setup_login_node.sh`,
+  `10_cuda_smoke.sbatch`, `01_data_download.sbatch`, `02_data_build.sbatch`,
+  `20_afgb_zh_firered.sbatch`, `21_afgb_en.sbatch`, `30_jepa_multibackbone.sbatch.tmpl`).
+- **Runner path env overrides** (backward compatible; defaults unchanged): `JEPA_FR_MODEL_DIR`,
+  `JEPA_AISH_ROOT`, `JEPA_SEACO_VOCAB` (`run_afgbias_firered.py`), `JEPA_WHISPER_DIR`
+  (`run_afgbias_en.py`). The sbatch scripts export the nano4 values.
+- **Detached download (PID 3772669) + CUDA job 1116071 status: UNVERIFIABLE overnight** (OTP
+  wall). Verify in the morning: `tail -30 /work/apoman123/download.log`, `sacct -j 1116071`.
+- Honest log + exact morning checklist: `docs/OVERNIGHT_LOG.md`.
 
 ## Honest caveats carried forward
 - **KeSpeech unobtainable** (Baidu Pan agreement / no open mirror) → zh training falls back to **AISHELL-1 only (~150h ≈ 9% of the paper's ~1720h scale)** = **deviation #1** (recorded in the plan; report honestly, do not silently downscale claims).

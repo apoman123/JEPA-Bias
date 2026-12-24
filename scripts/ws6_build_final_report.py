@@ -12,6 +12,13 @@ Required artifacts (pulled from the server, see PROGRESS_REPORT.md):
     v2_core/figures/v2_{n_scaling,reliability,retrieval}__v2.png,
     ws4_scaling/ws4_gate_scaling_summary.csv, scaling_curves.png
 
+Optional artifact (v2.3 pivot headline tables, §F):
+    final_v23/final_headline__v23.json — when present, fills the bilingual
+    main-results table + AFG-Bias head-to-head with real numbers; when
+    absent, the same structure renders with ⟨pending⟩ placeholders (never
+    invented numbers). Schema: see the comment block above
+    ``MAIN_TABLE_METHODS``.
+
 Usage (from the repo root)::
 
     python3 scripts/ws6_build_final_report.py \
@@ -77,6 +84,9 @@ img{max-width:100%;border:1px solid #30363d;border-radius:6px}
 code{background:#161b22;padding:1px 5px;border-radius:4px;font-size:0.9em;color:#e6edf3}
 .win{color:#3fb950;font-weight:600}
 .fail{color:#f85149;font-weight:600}
+.pending-cell{color:#d29922;font-weight:600;white-space:nowrap}
+.verdict-win{color:#3fb950;font-weight:700}
+.verdict-loss{color:#f85149;font-weight:700}
 a{color:#58a6ff}
 """
 
@@ -1343,6 +1353,296 @@ def ws2_multisota_html(art: Path) -> str:
     return "\n".join(out)
 
 
+# ---------------------------------------------------------------------------
+# v2.3 pivot final headline tables (user requirement, 2026-12-24).
+#
+# Two READY-TO-FILL templates rendered into the final report:
+#   (a) bilingual main results table — JEPA-Bias (ours) vs the SOTA
+#       baselines on EN (LibriSpeech rare5k) + ZH (AISHELL-1), ALL IN ONE
+#       table (recall / F1 / precision / false-accept / WER|CER);
+#   (b) AFG-Bias head-to-head — the explicit answer to "are we BETTER on
+#       precision, recall, false-accept?" vs the faithful reproduction.
+#
+# Numbers come ONLY from an optional artifact ``final_v23/
+# final_headline__v23.json`` under the artifacts dir. When absent (e.g.
+# overnight, before the nano4 runs) the identical structure renders with
+# ⟨pending⟩ placeholders — never invented numbers. Schema (cell values are
+# mean±std strings over the 3 protocol seeds):
+#   {
+#     "meta": {"seeds": str, "protocol": str, "status": "final"|"interim"},
+#     "main_table": {
+#       "<method>": {                      # method ∈ no_gate, always_boost,
+#                                          # car_style, afg_en, afg_zh, jepa
+#         "en": {"recall": s, "f1": s, "precision": s,
+#                "false_accept": s, "wer": s},
+#         "zh": {"recall": s, "f1": s, "precision": s,
+#                "false_accept": s, "cer": s}
+#       }, ...},
+#     "head_to_head": {
+#       "<en|zh>": {"<precision|recall|false_accept>":
+#         {"jepa": s, "afg": s, "delta": s,
+#          "verdict": "win"|"loss"|"tie"}}, ...}
+#   }
+# Missing cells degrade to ⟨pending⟩ individually (partial fills are safe).
+# ---------------------------------------------------------------------------
+
+MAIN_TABLE_METHODS = (
+    ("no_gate", "no_gate (control)",
+     "Frozen backbone, no biasing injection."),
+    ("always_boost", "always_boost (control)",
+     "Boost ALL candidates (no gate) — recall ceiling, precision cost."),
+    ("car_style", "CAR-style heuristic gate (AFG-Bias-inspired)",
+     "Hand-crafted sliding-window cosine CAR gate; relabeled per the "
+     "baseline audit (strawman proxy — NOT the faithful reproduction)."),
+    ("afg_en", "Faithful AFG-Bias — EN track",
+     "Original method (CAR Eq.1-2 + gating + sparse-mask logits fusion) "
+     "retrained on English data; frozen Whisper-large-v3. Runner: "
+     "experiments/run_afgbias_en.py (nano4)."),
+    ("afg_zh", "Faithful AFG-Bias — ZH track",
+     "Original method on FireRedASR-LLM-L native adapter space; "
+     "AISHELL-1 TRAIN-only training = deviation #1 (KeSpeech unobtainable). "
+     "Runner: experiments/run_afgbias_firered.py (nano4)."),
+    ("jepa", "JEPA-Bias (ours)",
+     "JEPA-calibrated predictive-verification gate (isotonic/Platt + "
+     "target-FPR). Multi-backbone: Whisper anchor (WS1/WS3, real) + "
+     "FireRedASR/OSUM/Kimi (WS-B, pending)."),
+)
+
+H2H_METRICS = ("precision", "recall", "false_accept")
+_H2H_LABEL = {
+    "precision": "precision",
+    "recall": "recall (hotword)",
+    "false_accept": "false-accept (FA rate)",
+}
+_PENDING = "<span class='pending-cell'>⟨pending⟩</span>"
+
+
+def load_final_headline(art: Path):
+    """Load the optional v2.3 headline artifact.
+
+    Args:
+        art: Artifacts directory.
+
+    Returns:
+        ``(data, path)`` — ``data`` is the parsed dict, or None when the
+        artifact is absent. Raises ``ValueError`` when the file exists but
+        is not valid JSON (a corrupt headline artifact must fail loudly
+        rather than silently degrade to placeholders).
+    """
+    p = art / "final_v23" / "final_headline__v23.json"
+    if not p.exists():
+        return None, p
+    try:
+        return json.loads(p.read_text(encoding="utf-8")), p
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{p}: invalid JSON ({exc})") from exc
+
+
+def _hcell(block, key: str) -> str:
+    """Return one escaped metric cell, or the pending placeholder.
+
+    Args:
+        block: Dict of metric-name to cell string (may be None).
+        key: Metric key to read.
+
+    Returns:
+        HTML-escaped cell content, or the ⟨pending⟩ placeholder.
+    """
+    val = (block or {}).get(key)
+    if val is None or str(val).strip() == "":
+        return _PENDING
+    return html.escape(str(val))
+
+
+def final_main_table_html(data) -> str:
+    """Render the bilingual main results table (ONE table, EN + ZH groups).
+
+    Args:
+        data: Parsed headline artifact dict, or None for the placeholder
+            template.
+
+    Returns:
+        HTML table: rows = methods (controls, baselines, ours last/highlighted);
+        column groups = EN (LibriSpeech rare5k, WER) and ZH (AISHELL-1, CER).
+    """
+    mt = (data or {}).get("main_table", {})
+    metric_head = (
+        "<th>recall</th><th>F1</th><th>precision</th>"
+        "<th>false-accept</th><th>{err}</th>"
+    )
+    head = (
+        "<div class='tblwrap'><table>"
+        "<tr><th rowspan='2'>method</th>"
+        "<th colspan='5'>EN — LibriSpeech rare5k</th>"
+        "<th colspan='5'>ZH — AISHELL-1</th></tr>"
+        "<tr>" + metric_head.format(err="WER") + metric_head.format(err="CER")
+        + "</tr>"
+    )
+    body = ""
+    for key, label, _note in MAIN_TABLE_METHODS:
+        cls = " class='ours-row'" if key == "jepa" else ""
+        row = mt.get(key, {})
+        en, zh = row.get("en"), row.get("zh")
+        cells = "".join(_hcell(en, m) for m in
+                        ("recall", "f1", "precision", "false_accept", "wer"))
+        cells += "".join(_hcell(zh, m) for m in
+                         ("recall", "f1", "precision", "false_accept", "cer"))
+        body += f"<tr{cls}><td>{html.escape(label)}</td>{cells}</tr>"
+    return head + body + "</table></div>"
+
+
+def final_headtohead_html(data) -> str:
+    """Render the AFG-Bias head-to-head table (precision/recall/false-accept).
+
+    Args:
+        data: Parsed headline artifact dict, or None for the placeholder
+            template.
+
+    Returns:
+        HTML table: rows = {EN, ZH} × {precision, recall, false-accept};
+        columns = JEPA-Bias (ours) / faithful AFG-Bias / Δ / verdict.
+        Verdict badges render only for win/loss/tie values in the artifact.
+    """
+    h2h = (data or {}).get("head_to_head", {})
+    head = (
+        "<div class='tblwrap'><table>"
+        "<tr><th>language</th><th>metric</th>"
+        "<th>JEPA-Bias (ours)</th><th>faithful AFG-Bias</th>"
+        "<th>Δ (ours − AFG)</th><th>verdict</th></tr>"
+    )
+    body = ""
+    for lang in ("en", "zh"):
+        for metric in H2H_METRICS:
+            blk = h2h.get(lang, {}).get(metric, {})
+            verdict = str(blk.get("verdict", "")).strip().lower()
+            if verdict in ("win", "loss", "tie"):
+                vcls = {"win": "verdict-win", "loss": "verdict-loss",
+                        "tie": ""}[verdict]
+                vcell = f"<span class='{vcls}'>{verdict.upper()}</span>"
+                delta = _hcell(blk, "delta")
+            else:
+                vcell, delta = _PENDING, _PENDING
+            note = (" &mdash; lower is better" if metric == "false_accept"
+                    else "")
+            body += (
+                f"<tr><td>{lang.upper()}</td>"
+                f"<td>{_H2H_LABEL[metric]}{note}</td>"
+                f"<td>{_hcell(blk, 'jepa')}</td>"
+                f"<td>{_hcell(blk, 'afg')}</td>"
+                f"<td>{delta}</td><td>{vcell}</td></tr>"
+            )
+    return head + body + "</table></div>"
+
+
+def final_headline_html(art: Path) -> str:
+    """Render the user-required v2.3 final headline section (ready-to-fill).
+
+    Args:
+        art: Artifacts directory; the optional ``final_v23/
+            final_headline__v23.json`` is loaded when present.
+
+    Returns:
+        HTML section: status banner + F.1 bilingual main results table +
+        F.2 AFG-Bias head-to-head + pre-registered criteria + fill
+        instructions. Placeholder-only when the artifact is absent.
+    """
+    data, src = load_final_headline(art)
+    if data is not None:
+        meta = data.get("meta", {})
+        bits = []
+        if meta.get("seeds"):
+            bits.append(f"seeds: {html.escape(str(meta['seeds']))}")
+        if meta.get("protocol"):
+            bits.append(f"protocol: {html.escape(str(meta['protocol']))}")
+        banner = (
+            "<div class='go'><b>Headline tables FILLED</b> — source artifact "
+            f"<code>{html.escape(str(src))}</code>"
+            + ("； " + "； ".join(bits) if bits else "")
+            + ". Every cell parsed from the artifact — no hand transcription, "
+            "no fabricated numbers.</div>"
+        )
+    else:
+        banner = (
+            "<div class='banner'><b>&#9888; PENDING — the v2.3 pivot "
+            "experiments have NOT run yet</b> (overnight 2026-12-24; nano4 "
+            "login requires the user's OTP). The two tables below are "
+            "READY-TO-FILL templates with the correct rows/columns/metrics. "
+            "NO numbers are invented: every quantitative cell shows "
+            "⟨pending⟩ until the nano4 artifacts land. Existing real anchor "
+            "results (JEPA-Bias on Whisper: EN WS1 §3, ZH WS3 §7.7) stay in "
+            "their own sections under their own protocol labels and are NOT "
+            "copied into this table (same-harness rule, plan A4.4/B2.4)."
+            "</div>"
+        )
+    return "\n".join([
+        "<h2>F. FINAL headline tables (user requirement 2026-12-24) — "
+        "bilingual main results + AFG-Bias head-to-head</h2>",
+        banner,
+        "<h3>F.1 Main results — JEPA-Bias (ours) vs SOTA baselines, "
+        "EN + ZH in ONE table</h3>",
+        "<p class='small'>Datasets: EN = LibriSpeech rare5k held-out (WER "
+        "family); ZH = AISHELL-1 held-out (CER family). Metrics per language: "
+        "hotword recall / F1 / precision / false-accept + overall WER (EN) / "
+        "CER (ZH). Protocol (plan A4.1/A4.2): same bias lists, seeds "
+        "20261221-22-23, deploy target FPR 1%, 3 seeds mean±std, "
+        "N-distractor sweep + anti-FA. Row order: controls, relabeled "
+        "CAR-style baseline, faithful AFG-Bias bilingual reproduction "
+        "(en/zh tracks), ours (JEPA-Bias, green highlight).</p>",
+        final_main_table_html(data),
+        "<p class='small'><b>Row sources</b> — no_gate / always_boost / "
+        "car_style: local WS1 (EN) §3 and WS3 (ZH) §7.7 runs, or the nano4 "
+        "same-harness rerun; <code>afg_en</code>: "
+        "<code>outputs/experiments/afgbias_en/</code> "
+        "(<code>experiments/run_afgbias_en.py</code>); <code>afg_zh</code>: "
+        "<code>outputs/experiments/afgbias_firered/</code> "
+        "(<code>experiments/run_afgbias_firered.py</code>); <code>jepa</code>: "
+        "WS1/WS3 anchors + WS-B multi-backbone runs. Faithful-AFG caveats: "
+        "zh track trains on AISHELL-1 TRAIN only (~150h ≈ 9% of the paper's "
+        "~1720h) = deviation #1 (KeSpeech unobtainable); the paper's "
+        "self-reported numbers (−51.0%/−74.1%) are NEVER entered into this "
+        "table (Tier-3 discipline).</p>",
+        "<h3>F.2 AFG-Bias head-to-head — are we BETTER on precision, recall, "
+        "false-accept?</h3>",
+        "<p><b>The question (user, 2026-12-24):</b> vs the faithful AFG-Bias "
+        "reproduction, is JEPA-Bias better on <b>precision</b>, "
+        "<b>recall</b>, and <b>false-accept</b>? The answer below is filled "
+        "mechanically from the same artifact; until then every verdict is "
+        "⟨pending⟩ — no speculative verdicts.</p>",
+        final_headtohead_html(data),
+        "<p class='small'>Δ = ours − AFG. For precision/recall higher is "
+        "better; for false-accept LOWER is better (marked per row).</p>",
+        "<div class='pending'><b>Pre-registered decision criteria "
+        "(plan §7 — written before the runs; verdicts must follow these, "
+        "not the outcome):</b><ul>"
+        "<li><b>WS-A directional reproduction (per language)</b>: hotword "
+        "recall gain vs no_gate on held-out disjoint words + FA suppression "
+        "(anti-FA ≈ 0, gate+mask as designed). No parity with the paper's "
+        "tables is required (different protocol: our insertion-based e2e vs "
+        "their domain sets).</li>"
+        "<li><b>WS-B versatility</b>: the JEPA gate keeps the precision "
+        "advantage on ≥2 new backbones — FPR@95%TPR −30% or AUC +0.05 vs "
+        "CAR-style, ECE &lt; 0.05. A backbone where transfer fails is "
+        "reported as a boundary result, not hidden.</li>"
+        "<li><b>Honesty red lines</b>: both directions reported as-is; "
+        "paper-self-reported numbers never enter our tables; the carprobe "
+        "0.950/0.971 figures are a frozen-backbone retrieval probe, NOT an "
+        "end-to-end result — label them as such if quoted.</li>"
+        "</ul></div>",
+        "<p class='small'><b>How to fill (after the nano4 runs)</b>: "
+        "(1) collect <code>outputs/experiments/afgbias_en/</code> + "
+        "<code>afgbias_firered/</code> artifacts (+ JEPA anchor numbers); "
+        "(2) write <code>outputs/experiments/final_v23/"
+        "final_headline__v23.json</code> following the schema in "
+        "<code>scripts/ws6_build_final_report.py</code> (keys: "
+        "<code>main_table.&lt;method&gt;.{en,zh}.{recall,f1,precision,"
+        "false_accept,wer|cer}</code> and <code>head_to_head.&lt;lang&gt;."
+        "&lt;metric&gt;.{jepa,afg,delta,verdict}</code>); (3) rebuild: "
+        "<code>python3 scripts/ws6_build_final_report.py --artifacts-dir "
+        "outputs/experiments --out docs/REPORT_V2_FINAL.html</code>. Never "
+        "hand-edit the HTML; never mix protocols in one cell.</p>",
+    ])
+
+
 def build_html(art: Path, generated: str) -> str:
     """Assemble the full final HTML report from the artifact directory.
 
@@ -1512,11 +1812,17 @@ def build_html(art: Path, generated: str) -> str:
         "+ RC1 scale-invariant（960h 确认）——非「scale rescues」非「scale hurts」。<br>"
         "<b>③ 诚实邊界</b>：overall-WER 退化 borderline FAIL @α=4.0（injection-policy U-WER 成本，"
         "非闸校準）；RC1 near-miss 聲學消歧不可行（三點 ≈chance）；CAR 骨架 retrieval 瓶頸"
-        "（R@5 1.0→0.078→0.024→0.0）；word 级 1%FPR 不可行；N=1000 大 N 操作點需重新校準。</div>",
+        "（R@5 1.0→0.078→0.024→0.0）；word 级 1%FPR 不可行；N=1000 大 N 操作點需重新校準。<br>"
+        "<b>④ v2.3 pivot（faithful AFG-Bias 雙語複現 + JEPA 多骨幹）</b>：实验在 nano4"
+        "（需使用者 OTP）——本報告已內建 ready-to-fill 的 bilingual headline 表模板（§F）；"
+        "所有数字待 nano4 产物落地后机械填入（final_v23/final_headline__v23.json），"
+        "绝不手填、绝不造假。</div>",
 
         "<p class='small'>表格註：baseline / related-work 臂（<code>no_gate</code> / <code>always_boost</code> / "
         "CAR heuristic = AFG-Bias 式）列於上方；<b style='color:#3fb950'>我們的方法（JEPA 校準闸，"
         "绿色 highlight 列）置於最下方</b>。</p>",
+
+        final_headline_html(art),
 
         "<h2>0. 設置</h2>",
         f"<p class='small'>seeds: {html.escape(meta_seeds)}；N sweep: [0, 100, 500, 1000]；"
@@ -1679,10 +1985,13 @@ def build_html(art: Path, generated: str) -> str:
         "vs CAR 未校準（utt ECE 0.066–0.094）+ dominant tiers at/near chance（RC1-consistent "
         "boundary）——precision-boundary characterization、非 recall claim；EN P0 n=8 誠實缺口；"
         "WS6 本報告.</li>"
-        "<li><b>Pending（later rounds）</b>："
+        "<li><b>Pending（later rounds）</b>： "
         "WS4 S4.5 stretch（N/model-size scaling）；WS5 S5.3 stretch（Earnings-22/SlideSpeech，"
         "数据资产未构建）；beam decoding（cbias profile 要求，v2.0 greedy-only，如实记录）；"
         "gate scoring 延迟优化（O(N) sliding-window，N=1000 pipeline RTF 2.44）。</li>"
+        "<li><b>Pending（v2.3 pivot — nano4，需使用者 OTP）</b>：WS-A faithful AFG-Bias "
+        "雙語複现（zh FireRedASR track + en track）＋ WS-B JEPA 多骨幹；headline 比較表模板已就緒"
+        "（§F，ready-to-fill——fill 程序見該節）；nano4 turnkey scripts：<code>experiments/slurm/</code>。</li>"
         "</ul></div>",
 
         "<h2>11. Artifacts 與重現</h2>",

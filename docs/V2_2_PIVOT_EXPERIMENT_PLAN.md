@@ -5,6 +5,7 @@
 > **對應**: proposal v2.3（v2.2→v2.3：bilingual scope 修正）＋ `docs/AFG_BIAS_WHISPER_ADAPTATION.md`（被取代的 Whisper 適配，保留為 deviation/ablation）＋ `docs/NOVELTY_VERIFICATION.md`（commit 63099a4）＋ `docs/BASELINE_FAITHFULNESS_AUDIT.md`（commit 25a5cd0）
 > **算力**: GPU1 主力（RTX PRO 6000, 95GB）；GPU0 他人 Qwen4 serve（33–59GB 浮動）——**仅在 serve guard 監控下、VRAM 餘裕足夠時使用**（`experiments/ws3_gpu0_serve_guard.py`，commit 1020c3b/e18e61a）
 > **git 紀律**: 本 pivot 文件任務只碰 `docs/`；另一 subagent 同時在 `experiments/` 工作——push 前一律 `git pull --rebase`
+> **Overnight 2026-12-24 ~22:00–22:1x CST（autonomous cron backstop，local+git only）**: nano4 不可達（login 需使用者 password+OTP）→ 夜間只做 local prep，**未打勾任何實驗 checkbox**（無 GPU 項目新增完成）。① 最終報告 builder 加入 ready-to-fill bilingual headline 表模板（§F：EN rare5k＋ZH AISHELL-1 單一表 main results ＋ AFG-Bias precision/recall/false-accept head-to-head；artifact 缺席時渲染 ⟨pending⟩ placeholder——無造假數字）；② nano4 turnkey scripts committed：`experiments/slurm/`（README＋login-node setup＋CUDA smoke＋data download＋data build＋zh/en AFG-Bias job scripts）＋ runner 路徑 env overrides（`JEPA_FR_MODEL_DIR`/`JEPA_AISH_ROOT`/`JEPA_SEACO_VOCAB`/`JEPA_WHISPER_DIR`，預設值不變、向後兼容；31 unit tests 通過）；③ **全部 GPU 實驗項（A1–A5、B1–B2）＝ pending user return（OTP）**。Morning checklist ＋ honest log：`docs/OVERNIGHT_LOG.md`。
 
 ---
 
@@ -398,6 +399,11 @@ EN-scale smoke feature cache 8/80 中斷點）；KeSpeech 取得性实查（受�
 **计划中（未做，checkbox 见上）**：WS-A zh track 全部实跑（cache/train/eval）；WS-A en track 全部
 实跑（A5.1–A5.4，builder 已 preserved、训练未跑）；WS-B 全部；WS-C P0/P1；KeSpeech 升级重跑
 （若 user 能取得）。
+
+**Overnight prep（2026-12-24 cron backstop，local only——非实验完成项）**：最终报告 §F bilingual
+headline 表模板（ready-to-fill，无造假数字）；`experiments/slurm/` nano4 turnkey scripts；runner
+路径 env overrides（向后兼容）。以上皆 local 工程准备，**不抵扣任何 GPU checkbox**——WS-A/WS-B
+实验项全部 pending user return（nano4 OTP）。详见 `docs/OVERNIGHT_LOG.md`。
 
 **红线**：不 fabricate 数字/引用；論文自報数字（AFG-Bias −51.0%/−74.1%、OSUM 50.5K hr 等）永不进
 我们的结果表（Tier-3 discipline）；对手协议数字与本计划结果分表呈现；carprobe 0.950/0.971 是

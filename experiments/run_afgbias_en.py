@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -86,8 +87,16 @@ def effective_vocab(vocab: dict, n_bias: int) -> dict:
 
 
 def load_asr(device):
+    """Load the frozen Whisper-large-v3 backbone.
+
+    Model dir defaults to ``<repo>/models/whisper-large-v3``; override with
+    env ``JEPA_WHISPER_DIR`` for other machines (e.g. nano4:
+    /work/apoman123/models/whisper-large-v3 — see experiments/slurm/).
+    """
     from whisper_asr import WhisperASR
-    return WhisperASR(REPO_ROOT / "models" / "whisper-large-v3", device=device)
+    model_dir = Path(os.environ.get(
+        "JEPA_WHISPER_DIR", str(REPO_ROOT / "models" / "whisper-large-v3")))
+    return WhisperASR(model_dir, device=device)
 
 
 def load_features(path: Path) -> list[torch.Tensor]:

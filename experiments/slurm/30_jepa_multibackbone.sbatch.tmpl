@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+#SBATCH --job-name=jepa-multibackbone
+#SBATCH --account=MST114506
+#SBATCH --partition=8gpus
+#SBATCH --gres=gpu:1
+#SBATCH --time=48:00:00
+#SBATCH --cpus-per-task=8
+#SBATCH --output=/work/apoman123/logs/jepa_mb_%j.log
+#SBATCH --mail-type=END,FAIL
+# =============================================================================
+# BLOCKED — DO NOT SUBMIT YET (placeholder template, written overnight
+# 2026-12-24).
+#
+# WS-B (JEPA gate x FireRedASR/OSUM/Kimi-Audio) needs the per-backbone
+# injection-layer code from plan §4 B1.1/B1.2 (LLM-ASR logits-domain
+# fusion / AED dyn-vocab paths), which is NOT implemented yet. Two more
+# blockers before this job is real:
+#   1. implement + unit-test the injection layer (B1.1/B1.2);
+#   2. transfer the JEPA encoder (~57M) + disc-head checkpoints from the
+#      old server — they are NOT in this repo.
+#
+# Until then, the JEPA side of the headline table uses the existing
+# WS1 (EN) / WS3 (ZH) anchor results (plan: valid, no rerun needed).
+# This skeleton exists so the morning workflow is obvious once B1 lands.
+# =============================================================================
+set -euo pipefail
+REPO=/work/apoman123/JEPA-Bias
+cd "$REPO"
+
+echo "BLOCKED: WS-B injection layer not implemented (plan B1.1/B1.2);"
+echo "see experiments/slurm/README.md 'Known gaps' #2. Not submitting."
+exit 1
+
+# TODO(B1.1/B1.2): once the injection layer exists, fill in, e.g.:
+# export JEPA_WHISPER_DIR=/work/apoman123/models/whisper-large-v3
+# export CUDA_VISIBLE_DEVICES=0
+# # optional same-harness JEPA anchor reruns (needs transferred checkpoints):
+# .venv-gpu/bin/python experiments/run_v2_core.py --stage all
+# .venv-gpu/bin/python experiments/run_v2_zh.py  --stage all
+# # WS-B multibackbone runner (to be written with B1):
+# .venv-gpu/bin/python experiments/run_jepa_multibackbone.py --stage all
