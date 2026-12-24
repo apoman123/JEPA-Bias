@@ -760,8 +760,9 @@ def eval_harness(args, bb, module, cfg) -> dict:
     anti_refs = [zh_lang.tokenize_zh(it.get("text", ""))
                  for it in anti_items]
     sweep = [(s, n) for s in TRAIN_SEEDS for n in N_SWEEP]
-    # paper Fig-4-style scalability points (single seed, large N)
-    sweep += [(TRAIN_SEEDS[0], n) for n in (500, 1000)]
+    # paper Fig-4-style scalability points (single seed, large N);
+    # 0/100/500/1000/2000 mirrors the JEPA-Bias run_v2_core sweep protocol
+    sweep += [(TRAIN_SEEDS[0], n) for n in (500, 1000, 2000)]
     for seed, n_bias in sweep:
             arm = f"afg_n{n_bias}_s{seed}"
             bias_pos = build_bias_lists_zh_local(pos_items, vocab, n_bias,
