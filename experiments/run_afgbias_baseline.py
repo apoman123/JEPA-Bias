@@ -240,9 +240,9 @@ def stage_cache(args) -> int:
     for i, f in enumerate(feats):
         offs_tr[i + 1] = offs_tr[i] + f.shape[0] * afg.D_DEC
         nv_tr[i] = f.shape[0]
-    np.savez_compressed(cache_dir / "features_train.npz", feats=flat_tr.numpy(),
+    np.savez(cache_dir / "features_train.npz", feats=flat_tr.numpy(),
                         offsets=offs_tr, n_valid=nv_tr)
-    np.savez_compressed(cache_dir / "hdec_train.npz",
+    np.savez(cache_dir / "hdec_train.npz",
                         feats=np.concatenate(h_flat) if h_flat else
                         np.zeros(0, dtype=np.float16),
                         offsets=np.asarray(h_offs, dtype=np.int64),
@@ -257,19 +257,18 @@ def stage_cache(args) -> int:
     train_pool = sorted(set(train_block) | set(vocab["distractors"]))
     tts_root = cfg_l["tts_root"]
     clips = []
+    n_words = 0
     for w in train_pool:
+        if args.limit_tts_words and n_words >= args.limit_tts_words:
+            break
+        got = False
         for v in cfg_l["voices"]:
             m = sorted(tts_root.glob(f"{voice_prefix(v)}__{w}__*.npy"))
             if m:
                 clips.append((w, m[0]))
-    if args.limit_tts_words:
-        seen: dict[str, int] = {}
-        clipped = []
-        for w, p in clips:
-            seen[w] = seen.get(w, 0) + 1
-            if seen[w] <= args.limit_tts_words:
-                clipped.append((w, p))
-        clips = clipped
+                got = True
+        if got:
+            n_words += 1
     tts_waves = [np.load(p).astype(np.float32).reshape(-1) for _, p in clips]
     tts_feats = []
     t0 = time.time()
@@ -297,7 +296,7 @@ def stage_cache(args) -> int:
     for i, f in enumerate(tts_feats):
         offs_tt[i + 1] = offs_tt[i] + f.shape[0] * afg.D_DEC
         nv_tt[i] = f.shape[0]
-    np.savez_compressed(cache_dir / "features_tts.npz", feats=flat_tt.numpy(),
+    np.savez(cache_dir / "features_tts.npz", feats=flat_tt.numpy(),
                         offsets=offs_tt, n_valid=nv_tt)
     tts_pairs = [{"word": w, "feat_idx": i, "span": None}
                  for i, (w, _) in enumerate(clips)]
@@ -334,7 +333,7 @@ def stage_cache(args) -> int:
         for i, f in enumerate(enc):
             of[i + 1] = of[i] + f.shape[0] * afg.D_DEC
             nvv[i] = f.shape[0]
-        np.savez_compressed(cache_dir / f"features_{set_name}.npz",
+        np.savez(cache_dir / f"features_{set_name}.npz",
                             feats=fl.numpy(), offsets=of, n_valid=nvv)
         log(f"[{args.lang}] {set_name} features: {len(enc)} "
             f"({time.time() - t0:.0f}s)")
