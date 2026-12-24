@@ -958,9 +958,13 @@ def train_module(items: list[dict], feats: list[torch.Tensor],
             sw = [cands[t] for t in topk]
             sub_words.append(sw)
             sub_lens.append([len(tix.ids(w)) or 1 for w in sw])
-        # Pad hotword axis to K.
+        # Pad hotword axis to K; subword axis to the batch-max subword count.
         kmax = k
-        sub_pad = torch.zeros(b, kmax, D_MODEL, device=device)
+        lmax_sub = 1
+        for r in range(b):
+            for w in sub_words[r][:kmax]:
+                lmax_sub = max(lmax_sub, len(tix.ids(w)) or 1)
+        sub_pad = torch.zeros(b, kmax, lmax_sub, D_MODEL, device=device)
         sub_len = torch.zeros(b, kmax, dtype=torch.long, device=device)
         for r in range(b):
             for c, w in enumerate(sub_words[r][:kmax]):
