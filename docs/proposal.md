@@ -4,9 +4,9 @@
 | | |
 |---|---|
 | **提案日期** | 2026-12-20 |
-| **版本** | v2.1（完整實驗計畫整合 2026-12-22：應使用者要求，實驗設計扩展為完整計畫——`docs/V2_FULL_EXPERIMENT_PROGRAM.md`（WS1–WS6）：① 多 SOTA 同基準比較（3 層可比性：Tier1 統一 harness 重跑／Tier2 AFG-Bias CAR 條件對齊／Tier3 文獻单独表+caveats）；② bilingual 英文（LibriSpeech rare5k）+ 簡體中文（AISHELL-1，AFG-Bias 同款設定）；③ scaling laws **規模從小做大（9.75h→116h→960h）、最終最大點 = 1k hr data**（§6.7 重構為 v2.0 校準闸 scaling law，Mode B 保留為 RC1 邊界）；④ 完整評測 suite（WER/B-WER/U-WER/anti-context/recall/F1/KER + precision false-accept/FPR@95%TPR/ECE）；⑤ tables/figures + 報告。前版 v2.0（方向重新錨定＋實測整合 2026-12-22：經深度 survey（`docs/RESEARCH_DIRECTION_SURVEY.md`）+ 使用者決策，**重新錨定回 proposal 核心主軸**——「JEPA 校準式預測驗證器做 precision-gated contextual biasing，**加在 SOTA biasing（AFG-Bias 式 CAR retrieval + plug-in 整合）之上**、專攻全場用 heuristic 處理的 **precision/false-accept 瓶頸**（給領域缺的概率原理 + false-accept 率控制）；不重造 recall/retrieval 紅海（BR-ASR/RECAST 已 SOTA）」。v1.5–v1.8 的 Mode B/LM 消歧插曲列為 rigorous 負面/邊界結果（RC1：聲學近錯詞消歧不可行，expB 決定性：pv-nearmiss 0.525、l_disc 平台 0.56）。**實測整合**：Mode A presence 闸有效（disc head present-vs-absent 0.744、utt-gate AUC 0.9877、TPR 0.815–0.90 @ 1% FPR）、CAR 基線已重現（AFG-Bias-style）、E2E 協議修復（b_tokens>0）、校準基建（isotonic/Platt + target-FPR）就緒。前版 v1.8（上下文特徵升级 2026-12-22：查實 pivot「LM/上下文消歧」實作是 phoneme 編輯距離 heuristic（`pivot_protocol.py` `phonesim`/`first_pass_confirmation`）——phonetic 相似分不开 phonetically 等價的近錯詞（掉進 RC1 同坑），hybrid recall 因此掉到 0.12–0.13（gate-only b3u_modea_utt 0.23–0.31）；升级為**真語言/語意上下文特徵**：① linguistic context window（first-pass transcript 插入點週邊 ±K 詞）、② 真 LM 語境適當性分數（pretrained LM，取代 phonesim）、③ 聲學闸×LM 語境融合；新增 near-miss 消歧评测任务；完整实验（E2E＋near-miss＋ablations＋3 seeds＋SOTA）。前版 v1.7（pivot 定案＋expB 決定性診斷 2026-12-22：expB（真 w′-inserted 音訊訓練判別頭、1000 near-miss 負例、零 gate leakage）確認 RC1 根本限制——proper 数据下 pv-nearmiss 仅 0.525、l_disc 平台 0.56（chance 0.693）、表征無分離 w/w′ 的聲學信號，Mode B 声学近错词判别确定走死（五重证据）；pivot 定案为主轴（option A）：Mode A presence 闸（校準、0.74 阳性）＋LM/上下文消歧＋hybrid biasing；E2E Whisper biasing vs SOTA-style baselines（同协议、修 b_tokens=0 bug）、tables+figures 呈现。前版 v1.6（Mode B 根因診斷＋Phase 1 系統性改进 2026-12-22：① 五組診斷（D1–D4 + ED-sweep）定論根因——RC1 聲學等價＋encoder 解析度不足（z_W linear probe 僅 0.54–0.58）、RC2 殘差整窗稀釋（残差差 ~0.03、噪声 std 0.27、ed-1 反向）、RC3 噪声淹没（separation 0.058σ）、CED 与计分脱钩、训练丢弃 578 负例；② Phase 1 四改进已 implement（config-gated、commit 66e7293）——负例纳入＋label-aware margin、判别式验证头（BCE）、音素对齐残差（分段 max pooling）、CED-to-score（s_contrast）；③ 根因诊断见 `docs/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md`、详细实验协议见 `docs/PHASE1_MODEB_EXPERIMENT_PLAN.md`；④ 验证 run 进行中（baseline／improved／improved+CED 并发）。前版 v1.5（實驗後更新 2026-12-22：① Gate 2 go/no-go 已執行——Mode B 未達 CAR+0.03（AUC 9.75h 0.527／116h 0.515、3-seed、§6.7 學習曲線證明 10.7× 規模無改善），觸發 §8 R1 備案；② 論文定位改為 Mode A presence 殘差偵測＋RQ3/RQ4 分析＋hybrid，Mode B 反事實差列為 rigorous 負面結果；③ 新增 §6.7 資料規模學習曲線；④ 投稿主線改 ACL（§10）。前版 v1.4：§4 方法細節＋圖 1–4） |
+| **版本** | v2.2（**Pivot 2026-12-24**：使用者指示「我犯了個錯」——把 AFG-Bias 適配到 Whisper 的決定是錯的。① **忠实 AFG-Bias 複現**（headline baseline 换人）：原骨幹 FireRedASR/OSUM/Kimi-Audio＋web-scale 訓練 AISHELL-1+KeSpeech（≈1720h＝論文訓練規模），在我們的 zh 資料集上跑（AISHELL-1 held-out test、train/test 分离＋speaker-overlap 掃描）——取代 Whisper 適配作忠实基线；Whisper 適配（commits 8f81cdb..bf802d4）**保留為 documented deviation/ablation**（learned cross-modal space 的資料規模限制證據：EN retrieval retr@5 0.35 / zh 0.77 → EN recall-inert，root cause 见 `docs/AFG_BIAS_WHISPER_ADAPTATION.md` §8）；② **新貢獻：JEPA-Bias 多骨幹通用性**——「One calibrated gate, N frozen backbones」（FireRedASR/OSUM/Kimi/Whisper），闸本体 backbone-agnostic，跨骨幹 precision/false-accept 一致性＝versatility 證據表；③ **baseline audit claim rescopes**（`docs/BASELINE_FAITHFULNESS_AUDIT.md`，25a5cd0）：CAR arm＝strawman as AFG-Bias representative → relabel「CAR-style heuristic gate (AFG-Bias-inspired)」、恢复「vs AFG-Bias」措辭前必须先完成忠实複現；ctc_ws_gate/lm_shallow_fusion＝mechanism sound but mislabeled（照 audit 改名＋scope）；JEPA-Bias 自身實驗全部有效（disc-head gate 獨立於 strawman）；④ **novelty 驗證落地**（`docs/NOVELTY_VERIFICATION.md`，63099a4）：verdict NOVEL-as-combination＋四條必引 differentiate（Kwok 2025、Alexandridis 2023、One Gate Two Channels、KWS FA-operating-point line）；「probabilistic guarantee」措辭→「calibrated empirical false-accept control」（除非加 LTT/CRC backing）；P-c framing＝calibrated gate on JEPA representations——残差是 design motivation 非 active signal（我們自己的 P4.2：disc-head 0.98+ carries precision、残差 0.24–0.32 符號反轉）；⑤ 實驗計畫修訂：`docs/V2_2_PIVOT_EXPERIMENT_PLAN.md`（WS-A 忠实複現／WS-B 多骨幹通用性／WS-C 补充實驗；GPU0 serve-guard 下谨慎并行＋GPU1 主力）。前版 v2.1（完整實驗計畫整合 2026-12-22：應使用者要求，實驗設計扩展為完整計畫——`docs/V2_FULL_EXPERIMENT_PROGRAM.md`（WS1–WS6）：① 多 SOTA 同基準比較（3 層可比性：Tier1 統一 harness 重跑／Tier2 AFG-Bias CAR 條件對齊／Tier3 文獻单独表+caveats）；② bilingual 英文（LibriSpeech rare5k）+ 簡體中文（AISHELL-1，AFG-Bias 同款設定）；③ scaling laws **規模從小做大（9.75h→116h→960h）、最終最大點 = 1k hr data**（§6.7 重構為 v2.0 校準闸 scaling law，Mode B 保留為 RC1 邊界）；④ 完整評測 suite（WER/B-WER/U-WER/anti-context/recall/F1/KER + precision false-accept/FPR@95%TPR/ECE）；⑤ tables/figures + 報告。前版 v2.0（方向重新錨定＋實測整合 2026-12-22：經深度 survey（`docs/RESEARCH_DIRECTION_SURVEY.md`）+ 使用者決策，**重新錨定回 proposal 核心主軸**——「JEPA 校準式預測驗證器做 precision-gated contextual biasing，**加在 SOTA biasing（AFG-Bias 式 CAR retrieval + plug-in 整合）之上**、專攻全場用 heuristic 處理的 **precision/false-accept 瓶頸**（給領域缺的概率原理 + false-accept 率控制）；不重造 recall/retrieval 紅海（BR-ASR/RECAST 已 SOTA）」。v1.5–v1.8 的 Mode B/LM 消歧插曲列為 rigorous 負面/邊界結果（RC1：聲學近錯詞消歧不可行，expB 決定性：pv-nearmiss 0.525、l_disc 平台 0.56）。**實測整合**：Mode A presence 闸有效（disc head present-vs-absent 0.744、utt-gate AUC 0.9877、TPR 0.815–0.90 @ 1% FPR）、CAR 基線已重現（AFG-Bias-style）、E2E 協議修復（b_tokens>0）、校準基建（isotonic/Platt + target-FPR）就緒。前版 v1.8（上下文特徵升级 2026-12-22：查實 pivot「LM/上下文消歧」實作是 phoneme 編輯距離 heuristic（`pivot_protocol.py` `phonesim`/`first_pass_confirmation`）——phonetic 相似分不开 phonetically 等價的近錯詞（掉進 RC1 同坑），hybrid recall 因此掉到 0.12–0.13（gate-only b3u_modea_utt 0.23–0.31）；升级為**真語言/語意上下文特徵**：① linguistic context window（first-pass transcript 插入點週邊 ±K 詞）、② 真 LM 語境適當性分數（pretrained LM，取代 phonesim）、③ 聲學闸×LM 語境融合；新增 near-miss 消歧评测任务；完整实验（E2E＋near-miss＋ablations＋3 seeds＋SOTA）。前版 v1.7（pivot 定案＋expB 決定性診斷 2026-12-22：expB（真 w′-inserted 音訊訓練判別頭、1000 near-miss 負例、零 gate leakage）確認 RC1 根本限制——proper 数据下 pv-nearmiss 仅 0.525、l_disc 平台 0.56（chance 0.693）、表征無分離 w/w′ 的聲學信號，Mode B 声学近错词判别确定走死（五重证据）；pivot 定案为主轴（option A）：Mode A presence 闸（校準、0.74 阳性）＋LM/上下文消歧＋hybrid biasing；E2E Whisper biasing vs SOTA-style baselines（同协议、修 b_tokens=0 bug）、tables+figures 呈现。前版 v1.6（Mode B 根因診斷＋Phase 1 系統性改进 2026-12-22：① 五組診斷（D1–D4 + ED-sweep）定論根因——RC1 聲學等價＋encoder 解析度不足（z_W linear probe 僅 0.54–0.58）、RC2 殘差整窗稀釋（残差差 ~0.03、噪声 std 0.27、ed-1 反向）、RC3 噪声淹没（separation 0.058σ）、CED 与计分脱钩、训练丢弃 578 负例；② Phase 1 四改进已 implement（config-gated、commit 66e7293）——负例纳入＋label-aware margin、判别式验证头（BCE）、音素对齐残差（分段 max pooling）、CED-to-score（s_contrast）；③ 根因诊断见 `docs/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md`、详细实验协议见 `docs/PHASE1_MODEB_EXPERIMENT_PLAN.md`；④ 验证 run 进行中（baseline／improved／improved+CED 并发）。前版 v1.5（實驗後更新 2026-12-22：① Gate 2 go/no-go 已執行——Mode B 未達 CAR+0.03（AUC 9.75h 0.527／116h 0.515、3-seed、§6.7 學習曲線證明 10.7× 規模無改善），觸發 §8 R1 備案；② 論文定位改為 Mode A presence 殘差偵測＋RQ3/RQ4 分析＋hybrid，Mode B 反事實差列為 rigorous 負面結果；③ 新增 §6.7 資料規模學習曲線；④ 投稿主線改 ACL（§10）。前版 v1.4：§4 方法細節＋圖 1–4） |
 | **基礎** | Contextual Biasing ASR Survey v3（2026-12-14）§7 開放問題 P2/P3/P6/P9/P11 ＋ 2025–2026 JEPA 語音表徵學習進展 |
-| **引用查證** | 所有文獻出處皆經 arXiv API / ISCA Archive / ACL Anthology 查證（2026-12-20） |
+| **引用查證** | 所有文獻出處皆經 arXiv API / ISCA Archive / ACL Anthology 查證（2026-12-20）；v2.2 新增骨幹/資料集/novelty 必引出處经 GitHub/HF/arXiv/NeurIPS 查证（2026-12-24，見 `docs/NOVELTY_VERIFICATION.md` §10 與 §13 v2.2 新增節） |
 | **狀態** | 提案待審；投稿前需確認各 venue CFP 截稿日 |
 
 ---
@@ -25,6 +25,7 @@
 - **v1.7 更新（pivot 定案 2026-12-22）**：expB 決定性測試（真 w′-inserted 音訊訓練判別頭、1000 near-miss 負例、零 gate leakage）確認 **RC1 根本限制**——即使有 proper 数据，聲學驗證分不开聲學等價的 ed-1/ed-2 近錯詞（pv-nearmiss 0.525、l_disc 平台 0.56/chance 0.693、表征無分離 w/w′ 的聲學信號），Mode B 聲學近錯詞判别確定走死（五重獨立證據：學習曲線／ED-sweep／D1 probe／Phase 1a 三機制／expB）。**pivot 定案為主軸（option A）**：Mode A presence 闸（校準 isotonic/Platt、陽性 0.74 present-vs-absent）決定注入哪些 bias 詞＋**LM/上下文消歧**（語言決定聲學等價候選——「聲學模糊、語言消歧」）＋hybrid biasing；E2E Whisper biasing 評測 vs SOTA-style baselines（no-biasing／CAR／always-boost、同协议、修 b_tokens=0 bug），rigorous 負面結果＋完整診斷鏈入論文（ACL analysis 貢獻），results 以 tables+figures 呈現。
 - **v1.8 更新（上下文特徵升级 2026-12-22）**：查實 pivot「LM/上下文消歧」實作是 **phoneme 編輯距離 heuristic**（`pivot_protocol.py` 的 `phonesim`/`first_pass_confirmation`——拿候选词与 first-pass hypothesis tokens 算 phoneme edit distance，**非真 LM**）。phonetic 相似分不开 phonetically 等價的近錯詞（w vs w′ 正因語音相似才是 near-miss）——掉進 RC1 同坑，這解釋 hybrid recall 掉到 0.12–0.13（gate-only b3u_modea_utt 0.23–0.31）。升级為**真語言/語意上下文特徵**：① **linguistic context window**（first-pass transcript 插入點週邊 ±K 詞，捕捉上下文關係）、② **真 LM 語境適當性分數**（pretrained LM scoring P(w|context)，取代 phonesim，捕捉語意）、③ **聲學闸（Mode A，AUC 0.9877）×LM 語境融合**；新增 **near-miss 消歧评测任务**（context 能否_resolve w vs w′）。完整实验：E2E biasing＋near-miss＋ablations（context on/off、LM type、fusion、window K）＋3 seeds＋SOTA 对比。**这补上「聲學模糊、語言消歧」claim 与实作的落差——语言消歧从此名实相符，并直接 attack RC1（声学等价词靠语言而非声学决定）。**
 - **v2.0 更新（方向重新錨定 2026-12-22）**：經深度 survey + 使用者決策，**重新錨定回核心主軸**——不重造 recall/retrieval 紅海（BR-ASR/RECAST 已 SOTA），而是**把 JEPA 校準式預測驗證加在 SOTA biasing（AFG-Bias 式 CAR retrieval + plug-in 整合）之上，專攻領域公認瓶頸 precision/false-accept**：當今所有 gating 全是 heuristic（AFG-Bias BCE gate、UGPCB entropy gate、Adaptive CATT detector、CTC-WS spotter score）——無一把校准、無 false-accept 概率保證。JEPA-Bias 給這個 gate 缺的**概率原理**：JEPA 條件式預測殘差 → 校準成 P(在場) → 目標 false-accept 率下運行（詳見 §1.2/§3/§4.3）。**實測支撐**：Mode A presence 闸有效（disc head 0.744、utt-gate AUC 0.9877、TPR 0.815–0.90 @ 1% FPR）、CAR 基線已重現、E2E 協議修復（b_tokens>0）、校準基建就緒。**誠實邊界**：near-miss 聲學消歧（RC1，expB 決定性：真 w′-inserted 訓練下 pv-nearmiss 0.525、l_disc 平台 0.56）列為 rigorous 負面/邊界結果入論文——「聲學模糊、語言消歧」在 context informative 時成立、random-background insertion 時信息論為空。
+- **v2.2 更新（pivot 2026-12-24）**：使用者指出「把 AFG-Bias 適配到 Whisper」是錯的——原論文的 CAR/gate riding on **web-scale 預訓練 adapter 幾何**，Whisper 沒有共享跨模態空間，只能用 ~1.3–2.8k 詞contrastive 訓練補空間 → 資料規模限制具現化（EN retrieval retr@5 0.35 → recall-inert；`docs/AFG_BIAS_WHISPER_ADAPTATION.md` §8）。**两個修正**：① **忠实 AFG-Bias 複現改在原骨幹上執行**（FireRedASR 優先 → OSUM → Kimi-Audio；訓練 AISHELL-1+KeSpeech ≈1720h＝論文規模；評估在我們的 AISHELL-1 held-out test，train/test 分离＋speaker-overlap 掃描）——Whisper 適配結果保留為 documented deviation/ablation（learned-vs-inherited space 對照，directly motivate 忠实複現），**不当 headline baseline**；EN 側由 JEPA-Bias（bilingual）覆蓋、AFG-Bias EN 標 OOD caveat（它是 Mandarin 方法）。② **新貢獻：JEPA-Bias 多骨幹通用性**——「One calibrated gate, N frozen backbones」：闸本体（JEPA 表徵判別頭→校準→target-FPR）backbone-agnostic，適配 FireRedASR/OSUM/Kimi/Whisper 只需換注入路徑（logits fusion／動態詞表／span boosting），跨骨幹 precision/false-accept 一致性＝versatility 證據表。**誠實邊界同步落地**（§3.2/§6.3/§6.8）：novelty verdict＝NOVEL-as-combination 但四條必引 differentiate（Kwok 2025 fixed-0.5 P_igen、Alexandridis 2023 uncalibrated frame-gate、One Gate Two Channels「no calibration」、KWS FA-operating-point line——target-FA 在 wake-word 檢測是成熟技術，我們的新颖性 scope 在 biasing injection gating＋校準概率）；「probabilistic guarantee」→「**calibrated empirical false-accept control**」（除非加 LTT/CRC distribution-free backing）；P-c 不过度 claim——残差是 design motivation、disc-head 才是 active signal（我們自己的 P4.2）；baseline audit rescopes——CAR arm relabel「CAR-style heuristic gate (AFG-Bias-inspired)」、**忠实複現完成前禁用「vs AFG-Bias」措辭**。詳見 `docs/V2_2_PIVOT_EXPERIMENT_PLAN.md`。
 
 ---
 
@@ -120,7 +121,7 @@ $$\max \; \text{B-WER 改善} \quad \text{s.t.} \quad \text{U-WER 退化} \le \e
 
 - **H1**：條件式預測殘差比對稱相似度量（餘弦/attention/對比分數）更適合做熱詞在場判別，因為它對「先驗 vs 證據」的一致性有方向性。
 - **H2**：軟接地（soft grounding）訓練的編碼器在同音/近義短語場景優於對比學習或硬集群目標訓練的編碼器，因為它保留聲學模糊性到決策層。
-- **H3**：殘差經校準後可給出概率保證的門控，使 false-accept 率可控，且不犧牲 U-WER（修復 NAM+ 的域外代價）。
+- **H3**：殘差經校準後可給出概率保證的門控，使 false-accept 率可控，且不犧牲 U-WER（修復 NAM+ 的域外代價）。**【v2.2 措辭修正（2026-12-24，`docs/NOVELTY_VERIFICATION.md` §7.2）】**「概率保證」一詞收回：isotonic/Platt 校準＋target-FPR 閾值給的是 **calibrated empirical false-accept control**（實測校準＋操作點實測控制），不是 distribution-free guarantee——後者需要 LTT/CRC 式閾值選定（exchangeability 假設下；stretch 見 pivot plan C3.4）。且需 honest 標註：大 N 下分數飽和的 tie mass 可能超過目標 FPR（WS7：N=1000 tie mass 1.33% > 1% target → rank-rule overshoot 如實報告）。
 
 ---
 
@@ -149,6 +150,13 @@ JEPA 問的是另一個問題：**「假設這個詞真的在裡，給定上下�
 | SpeechJEPA / Audio-JEPA 等 SSL 工作 | 學通用表徵，下游評 SUPERB/X-ARES | 它們不碰 biasing；JEPA-Bias 是第一個把 JEPA 預測機制用作「詞在不在場」判別器的設計，且正面處理 Audio-JEPA 自報的 fine-grained 弱點 |
 
 **Novelty 檢索確認（2026-12-20）**：arXiv/網頁檢索「JEPA × contextual biasing / hotword verification」無任何先例；biasing 文獻中亦無 predictive-coding 式驗證器。投稿前建議再跑一次 arXiv alert 與 jepa.wiki 確認（§8 R4）。
+
+**【v2.2 獨立 novelty 驗證（2026-12-24，`docs/NOVELTY_VERIFICATION.md`，commit 63099a4）】** 對三根柱子逐一分解查證（~14 篇全文＋~20 篇 metadata＋arXiv API Q1–Q9），verdict：**NOVEL as a combination / as an application to contextual biasing——但每個單一 ingredient 都有 adjacent prior art，论文措辭受以下框架約束**：
+1. **P-a 校準 P(在場)**：novel—— surveyed 的 20+ biasing 方法無一做校準（無 ECE/reliability）；最接近的 Kwok 2025（P_igen 是 presence-ish 概率但 decision boundary fixed 0.5、無校準）與 Alexandridis 2023（frame-level「probability of biasing necessary」，uncalibrated、非 per-hotword presence）→ **兩篇必引必 differentiate**。
+2. **P-b target-FPR 控制**：**novel for biasing，但 ingredient 對語音檢測不 novel**——KWS/wake-word 文獻的 FA operating point 是成熟技術（Kumar 2020 two-stage verification、MACR FA/hour 預算、MALEFA、LLM-Synth4KWS c-AUC/FAR<1%）→ 必引，且 claim scope 限於「biasing injection gating＋校準概率」，不得聲稱「語音檢測首創 target-FA 操作點」。One Gate Two Channels（arXiv 2612.26099，2026-12）有 operating-point discipline 但 explicitly「no calibration」——最強對比，必引。
+3. **P-c JEPA predictive verification**：機制應用 novel（無 decoding-time JEPA presence gate 先例；JELAR 是 training-time 表徵監督、殘差 anomaly scoring 在視覺/時序已存在）——**但 framing 必須配合我們自己的 P4.2 ablation**：残差信号弱且符號反轉（AUC 0.24–0.32），**disc-head on JEPA representations 才是 carrying precision 的机制（0.98+）**→ 论文說「calibrated verification gate on JEPA representations」，残差列為 design motivation＋ablated component，**不得暗示殘差在做 work**（否則被自己的消融推翻）。
+4. **「guarantee」措辭**：見 §2.3 H3 修正——改「calibrated empirical false-accept control」或加 LTT/CRC backing。
+5. 檢索limitations照實：非公開工業實踐不可見（大廠內部可能有 calibration/FA budget 而不發表）；「not found」≠「不存在」；**camera-ready 前重跑檢索**（領域速度快：One Gate Two Channels 2026-12 才出現）。
 
 ---
 
@@ -428,6 +436,8 @@ $$p_i = g(r_i), \qquad \text{閾值 } \tau \text{ 由目標 false-accept 率 } \
 ## 6. 實驗設計
 
 > **v2.1 完整實驗計畫**：本節實驗設計依 `docs/V2_FULL_EXPERIMENT_PROGRAM.md` 組織為 6 個工作流（WS1–WS6）：WS1 核心實驗（校準闸 vs heuristic 闸，precision/false-accept）、WS2 多 SOTA 同基準比較（3 層可比性）、WS3 bilingual（英文 rare5k + 簡體中文 AISHELL-1）、WS4 scaling laws（規模從小做大、1k hr 最終最大點）、WS5 完整評測 suite、WS6 tables/figures + 報告。checkbox 隨執行進度更新（核心 Phase 0–6 見 `docs/V2_PRECISION_PLAN.md`）。
+>
+> **v2.2 pivot（2026-12-24）**：新增 §6.8＝忠实 AFG-Bias 複現（原骨幹＋web-scale 訓練）＋ JEPA-Bias 多骨幹通用性＋補充實驗，執行細節見 `docs/V2_2_PIVOT_EXPERIMENT_PLAN.md`；WS1–WS6 既有結果全部有效（JEPA-Bias disc-head gate 獨立於 strawman CAR baseline，audit 確認）。
 
 ### 6.1 研究問題
 
@@ -450,6 +460,13 @@ $$p_i = g(r_i), \qquad \text{閾值 } \tau \text{ 由目標 false-accept 率 } \
 ### 6.3 基線
 
 LM shallow fusion（cbias 下唯一跨模型跨域穩定者，必須打）、CTC-WS、AFG-Bias（復現）、BR-ASR（復現）、VISH、CLAS/NAM+（神經 biasing 代表）、裸 prompt（負控，預期復現幻覺退化）、＋無 biasing base。
+
+**【v2.2 baseline audit rescopes（2026-12-24，`docs/BASELINE_FAITHFULNESS_AUDIT.md`，commit 25a5cd0）】** 已跑 arms 的 claim scope 依 audit 逐條修正（P0，no GPU）：
+- `car_word/car_utt_gate`＝hand-crafted mel-coverage CAR proxy（`car_baseline.py` docstring 自認）——**STRAWMAN as an AFG-Bias representative**。可聲稱「beats a hand-crafted CAR-style heuristic gate」；**不可聲稱「beats AFG-Bias」**。Relabel「CAR-style heuristic gate (AFG-Bias-inspired)」；忠实 AFG-Bias 對比由 §6.8 WS-A（原骨幹複現）補上後才恢复措辭资格。
+- `ctc_ws_gate`＝off-the-shelf CTC alignment-score gate（mechanism 逐行驗證 sound、弱點 genuine 非 bug——pooled-vs-per-row AUC 0.495/0.816 gap＝utterance-level scale swamping），**非** Andrusenko24 的 context-graph spotter＋greedy-comparison 系统（其 precision 机制被 omit）→ relabel「off-the-shelf CTC spotter-score gate (CTC-WS-inspired)」，弱點 claim scope 照 audit §3.1。
+- `lm_shallow_fusion`＝LM-weighted **static** hotword boosting（無 decoding 內 LM scoring、無 prefix constraint、β=8 grid-boundary、2× magnitude mismatch）→ relabel「LM-weighted static hotword boosting (ungated)」；claim scope＝ungated-boosting foil，非 Zhao19/TurboBias/Harding23 受约束版本（P1 修：β 延伸＋anti-inclusive selection＋prefix-constrained variant）。
+- Tier-2（CBCB/Trie/DynVocab/PRISM）＝catalogued only、never run——「multi-SOTA」表述 rescopes 為實際覆盖（{boosting proxy, CTC-score gate, CAR-style gate, controls}），或補做至少一個 Tier-2 才升级措辭；X-LANCE Tier-1 promise 未兑现→demote 或 implement；Dyn Vocab attribution 未驗證→cite 前必查。
+- **JEPA-Bias 自身實驗不受影响**：disc-head gate 的結論獨立於 strawman CAR baseline（audit 明確認可 v2-core 內部對比在 relabeled claims 下有效）。
 
 ### 6.4 指標
 
@@ -628,6 +645,37 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 
 **判讀（pre-registered）**：若 960h 仍 ~0.5 →「規模救不了 Mode B」定論（ed-1 近錯詞對這個驗證器架構是根本性難題），負面結果穩固入論文；若 960h 顯著上升 → 規模在極端處有意義（學習曲線拐點），是另一種有價值的發現。兩種結果都誠實記錄（§5 誠實聲明路線）。這也直接回應 P6（相似短語區分）：Mode B 失敗本身是 P6 結構性難度的證據。
 
+### 6.8 v2.2 Pivot：忠实 AFG-Bias 複現 ＋ JEPA-Bias 多骨幹通用性（2026-12-24）
+
+> 完整執行細節（checkbox、VRAM 預算、里程碑、風險備案、诚实账本）見 **`docs/V2_2_PIVOT_EXPERIMENT_PLAN.md`**。本節是 proposal 層級的定義。
+
+**動機（使用者 pivot，verbatim intent）**：「我犯了個錯」——把 AFG-Bias 適配到 Whisper 是錯的決定。原論文 AFG-Bias 的 CAR/gate riding on **web-scale 預訓練 adapter＋embedding 幾何**；Whisper 無共享跨模態空間，適配版只能用 ~1.3–2.8k 詞 contrastive 訓練自補空間 → 資料規模限制具現化（`docs/AFG_BIAS_WHISPER_ADAPTATION.md` §8：EN retrieval retr@5 0.35 → bias direction 不轉移到未見 BPE 詞 → recall-inert；zh retr@5 0.77 → 會convert）。**修正**：(a) 忠实複現回原骨幹＋原訓練規模執行；(b) JEPA-Bias 的多骨幹通用性升格為貢獻。
+
+#### 6.8.1 WS-A：忠实 AFG-Bias 複現（headline baseline）
+
+- **原骨幹**（優先序）：**FireRedASR**（論文主要骨幹；LLM-L 8.3B＝Encoder-Adapter-LLM、AED-L 1.1B；GitHub FireRedTeam/FireRedASR，Apache-2.0；HF `FireRedTeam/FireRedASR-LLM-L`＋`-AED-L`；LLM-L 需 Qwen2-7B-Instruct）→ **OSUM**（GitHub ASLP-lab/OSUM；Whisper-encoder＋Qwen2-LLM；論文自報 50.5K hr 訓練）→ **Kimi-Audio**（GitHub MoonshotAI/Kimi-Audio；12.5Hz audio tokenizer＋LLM；weights released）。
+- **web-scale 訓練**：**AISHELL-1（~178h，已在手）＋ KeSpeech（NeurIPS 2021 D&B：1542h、27,237 speakers、34 cities、國語＋8 子方言；GitHub tzyll/KeSpeech；⚠ 需 usage agreement）≈ 1720h＝論文訓練規模**。
+- **在我們的資料集上跑**（設計假設，已向使用者 flag）：
+  1. 忠实複現在**中文（AISHELL-1）**上執行——AFG-Bias 是 Mandarin 方法；**EN（LibriSpeech）對它是 out-of-domain** → EN 側由 JEPA-Bias（bilingual）覆蓋，AFG-Bias EN 結果一律標 OOD caveat；
+  2. **train/test 分離**：module 在 AISHELL-1 **TRAIN split**＋KeSpeech 上訓、在 **held-out test**（我們的 AISHELL-1 test set，disjoint）上評——避免 AISHELL-1 leakage；附 speaker-overlap 掃描（AISHELL-1 400 speakers ∉ KeSpeech 訓練池，實測記錄）＋沿用 WS3 詞表 disjoint 紀律；
+  3. **FireRedASR 優先**，OSUM/Kimi 跟進。
+- **忠实度定義**：CAR Eq.1-2（sliding-window token-level max cosine＋max-mean）、HotwordModule（per-hotword LSTM、HotWordAttn/AcousticAttn、GateMLP+BCE λg=0.2）、sparse-mask logits fusion、論文超參起點（α=0.4、K=5、τ=3——τ 是 adapter frame 單位，逐骨幹可能需 recalibration，記錄為 deviation）；**關鍵差异 vs Whisper 適配**：跨模態空間是骨幹 adapter 自带的 web-scale 幾何（inherited），不是我們訓練的 projector（learned）——`afgbias_whisper.py` 的 mechanism 实作（Eq.1-2、module、fusion、unit tests）可复用，只換空間來源。
+- **預 Registered 判據**：① pipeline end-to-end 跑通（paper-scale 訓練＋held-out 評估＋分离断言）；② 方向性複現＝held-out disjoint 詞上 recall 增益 vs no_gate＋FA suppression（anti-FA≈0）；③ web-scale 幾何的 unseen-word retr@5 显著優於 learned-space 基线（0.35/0.77）——**若不然如實記錄**（更深發現：骨幹幾何本身不 transfer 到我們詞表域）；④ **不要求與論文表格数字 parity**（協議不同：我們的 insertion-based e2e vs their domain sets；論文自報 −51.0%/−74.1% 永不进我们的结果表）。
+
+#### 6.8.2 WS-B：JEPA-Bias 多骨幹通用性（NEW CONTRIBUTION）
+
+- **貢獻命題**：「**One calibrated gate, N frozen backbones**」——闸本体（JEPA 表徵判別頭 → isotonic/Platt 校準 → target-FPR 運行點）計算的是「音訊×熱詞」對、**backbone-agnostic**；適配新骨幹只需換 (i) 候選生成来源與 (ii) 注入路徑：LLM-ASR（FireRedASR-LLM/OSUM/Kimi）→ logits fusion／prompt-side；AED（FireRedASR-AED）→ 動態詞表／span boosting（复用 `src/jepa_bias/integration/dyn_vocab.py`）；Whisper → 既有 logits fusion。
+- **證據表**：cross-backbone × {FPR@95%TPR、AUC、ECE、anti-FA、recall}，同一 zh held-out 協議＋同 seeds（20261221-22-23）——versatility claim＝**跨骨幹 precision/false-accept 一致性**（判據沿用 v2 core：FPR@95%TPR −30% 或 AUC +0.05 vs CAR-style、ECE<0.05）。
+- **诚实 scope**：候選生成 per backbone 不同（文內說清每个骨幹的 candidate 來源）；某骨幹 transfer 失敗→boundary result 如實入論文；minimum viable versatility＝FireRedASR＋Whisper（2 骨幹），OSUM/Kimi 覆盖度如实标注。
+
+#### 6.8.3 WS-C：補充實驗（audit＋novelty 落地）
+
+P0 relabel（CAR/CTC/LM arms，§6.3 rescopes）＋ P1 強化（β 延伸、prefix-constrained boosting、CTC first-pass comparison、zh parity、registry hygiene）＋ novelty 措辭落地（§3.2 四條必引、H3「guarantee」修正、P-c framing）＋ stretch：LTT/CRC conformal threshold selection（給 distribution-free backing）。**Whisper 適配結果的論文角色**：deviation/ablation 節——learned-vs-inherited space 對照，directly motivate WS-A。
+
+#### 6.8.4 算力（GPU0＋GPU1）
+
+GPU1（RTX PRO 6000, 95GB）主力；GPU0（他人 Qwen4 serve，33–59GB 浮動）**仅在 serve guard 監控下、VRAM 餘裕足夠時**跑輕量 eval（机制已驗證：`experiments/ws3_gpu0_serve_guard.py`，WS3 期间 serve 全程未受扰）；绝不动 serve。VRAM 估算（runtime 实测为准）：AED-L ~3–4GB、LLM-L ~20GB 級（Qwen2-7B ~15–16GB fp16）、OSUM ~18–22GB 級、Kimi-Audio-7B ~16–18GB 級。本 pivot 文件任務 CPU-only。
+
 ---
 
 ## 7. 成功標準
@@ -641,6 +689,11 @@ NAM+（ICASSP 2023）、CALM（ICASSP 2026）、GLCLAP＋GRPO（阿里 2025-12�
 - **Go/no-go**：M2 結束時若 RQ1 驗證器 AUC 不敵手工 CAR（且 Mode B 也救不回來），觸發 §8 R1 備案（殘差作為輔助信號疊加在現有骨架上），論文定位改為 analysis＋hybrid。**【v1.5 結果 2026-12-22：已觸發——Mode B AUC 0.515–0.527 < CAR 0.599＋0.03＝0.629、present≈nearmiss 無 ≥2σ 間隔；9.75h→116h 學習曲線（10.7×、config-matched、3 seeds）無改善（0.527→0.515，noise 內）。R1 已執行：定位改 Mode A＋analysis＋hybrid。】**
 
 **【v2.0 方向錨定 2026-12-22：經深度 survey + 使用者決策，主軸定為「JEPA 校準式預測驗證加在 SOTA biasing（AFG-Bias 式 CAR + plug-in）之上、專攻 precision/false-accept」。實測狀態：① Mode A presence 闸有效——disc head present-vs-absent 0.744、utt-gate AUC 0.9877、TPR 0.815–0.90 @ 1% FPR（precision-gating 核心能力已驗證）；② Mode B near-miss 聲學消歧確定不可行（RC1，expB 決定性：真 w′-inserted 訓練下 pv-nearmiss 0.525、l_disc 平台 0.56）→ 列為 rigorous 邊界/負面結果；③ CAR 基線（AFG-Bias-style）已重現、E2E 協議修復（b_tokens>0）、校準基建（isotonic/Platt + target-FPR）就緒。RQ1–RQ4 維持如上（precision/false-accept 對 AFG-Bias CAR 的優勢是主判據）；near-miss 相關判據（RQ3 中文同音、Mode B 間隔）降為邊界探索、非主軸成敗。】**
+
+**【v2.2 pivot 成功標準（2026-12-24，開跑前寫死；詳見 `docs/V2_2_PIVOT_EXPERIMENT_PLAN.md` §7）】**
+- **WS-A（忠实複現）**：① faithful pipeline 在 FireRedASR 上 end-to-end 跑通（AISHELL-1 TRAIN＋KeSpeech 訓練、held-out test 評估、train/test 分離＋speaker-overlap 断言通過）；② 方向性複現：held-out disjoint 詞上 hotword recall 增益 vs no_gate＋FA suppression（anti-FA≈0）；③ web-scale adapter 幾何的 unseen-word retrieval retr@5 显著優於 learned-space 基线（Whisper 適配实测 0.35 EN/0.77 zh）——若不然如實記錄為更深發現；④ 不要求與論文表格数字 parity（協議不同）。
+- **WS-B（多骨幹通用性）**：⑤ JEPA-Bias 闸在 ≥2 個新骨幹（FireRedASR＋OSUM/Kimi 其一）上維持 precision 優勢（FPR@95%TPR −30% 或 AUC +0.05 vs CAR-style、ECE<0.05，同 v2 core 判據）→ versatility claim 成立；某骨幹失敗→boundary result 如實入論文。
+- **WS-C（补充）**：⑥ P0 relabel 在 paper draft 前全部完成；所有 claim scope 与 audit verdict 一致；⑦ novelty 四條必引（Kwok 2025、Alexandridis 2023、One Gate Two Channels、KWS FA line）進 related work，「guarantee」措辭按 §2.3 H3 修正处理。
 
 ---
 
@@ -906,6 +959,15 @@ jepa-bias/
 - NAM+（域外代價 +20%）. ICASSP 2023；CBCB 中文同音詞檢測. Interspeech 2024（[ISCA](https://www.isca-archive.org/interspeech_2024/yang24j_interspeech.html)）；anti-context 評測. Zhao et al. 2019（見 survey v3 §9）
 - 完整脈絡見桌面 `contextual_biasing_asr_survey_v3.html`（131 篇論文目錄、§7 開放問題 P1–P11）與 `contextual_biasing_asr_research_proposals.html`（提案 A–F）
 
+### v2.2 新增：骨幹/訓練資料/novelty 必引（2026-12-24 查證：GitHub/HF/arXiv/NeurIPS 均確認存在）
+
+- FireRedASR: Open-Source Industrial-Grade Mandarin Speech Recognition Models from Encoder-Decoder to LLM Integration. [arXiv:2501.14350](https://arxiv.org/abs/2501.14350)；code [github.com/FireRedTeam/FireRedASR](https://github.com/FireRedTeam/FireRedASR)（Apache-2.0）；weights HF `FireRedTeam/FireRedASR-LLM-L`＋`FireRedTeam/FireRedASR-AED-L`（LLM-L 依赖 Qwen2-7B-Instruct）
+- OSUM: Advancing Open Speech Understanding Models with Limited Resources in Academia. [arXiv:2501.13306](https://arxiv.org/pdf/2501.13306)；code [github.com/ASLP-lab/OSUM](https://github.com/ASLP-lab/OSUM)（Whisper-encoder＋Qwen2-LLM）
+- Kimi-Audio Technical Report. [arXiv:2504.18425](https://arxiv.org/abs/2504.18425)；code [github.com/MoonshotAI/Kimi-Audio](https://github.com/MoonshotAI/Kimi-Audio)；weights HF `moonshotai/Kimi-Audio-7B(-Instruct)`（12.5Hz audio tokenizer＋LLM）
+- KeSpeech: An Open Source Speech Dataset of Mandarin and Its Eight Subdialects. NeurIPS 2021 Datasets & Benchmarks（[proceedings](https://datasets-benchmarks-proceedings.neurips.cc/paper_files/paper/2021/hash/0336dcbab05b9d5ad24f4333c7658a0e-Abstract-round2.html)）；[github.com/tzyll/KeSpeech](https://github.com/tzyll/KeSpeech)（1542h、27,237 speakers、34 cities；⚠ usage agreement）
+- Novelty 必引四条（`docs/NOVELTY_VERIFICATION.md` §10 verified citation list）：Kwok et al., Improving Synthetic Data Training for Contextual Biasing Models with a Keyword-Aware Cost Function. Interspeech 2025 (kwok25b)；Alexandridis et al., Gated Contextual Adapters for Selective Contextual Biasing in Neural Transducers. ICASSP 2023；Zheng et al., One Gate, Two Channels. [arXiv:2612.26099](https://arxiv.org/abs/2612.26099)；KWS FA-operating-point line：Kumar, Building a Robust Word-Level Wakeword Verification Network. Interspeech 2020；Zhang et al. (MACR). Interspeech 2026；MALEFA. [arXiv:2604.03689](https://arxiv.org/abs/2604.03689)；LLM-Synth4KWS. Interspeech 2025
+- LTT/CRC backing（若走 guarantee 措辭）：Angelopoulos et al., Learn then Test. [arXiv:2110.01052](https://arxiv.org/abs/2110.01052)；Guo et al., On Calibration of Modern Neural Networks. ICML 2017（[arXiv:1706.04599](https://arxiv.org/abs/1706.04599)）
+
 ---
 
 ## 附錄 A：訓練與推論偽碼
@@ -1037,4 +1099,4 @@ def bias_with_verification(audio, hotword_list, base_asr, verifier,
 
 ---
 
-*JEPA-Bias 論文提案（Markdown 詳細版 v1.4）｜整理：Jarvis（Hermes Agent）｜2026-12-20｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP*
+*JEPA-Bias 論文提案（Markdown 詳細版 v2.2）｜整理：Jarvis（Hermes Agent）｜2026-12-20 起、v2.2 pivot 2026-12-24｜基礎：Contextual Biasing ASR Survey v3 ＋ 2025–2026 JEPA 進展檢索 ＋ novelty/baseline-audit 查證（2026-12-24）｜所有 venue 截稿日為往年慣例推估，投稿前請查官方 CFP*
