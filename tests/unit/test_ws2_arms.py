@@ -1,4 +1,4 @@
-"""Unit tests for the WS2 (multi-SOTA) additions: ws2_arms helpers + the
+"""Unit tests for the WS2 (unified-harness baseline comparison) additions: ws2_arms helpers + the
 run_v2_core pool-extension hook. Pure-CPU only (no models, no GPU)."""
 
 from __future__ import annotations

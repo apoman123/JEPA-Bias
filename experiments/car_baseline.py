@@ -1,4 +1,11 @@
-"""AFG-Bias-style CAR baseline: simplified cosine template gating.
+"""CAR-style heuristic gate (AFG-Bias-inspired): simplified cosine template gating.
+
+DISPLAY NAME (baseline audit §5 P0 relabel, WS-C C1.1): in report tables and
+paper text these arms are "CAR-style heuristic gate (AFG-Bias-inspired)" --
+internal KEYS ``car_word_gate`` / ``car_utt_gate`` are frozen. No claim may
+cast these arms AS AFG-Bias or claim "beats AFG-Bias": the faithful AFG-Bias
+reproduction is WS-A (still running), and comparison-eligibility language
+must not pre-empt it.
 
 Honest status (proposal §6.6.2 Tier-2 discipline): this is NOT the AFG-Bias
 model — its trained cross-modal retrieval space is not public. It is a

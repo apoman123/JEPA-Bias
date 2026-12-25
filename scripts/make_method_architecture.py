@@ -8,7 +8,7 @@ Outputs: docs/figures/method_architecture.{svg,pdf,png}          (vertical, for 
 Landscape layout (PPT-friendly, ~16:9): the proposed method is the centerpiece —
 a dominant orange group (JEPA encoder -> conditional latent prediction with the
 explicit residual computation -> calibration -> calibrated gate -> logits fusion
--> output) with a prominent KEY-NOVELTY banner; the existing AFG-Bias-style CAR
+-> output) with a prominent KEY-NOVELTY banner; the existing CAR-style (AFG-Bias-inspired) CAR
 skeleton is kept concise in a left column clearly marked "EXISTING". Every text
 artist is measured programmatically (canvas / data-range / owner-box extent
 checks) before the landscape files are saved.
@@ -29,7 +29,7 @@ OUT = REPO / "docs" / "figures"
 OUT.mkdir(parents=True, exist_ok=True)
 
 # Okabe-Ito color-blind-safe palette
-BLUE = "#0072B2"      # existing skeleton (AFG-Bias-style CAR)
+BLUE = "#0072B2"      # existing skeleton (CAR-style, AFG-Bias-inspired)
 ORANGE = "#E69F00"    # our contribution (calibrated predictive gate)
 GRAY_E = "#555555"
 GRAY_F = "#F4F4F4"
@@ -105,7 +105,7 @@ arrow(125.5, 121.3)
 # ---------------- Existing group: CAR retrieval ----------------
 group(GX0, 100.5, GX1, 120.8, BLUE)
 ribbon(GX0 + 1.5, 116.8, GX1 - 1.5, 120.3, BLUE, "white",
-       "EXISTING · AFG-Bias-style CAR skeleton")
+       "EXISTING · CAR-style (AFG-Bias-inspired) skeleton")
 rbox(BX0, 102.5, BX1, 115.3, BLUE_F, BLUE, lw=1.3)
 T(CX, 112.6, "CAR retrieval", fontsize=9.5, fontweight="bold", color="#0B4F80")
 T(CX, 109.3, "acoustic-evidence retrieval proposes candidate", fontsize=7.5)
@@ -201,7 +201,7 @@ for ext, kw in [("svg", {}), ("pdf", {}),
 #
 # The proposed method is the centerpiece. Layout (canvas 147 x 81 units,
 # 10 units/inch -> figsize 14.7 x 8.1, ~16:9):
-#   - left column  : EXISTING AFG-Bias-style CAR skeleton, kept concise
+#   - left column  : EXISTING CAR-style (AFG-Bias-inspired) skeleton, kept concise
 #                    (Inputs -> CAR retrieval), clearly marked baseline;
 #                    elbow arrow feeds candidate hotwords into the method.
 #   - orange group : OUR PROPOSED METHOD (dominant, full width) as a
@@ -288,7 +288,7 @@ LT(76.0, 73.9,
 Lrbox(3.0, 30.5, 28.0, 68.0, fc=BLUE, ec=BLUE, lw=1.0, ls=(0, (4, 2)),
       zorder=0, alpha=0.07, rounding=1.8)
 _rb = Lrbox(4.0, 64.6, 27.0, 67.6, BLUE, BLUE, lw=0, rounding=1.0)
-LT(15.5, 66.1, "EXISTING \u00b7 AFG-Bias-style baseline", owner=_rb,
+LT(15.5, 66.1, "EXISTING \u00b7 CAR-style (AFG-Bias-inspired) baseline", owner=_rb,
    fontsize=6.0, fontweight="bold", color="white")
 
 _p = Lrbox(4.3, 50.5, 26.7, 63.0, GRAY_F, GRAY_E)

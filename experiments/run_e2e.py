@@ -6,8 +6,9 @@ protocol, same fusion path):
 - ``b0_no_bias``      frozen Whisper, no biasing (base)
 - ``b1_always_boost`` every bias word boosted (over-biasing negative control,
                       the "inject everything" strategy)
-- ``b2_car_gate``     AFG-Bias-style CAR heuristic gate (simplified
-                      reimplementation) + sparse-mask fusion
+- ``b2_car_gate``     CAR-style heuristic gate (AFG-Bias-inspired;
+                      simplified reimplementation, NOT the faithful
+                      AFG-Bias reproduction) + sparse-mask fusion
 - ``b3_prever``       JEPA-Bias Mode B gate + calibrated target-FPR
                       threshold + sparse-mask fusion
 

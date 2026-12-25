@@ -1,4 +1,11 @@
-"""WS2 (multi-SOTA same-benchmark) experiment runner for the v2.0 program.
+"""WS2 (unified-harness baseline comparison) experiment runner for the v2.0 program.
+
+Naming note (baseline audit §5 P0 / WS-C C1): arm KEYS ``lm_shallow_fusion``
+and ``ctc_ws_gate`` are frozen; DISPLAY names are "LM-weighted static
+hotword boosting (ungated)" and "off-the-shelf CTC spotter-score gate
+(CTC-WS-inspired)" respectively (see ws2_arms.ARM display mapping and
+run_v2_core.ARM_DISPLAY_NAMES). Neither arm supports a "beats <paper
+method>" claim; see ws2_arms docstring for the mandatory disclosures.
 
 Runs the pending S2.1 / S2.3 / S2.5 experiments of
 docs/V2_FULL_EXPERIMENT_PROGRAM.md on the SAME unified harness skeleton as

@@ -1,26 +1,37 @@
-"""WS2 (multi-SOTA same-benchmark) Tier-1 arm implementations + analysis helpers.
+"""WS2 (unified-harness baseline comparison) Tier-1 arm implementations.
 
-Reimplementations of the Tier-1 baselines named in
-docs/V2_FULL_EXPERIMENT_PROGRAM.md S2.1, wired onto the SAME unified
-harness skeleton as the v2 core comparison (same frozen
-Whisper-large-v3 / same bias lists / same seeds / same anti-context /
-same logits-fusion injection / same evaluate_block metrics -- proposal
-§6.6.5). Per the repo's honest-status discipline (car_baseline.py
-precedent), neither arm is the vendor implementation:
+NOTE ON NAMING (baseline audit §5 P0 relabel, WS-C C1): the internal arm
+KEYS below are frozen (result artifacts/JSON key on them); their DISPLAY
+names in report tables / paper text are:
+  - ``lm_shallow_fusion`` -> "LM-weighted static hotword boosting (ungated)"
+  - ``ctc_ws_gate``       -> "off-the-shelf CTC spotter-score gate
+    (CTC-WS-inspired)"
+Neither arm is the vendor implementation, and neither supports a
+"beats <paper method>" claim (audit §2.1/§2.2):
 
-- ``lm_shallow_fusion``: LM-weighted hotword boosting (NGPU-LM /
-  KMP / TurboBias / Harding23-style decoding-side boosting family; NO
-  acoustic verification gate -- that is the point of the contrast).
-  Per-word boost magnitude = beta * relative character-LM weight, with
-  the character LM estimated on LibriSpeech train-clean-100
-  transcripts. Beta is grid-selected by the same F1-minus-anti-FA
-  criterion the harness used for alpha_gate.
-- ``ctc_ws_gate``: CTC word-spotting scores (Andrusenko24-style CTC
+- ``lm_shallow_fusion`` (display: LM-weighted static hotword boosting,
+  ungated): per-word boost magnitude = beta * relative character-LM weight,
+  with the character LM estimated on LibriSpeech train-clean-100 transcripts.
+  Beta is grid-selected by the same F1-minus-anti-FA criterion the harness
+  used for alpha_gate. MANDATORY disclosures (audit §2.1/§3.2): beta=8.0 was
+  selected AT THE GRID BOUNDARY on a subset whose anti_FA was degenerate
+  (criterion collapsed to max-F1), and the arm injects at up to ~2x the
+  magnitude of the other arms (beta=8.0*weight vs alpha=4.0) -- cross-arm
+  comparisons are NOT operating-point-matched. Claim scope: the ungated
+  boosting foil, NOT Zhao19/TurboBias/Harding23-style constrained boosting.
+- ``ctc_ws_gate`` (display: off-the-shelf CTC spotter-score gate,
+  CTC-WS-inspired): CTC word-spotting scores (blank-aware CTC Viterbi
   alignment likelihood over frame posteriors of a pretrained CTC ASR,
-  length-normalized) gating the SAME injection path at the SAME target
-  FPR as the CAR word gate (hybrid 21-candidate calibration split,
-  raw-score quantile) -- a fair Tier-1-style spotter-score gate under
-  the unified protocol.
+  length-normalized) gating the SAME injection path at the SAME target FPR
+  as the CAR word gate (hybrid 21-candidate calibration split, raw-score
+  quantile) -- an adapted spotter-score-gate representative under the
+  unified protocol, NOT Andrusenko24's context-graph + greedy-comparison
+  system. MANDATORY scoping (audit §3.1): the pooled AUC ~0.50 is a GENUINE
+  property of (off-the-shelf base-960h + TTS-inserted domain + pooled
+  absolute-threshold protocol), not a misimplementation -- the per-row
+  spoken-vs-random control AUC is 0.816 (mechanism verified sound); the
+  pooled-vs-per-row gap is utterance-level score-scale swamping. Scope:
+  EN-only (wav2vec2-base-960h is an English model).
 
 Also provides WS2 analysis helpers: the N=2000 distractor-pool
 extension (rare_extra words, deterministic) and the exact McNemar

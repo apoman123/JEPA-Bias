@@ -294,11 +294,14 @@ def glossary_html() -> str:
         ("always_boost", "Boost ALL candidate words (no gating). Recall ceiling (boost "
                          "everything) but heavy precision/U-WER cost (false-accepts + "
                          "interference on unbiased words)."),
-        ("car_word_gate", "AFG-Bias-style CAR heuristic gate (sliding-window cosine "
-                          "similarity), WORD-level scoring (score each candidate word "
-                          "independently)."),
-        ("car_utt_gate", "CAR heuristic gate, UTTERANCE-level aggregation (utt-max "
-                         "presence statistic). Nearly inert at 1% FPR (recall ~ no_gate)."),
+        ("car_word_gate", "CAR-style heuristic gate (AFG-Bias-inspired) — hand-crafted "
+                          "sliding-window cosine similarity, WORD-level scoring (score "
+                          "each candidate word independently). NOT the faithful AFG-Bias "
+                          "(its trained retrieval space is not public; faithful "
+                          "reproduction = WS-A, pending — no 'beats AFG-Bias' claim)."),
+        ("car_utt_gate", "CAR-style heuristic gate (AFG-Bias-inspired), UTTERANCE-level "
+                         "aggregation (utt-max presence statistic). Nearly inert at 1% "
+                         "FPR (recall ~ no_gate)."),
         ("jepa_word_gate", "THIS WORK: JEPA-calibrated predictive verification gate, "
                            "WORD-level scoring. word-level 1% FPR infeasible (score "
                            "saturation) -> diagnostic arm only."),
@@ -353,8 +356,9 @@ def glossary_html() -> str:
         "(see &sect;6: R@5 1.0&rarr;0.0).</p>"
         "<h3>The 6 arms (gate variants)</h3>"
         "<p class='small'>Same skeleton / Whisper / bias list / seeds — only the gate (which "
-        "words to inject) varies. <b>car</b> = AFG-Bias-style heuristic (cosine similarity + "
-        "threshold); <b>jepa</b> = THIS WORK's JEPA-calibrated predictive verification "
+        "words to inject) varies. <b>car</b> = CAR-style heuristic gate (AFG-Bias-inspired; "
+        "cosine similarity + threshold; NOT the faithful AFG-Bias reproduction — WS-A pending); "
+        "<b>jepa</b> = THIS WORK's JEPA-calibrated predictive verification "
         "(calibrated P(present) + target-FPR). <b>word</b> = score each candidate word "
         "independently; <b>utt</b> = utterance-level aggregation (utt-max presence statistic).</p>"
         f"<div class='tblwrap'><table><tr><th>arm</th><th>meaning</th></tr>{arm_rows}</table></div>"
@@ -1143,7 +1147,14 @@ def ws2_md_render(path: Path, ours_headers=("arm", "gate", "arm_a")) -> str:
 
 
 def ws2_multisota_html(art: Path) -> str:
-    """Render the WS2 multi-SOTA same-benchmark section (FINAL — chain complete).
+    """Render the WS2 unified-harness baseline section (FINAL — chain complete).
+
+    Scope note (baseline audit §5 P0 / plan C1.4): this is NOT a "multi-SOTA"
+    comparison — under the unified harness it consists of {LM-weighted static
+    hotword boosting (ungated), off-the-shelf CTC spotter-score gate
+    (CTC-WS-inspired), CAR-style heuristic gate (AFG-Bias-inspired), controls}
+    on EN only. Stronger wording returns only after the WS-A/WS-B faithful
+    comparisons exist.
 
     Parses the FINAL WS2 artifacts (analyze bug fixed in commit 3e77387; the
     chain re-ran analyze + phase L):
@@ -1173,9 +1184,12 @@ def ws2_multisota_html(art: Path) -> str:
         return ""
 
     out = [
-        "<h2>7.6 WS2 多 SOTA 同基準比較（FINAL — chain 完成，S2.1/S2.3/S2.5 全表格落地）</h2>",
-        "<p>目标：在统一 harness/基准线上与多个 SOTA biasing 方法比较（Tier 1 统一 harness 重跑 / "
-        "Tier 2 AFG-Bias CAR 条件对齐 / Tier 3 文献单独表 + caveats）。<b>状态：WS2 chain 已完整"
+        "<h2>7.6 WS2 統一 harness 基準比較（FINAL — chain 完成，S2.1/S2.3/S2.5 全表格落地）</h2>",
+        "<p>目标：在统一 harness/基准线上与已实现的 baseline 家族比较——<b>scope 依 baseline audit "
+        "rescopes（非「multi-SOTA」）</b>：EN＝{LM-weighted static hotword boosting (ungated)、"
+        "off-the-shelf CTC spotter-score gate (CTC-WS-inspired)、CAR-style heuristic gate "
+        "(AFG-Bias-inspired)、controls}；zh＝{CAR-style gate、controls}。忠实 AFG-Bias／Tier-2 "
+        "对比待 WS-A/WS-B 落地后才升级措辞。<b>状态：WS2 chain 已完整"
         "结束（analyze bug 修复 commit 3e77387 → chain 重跑 analyze + phase L）；下面全部为最终"
         "真实结果——S2.1 统一重跑（30 行）、S2.3 全指标套件（40 arm-rows）+ gate-level precision"
         "（13 gates）、S2.5 sweep（40 行）+ paired-bootstrap 120 CIs + exact McNemar 40——直接"
@@ -1185,30 +1199,40 @@ def ws2_multisota_html(art: Path) -> str:
     if lm_beta_p.exists():
         lb = json.loads(lm_beta_p.read_text())
         nsub = lb.get("n_subset", {})
-        out.append("<h3>Tier 1 — LM shallow fusion：β 選擇（real）</h3>")
+        out.append("<h3>Baseline arm 1 — LM-weighted static hotword boosting (ungated)：β 選擇（real）</h3>")
         out.append(
             "<ul>"
             f"<li>β grid {lb.get('grid')} → <b>β={lb.get('beta')}</b> 當選"
             f"（criterion: {html.escape(str(lb.get('criterion', '')))}）。</li>"
             f"<li>子集：pos {nsub.get('pos', '—')} / anti {nsub.get('anti', '—')}、"
             f"n_bias {lb.get('n_bias', '—')}。</li>"
-            "<li><b>诚实笔记</b>：hotword_f1 在最后一个 grid 点（β=8.0，F1 0.336、anti_fa 0.0）仍在上升、"
-            "上界未探——照实记。</li></ul>"
+            "<li><b>诚实笔记（audit §2.1/§3.2 必披露）</b>：① β=8.0 是 <b>grid 邊界當選</b>"
+            "（hotword_f1 在最后一个 grid 点 β=8.0、F1 0.336、anti_fa 0.0 仍在上升、上界未探——"
+            "boundary-selection，非收斂值）；② 選擇 criterion 的小子集 anti_FA 全 0 → 退化為 "
+            "maximize F1；③ <b>magnitude mismatch ~2×</b>：本臂注入達 β=8.0×weight，其他 gated 臂 "
+            "α=4.0——跨臂 recall/B-WER 比較非 operating-point-matched（N=0 時本臂 recall 0.69 "
+            "超過 always_boost 0.3375 即為此故）。claim scope＝ungated-boosting foil，"
+            "非 Zhao19/TurboBias/Harding23 受约束版本。</li></ul>"
         )
 
     if ctc_p.exists():
         ctc = json.loads(ctc_p.read_text())
         cer0 = ctc.get("blank_scan_cer", {}).get("0")
-        out.append("<h3>Tier 1 — CTC-WS spotter gate：sanity（real，4 probe rounds 修复）</h3>")
+        out.append("<h3>Baseline arm 2 — off-the-shelf CTC spotter-score gate (CTC-WS-inspired)：sanity（real，4 probe rounds 修复）</h3>")
         out.append(
             "<ul>"
             f"<li>spotter: {html.escape(str(ctc.get('model', '')))}；blank_id {ctc.get('blank_id', '—')}"
             f"（decode-coherence CER 選 blank=0，CER {cer0}；旧 AUC scan 在 noise 上误选 blank=1 已修）。</li>"
             f"<li>threshold_deploy_fpr {ctc.get('threshold_deploy_fpr', '—')}；per-row spoken-vs-random "
             f"control AUC {ctc.get('control_auc_per_row', '—')}（mechanism gate，验证 sound）。</li>"
-            "<li><b>诚实发现</b>：off-the-shelf wav2vec2-base-960h 在此 insertion benchmark 上 pooled "
-            "query-vs-distractor 判别力 genuinely 弱（0.495-0.57，跨 raw/norm/centered/zscore/rank/sqrtT "
-            "变体）——记入 ctc_hybrid.json + docs、not gated on、not fabricated away。</li></ul>"
+            "<li><b>诚实发现（audit §3.1 scoping——genuine，非 misimplementation）</b>：off-the-shelf "
+            "wav2vec2-base-960h 在此 insertion benchmark 上 pooled query-vs-distractor 判别力 genuinely 弱"
+            "（0.495-0.57，跨 raw/norm/centered/zscore/rank/sqrtT 变体）——記入 ctc_hybrid.json + docs、"
+            "not gated on、not fabricated away。pooled ≈ chance 與 per-row control AUC 0.816 的差距＝"
+            "utterance-level score-scale swamping（绝对 CTC 分數跨語句差數個量級，單一全域閾值無法分離）；"
+            "DP/blank/forward 機件經 per-row 控制 gate 驗證正常。<b>Scope</b>：本臂是 CTC-spotter-score "
+            "gate 的 adapted representative，非 Andrusenko24 原系统（context-graph beam + greedy-comparison "
+            "precision 机制未 port）；base-960h 為 <b>EN-only</b> 模型 → 本臂 EN-only（zh 無对应 CTC spotter）。</li></ul>"
         )
 
     # ---- FINAL WS2 tables: parse artifacts for quantitative injection ----
@@ -1252,8 +1276,10 @@ def ws2_multisota_html(art: Path) -> str:
     # ---- render S2.1 / S2.3 / S2.5 (headings + tables come from artifacts) --
     out.append(ws2_md_render(s21_p))
     out.append(
-        "<p class='small'>S2.1：统一 harness 重跑——2 个 Tier-1 SOTA 臂（lm_shallow_fusion、"
-        "ctc_ws_gate）+ 4 个参考臂（no_gate / always_boost / car_word_gate / jepa_utt_gate）"
+        "<p class='small'>S2.1：统一 harness 重跑——2 个 baseline 臂（lm_shallow_fusion＝"
+        "LM-weighted static hotword boosting (ungated)、ctc_ws_gate＝off-the-shelf CTC "
+        "spotter-score gate (CTC-WS-inspired)）+ 4 个参考臂（no_gate / always_boost / "
+        "car_word_gate＝CAR-style heuristic gate (AFG-Bias-inspired) / jepa_utt_gate）"
         "× N∈{0,100,500,1000,2000}、3 seeds mean±std（30 rows）。参考臂与本报告 §2/§3 主表一致"
         "（同一基准线、同一 harness）。</p>"
     )
@@ -1357,8 +1383,9 @@ def ws2_multisota_html(art: Path) -> str:
 # v2.3 pivot final headline tables (user requirement, 2026-12-24).
 #
 # Two READY-TO-FILL templates rendered into the final report:
-#   (a) bilingual main results table — JEPA-Bias (ours) vs the SOTA
-#       baselines on EN (LibriSpeech rare5k) + ZH (AISHELL-1), ALL IN ONE
+#   (a) bilingual main results table — JEPA-Bias (ours) vs the
+#       unified-harness baselines (+ faithful AFG-Bias rows once WS-A
+#       lands) on EN (LibriSpeech rare5k) + ZH (AISHELL-1), ALL IN ONE
 #       table (recall / F1 / precision / false-accept / WER|CER);
 #   (b) AFG-Bias head-to-head — the explicit answer to "are we BETTER on
 #       precision, recall, false-accept?" vs the faithful reproduction.
@@ -1578,8 +1605,8 @@ def final_headline_html(art: Path) -> str:
         "<h2>F. FINAL headline tables (user requirement 2026-12-24) — "
         "bilingual main results + AFG-Bias head-to-head</h2>",
         banner,
-        "<h3>F.1 Main results — JEPA-Bias (ours) vs SOTA baselines, "
-        "EN + ZH in ONE table</h3>",
+        "<h3>F.1 Main results — JEPA-Bias (ours) vs unified-harness baselines "
+        "(faithful AFG-Bias rows fill after WS-A), EN + ZH in ONE table</h3>",
         "<p class='small'>Datasets: EN = LibriSpeech rare5k held-out (WER "
         "family); ZH = AISHELL-1 held-out (CER family). Metrics per language: "
         "hotword recall / F1 / precision / false-accept + overall WER (EN) / "
@@ -1796,7 +1823,7 @@ def build_html(art: Path, generated: str) -> str:
         "<title>JEPA-Bias v2.0 — Final Report</title>",
         f"<style>{CSS}</style></head><body>",
         "<h1>JEPA-Bias v2.0 — 最終實驗報告（WS6）</h1>",
-        "<p class='small'>JEPA 校準式預測驗證闸 × SOTA biasing（AFG-Bias 式 CAR retrieval + "
+        "<p class='small'>JEPA 校準式預測驗證闸 × CAR-style（AFG-Bias-inspired）retrieval 骨架 + "
         "plug-in 注入凍結 Whisper-large-v3）— precision/false-accept。"
         f"生成時間：{generated}。全部數字直接解析自 server 實際產物"
         "（<code>v2_summary__v2.md</code> / <code>gate_metrics__v2.json</code> / "
@@ -1819,7 +1846,7 @@ def build_html(art: Path, generated: str) -> str:
         "绝不手填、绝不造假。</div>",
 
         "<p class='small'>表格註：baseline / related-work 臂（<code>no_gate</code> / <code>always_boost</code> / "
-        "CAR heuristic = AFG-Bias 式）列於上方；<b style='color:#3fb950'>我們的方法（JEPA 校準闸，"
+        "CAR-style heuristic gate（AFG-Bias-inspired；非忠实複現——WS-A pending）列於上方；<b style='color:#3fb950'>我們的方法（JEPA 校準闸，"
         "绿色 highlight 列）置於最下方</b>。</p>",
 
         final_headline_html(art),
@@ -1976,7 +2003,9 @@ def build_html(art: Path, generated: str) -> str:
         "（unified protocol 重放 cross-validation + conditions ledger + metrics audit + RTF "
         "實測；S5.3 stretch 照實 pending）</b>；<b>WS3 S3.3 双语实验完成（§7.7）</b>——zh AISHELL-1 同协议、"
         "校準闸 precision/false-accept 优势在中文复现（jepa_utt e2e recall 0.544、anti-FA 0.000、双语方向一致）；"
-        "<b>WS2 多 SOTA 完成（§7.6）</b>——统一 harness 重跑（β=8.0 选择、CTC-WS sanity）+ "
+        "<b>WS2 統一 harness baseline 比較完成（§7.6；audit-rescoped scope＝{LM-weighted static "
+        "boosting (ungated), CTC spotter-score gate, CAR-style gate, controls}，非 multi-SOTA——"
+        "忠实 AFG-Bias 对比待 WS-A）</b>——统一 harness 重跑（β=8.0 boundary 选择、CTC spotter sanity）+ "
         "最终 S2.1/S2.3/S2.5 全表格（30+40+13 行、sweep 40 行、paired-bootstrap 120 CIs、"
         "McNemar 40）+ Tier-3 引用表（21 条）落地；<b>WS7 homophone-stress 完成（§7.5 子節）"
         "</b>——EN/zh tiered 同音/近音 distractor stress（≤20/target、3 seeds、6 臂、"

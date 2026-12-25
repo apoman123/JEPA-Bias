@@ -13,9 +13,12 @@ same seeds / same anti-context; ONLY the gate varies -- proposal §6.6.5):
 Arms (the P3.2 comparison):
     no_gate        frozen Whisper, no biasing (base)
     always_boost   every candidate injected (over-biasing negative control)
-    car_word_gate  heuristic word-level CAR threshold at target FPR
-                   (AFG-Bias-style; pivot s3 convention -> hyps cache reuse)
-    car_utt_gate   heuristic utterance-level CAR-max threshold at target FPR
+    car_word_gate  CAR-style heuristic gate (AFG-Bias-inspired; hand-crafted
+                   mel-coverage proxy, NOT the faithful AFG-Bias reproduction
+                   -- that is WS-A, pending) at target FPR
+                   (pivot s3 convention -> hyps cache reuse)
+    car_utt_gate   CAR-style heuristic gate (AFG-Bias-inspired), utterance-level
+                   max threshold at target FPR
     jepa_word_gate Mode-A disc head -> isotonic calibration -> P(present)
                    (CalibratedGate target-FPR decision, repo asset)
     jepa_utt_gate  utt-max disc statistic -> isotonic P(insertion); raw-space
@@ -24,9 +27,12 @@ Arms (the P3.2 comparison):
 
 Decision discipline: utterance-level gates threshold the RAW statistic at the
 per-N calibration split (isotonic is a step function; probability-space
-decisions invert the FPR guarantee via plateaus -- pivot smoke lesson). The
-word-level JEPA arm routes decisions through the fitted CalibratedGate
-(probability semantics, the proposal's P(present) guarantee).
+decisions undermine the calibrated empirical false-accept control via
+plateaus -- pivot smoke lesson). The word-level JEPA arm routes decisions
+through the fitted CalibratedGate (probability semantics; the claim is
+calibrated empirical false-accept control, NOT a distribution-free
+probabilistic guarantee -- LTT/CRC threshold selection is future work,
+plan C3.4).
 
 Word-list isolation (hard clause): calibration uses GATE-block words
 (pivot_cal set); e2e uses e2e-block words; the disc head was trained on
@@ -81,6 +87,21 @@ ARMS = (
     "jepa_word_gate",
     "jepa_utt_gate",
 )
+
+# Display names for report tables / paper text (baseline audit §5 P0 relabel,
+# WS-C C1). INTERNAL ARM KEYS above are FROZEN -- result artifacts, JSON and
+# configs key on them; only DISPLAY labels change.
+ARM_DISPLAY_NAMES = {
+    "no_gate": "no_gate (control)",
+    "always_boost": "always_boost (control)",
+    "car_word_gate": "CAR-style heuristic gate (AFG-Bias-inspired), word-level",
+    "car_utt_gate": "CAR-style heuristic gate (AFG-Bias-inspired), utterance-level",
+    "jepa_word_gate": "JEPA-calibrated gate (ours), word-level",
+    "jepa_utt_gate": "JEPA-calibrated gate (ours), utterance-level",
+    # WS2 unified-harness baseline arms (experiments/ws2_arms.py):
+    "lm_shallow_fusion": "LM-weighted static hotword boosting (ungated)",
+    "ctc_ws_gate": "off-the-shelf CTC spotter-score gate (CTC-WS-inspired)",
+}
 GATED_ARMS = ("car_word_gate", "car_utt_gate", "jepa_word_gate", "jepa_utt_gate")
 
 SEEDS_DEFAULT = (20261221, 20261222, 20261223)
