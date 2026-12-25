@@ -36,4 +36,9 @@ export JEPA_SEACO_VOCAB=$REPO/data/vocabs/seaco_aishell1
 export PYTHONPATH=/work/apoman123/FireRedASR
 export CUDA_VISIBLE_DEVICES=0
 
-.venv-gpu/bin/python experiments/run_afgbias_firered.py --stage all
+# H200 141GB VRAM policy (plan §6.1): fill VRAM with a LARGE batch (target ~85% util).
+# Default 64 (8x the old batch=8, which was for the 95GB card). Override w/o editing:
+#   JEPA_BATCH=128 sbatch --account=MST114506 experiments/slurm/20_afgb_zh_firered.sbatch
+# After launch, check the job log for memory-allocated; scale up if VRAM underused, down if OOM.
+JEPA_BATCH="${JEPA_BATCH:-64}"
+.venv-gpu/bin/python experiments/run_afgbias_firered.py --stage all --batch "$JEPA_BATCH"

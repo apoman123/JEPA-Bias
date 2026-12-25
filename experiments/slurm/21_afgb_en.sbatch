@@ -31,4 +31,8 @@ cd "$REPO"
 export JEPA_WHISPER_DIR=/work/apoman123/models/whisper-large-v3
 export CUDA_VISIBLE_DEVICES=0
 
-.venv-gpu/bin/python experiments/run_afgbias_en.py --stage all
+# H200 141GB VRAM policy (plan §6.1): fill VRAM with a LARGE batch (target ~85% util).
+# Default 64 (old batch=8 was for the 95GB card). Override: JEPA_BATCH=128 sbatch ...
+# After launch, check the job log memory-allocated; scale up if VRAM underused, down if OOM.
+JEPA_BATCH="${JEPA_BATCH:-64}"
+.venv-gpu/bin/python experiments/run_afgbias_en.py --stage all --batch "$JEPA_BATCH"

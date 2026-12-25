@@ -21,7 +21,8 @@
 ## CRITICAL flags (learned the hard way)
 - **EVERY Slurm command REQUIRES `--account=MST114506`** (srun/sbatch/salloc). Omitting it → `ERROR: No project ID was assigned`. (Project name: 子流型分解於多模態多任務電腦視覺基礎模型之研究; SU_BALANCE ~48828.)
 - **Partitions**: `dev` (MaxTime **1h**), `8gpus` (**2 days**), `16gpus` (**2 days**). All nodes = **8× H200 (141GB each)**, 112 CPUs, ~1.9TB RAM; 149 nodes total.
-- **GPU efficiency**: request **1–2 GPUs per job** (a 7B backbone fits one H200) and let Slurm pack many small jobs across nodes — do NOT grab 8-GPU nodes for single-GPU work.
+- **GPU efficiency (job shape)**: request **1–2 GPUs per job** (a 7B backbone fits one H200) and let Slurm pack many small jobs across nodes — do NOT grab 8-GPU nodes for single-GPU work.
+- **⭐ H200 VRAM/batch policy (plan §6.1 — user directive 2026-12-25)**: H200 = **141GB VRAM**. **Scale batch sizes UP to fill VRAM (target ~85% util ≈ 115–125GB)** — the runners' `--batch` default of **8** was tuned for the old 95GB RTX PRO 6000 and wastes ~80% of an H200 (slow training = burning SU balance). Slurm scripts `20`/`21` now pass `--batch ${JEPA_BATCH:-64}`; raise (`JEPA_BATCH=128`/`256` sbatch …) or lower (on OOM) after watching `nvidia-smi` / memory-allocated in the job log. Applies to **training AND decode/eval** batches. Low VRAM util = wasted money.
 - **Login node**: NO GPU; do NOT run compute there; do NOT watch/loop `squeue` (admin lockout) — use `#SBATCH --mail-type=END,FAIL` + checkpointing.
 - **No `sudo apt`** — use the uv/conda env (`.venv-gpu` is ready) or miniconda module.
 - `srun` interactive jobs are tied to the SSH session (die if it drops); prefer `sbatch` for anything meant to outlive the session.

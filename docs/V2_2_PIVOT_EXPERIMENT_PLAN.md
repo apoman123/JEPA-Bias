@@ -307,23 +307,41 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 
 ---
 
-## 6. GPU 并行化計畫（GPU0 + GPU1）
+## 6. 算力與 GPU 使用策略（nano4 H200 — 現行）
 
-| 資源 | 用途 | 紀律 |
-|---|---|---|
-| **GPU1**（RTX PRO 6000, 95GB） | 主力：WS-A 訓練/评估、WS-B 骨幹實驗 | 現行纪律不变（`CUDA_VISIBLE_DEVICES=1`） |
-| **GPU0**（他人 Qwen4 serve，33–59GB 浮動） | **谨慎**：仅 serve guard 监控下、free VRAM 餘裕足夠時跑輕量 eval/inference | 复用 `experiments/ws3_gpu0_serve_guard.py`（pause/resume 机制已验证：WS3 期间 serve 全程未受扰）；launch 前 nvidia-smi 检查；**绝不动 serve** |
+> **算力已迁移至 nano4**（NCHC 晶創26：每節點 8× NVIDIA **H200 141GB VRAM**、112 CPUs、~1.9TB RAM；Slurm 排程、account `MST114506`、分區 `dev`(1h)/`8gpus`(2d)/`16gpus`(2d)、149 節點）。
+> 旧本地 server 的 GPU0/GPU1（RTX PRO 6000 95GB + Qwen4 serve guard）分段為**歷史記錄、已被 nano4 取代**（本地 GPU1 已清空、GPU0 serve 保留未動）。
 
-**VRAM 预算（估算，runtime 以 nvidia-smi 实测为准——不写死数字进论文）**：
+### 6.1 ⭐ H200 VRAM 運用 / batch size 政策（經費效率優先 — 使用者指示 2026-12-25）
+
+**核心原則：H200 有 141GB VRAM，batch size 要開到填滿 VRAM（目標 ~85% 運用率 ≈ 115–125GB），不要用 Small batch 浪費昂貴算力。**
+
+- **Backbone 全部 frozen、相對 VRAM 很小**：FireRedASR-LLM-L ~20GB、OSUM ~18–22GB、Kimi-Audio-7B ~16–18GB、Whisper-large-v3 ~4–6GB、JEPA encoder(~57M) 可忽略 → 每张 H200 有 **~110–120GB 空餘**給 activation / batch / module 訓練。
+- **❌ 不要用保守的 `--batch 8` 預設值**（那是舊 95GB RTX PRO 6000 時代調的）——在 141GB H200 上只用到 ~20–30GB、**浪費 ~80% VRAM + 拖慢訓練 = 燒經費**（SU_BALANCE ~48828，H200 時間很貴）。
+- **✅ Batch 縮放程序**（訓練 + decoding/eval 都適用）：
+  1. 起始中等 batch（例如 32–64）；
+  2. 监控 `nvidia-smi` 或 `torch.cuda.max_memory_allocated()`；
+  3. 逐步上调（64 → 128 → 256 → …）直到 **VRAM 運用率 ~85%（~115–125GB）或吞吐停滯**；
+  4. OOM 就退一格；把最终 batch 写进 Slurm 脚本 / runner 參數（可重現）。
+- **訓練端**（AFG enhancement module、JEPA verifier/projector、encoder pretrain）：frozen backbone + 小 module → 大 batch 通常安全且更快；若有效 batch 設 Changes 很大，確認 LR/convergence（必要時 linear scaling rule）。
+- **Decoding/eval 端**（`transcribe`/`scoring` 的 batch_size，多處硬編碼 8）：同样上调；大 decode batch 显著加快 eval。
+- **Slurm 作业形状**：每个作业 `--gres=gpu:1`（一张 H200 就够放 backbone+module+大 batch）+ 让 Slurm packing 多个 1–2 GPU 小作业到 149 节点（不抢 8-GPU 整节点做单卡工作）；**batch size 是作业内的 VRAM 運用槓桿**，不是靠多卡。
+- **送訓練作业前必 check**：batch 已缩放到填 VRAM（看作业 log 的 memory allocated / nvidia-smi）。低運用率 = 燒錢。
+
+### 6.2 VRAM 预算（估算，runtime 以 nvidia-smi 实测为准——不写死数字进论文）
 - FireRedASR-AED-L（1.1B fp16）：~3–4GB ＋ features
 - FireRedASR-LLM-L（Qwen2-7B fp16 ~15–16GB ＋ encoder 710M ~2GB ＋ KV cache）：~20GB 級
 - OSUM（Whisper-large encoder + Qwen2-LLM）：~18–22GB 級（估算）
 - Kimi-Audio-7B：~16–18GB 級（估算）
 - JEPA encoder（~57M）＋ disc head：可忽略；Whisper-large-v3：~4–6GB
 - AFG/JEPA module 訓練（frozen backbone + 小 module）：backbone 推理显存 + module 訓練開銷
+- **→ 以上 backbone 都遠低於 141GB；剩餘 ~110GB+ 就是留給大 batch / activations 的空間（見 6.1）**
 
-**并行策略**：WS-A（zh FireRedASR 训练/评估＋**en track（v2.3）**）住 GPU1；WS-C relabel（C1/C3/C4）纯 CPU 立即做；
-WS-B 整合开发 CPU-first、实验错峰上 GPU；GPU0 只跑 guard 下的 eval 類工作负载。
+### 6.3 并行策略（nano4 Slurm）
+- WS-A：zh FireRedASR 訓練/評估（`experiments/slurm/20`）＋ en track（`21`）各送一個 1-GPU 作业；
+- WS-B（多骨幹）：整合开发 CPU-first、实验错峰上 1-GPU 作业；
+- WS-C relabel（C1/C3/C4）纯 CPU 立即做；
+- 多个 1–2 GPU 小作业让 Slurm packing 到 149 节点；每个作业内用大 batch 填滿 141GB VRAM（6.1）。
 
 ---
 
