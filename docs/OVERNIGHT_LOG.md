@@ -507,3 +507,19 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - Git: pull --rebase clean; local main still 1 ahead of origin
   (acdd079) — parent please `git -C /home/apoman123/JEPA-Bias push origin
   main`. This entry committed; push likely blocked by cron policy.
+
+## Run 10 — 2026-12-26 04:33 CST (monitoring backstop)
+- All healthy, unchanged since run 9 (~1h ago): no run_afgbias processes;
+  GPU1 idle (2 MiB, 0%); GPU0 (foreign serve) untouched.
+- ZH: complete since ~01:44 CST; numbers still anomalous (afg CER
+  115–134%, recall ~4% vs paper ~76–88%) — diagnosis still outstanding
+  (parent/Edith). No comparison_zh* file; final_v23 absent.
+- EN: complete since 23:56 CST; artifacts intact
+  (comparison_en_scale.md/.csv, 105 rows).
+- Git: pull --rebase clean, up to date with origin; local main now 2
+  ahead (acdd079 run-8 log, 1bea0c6 run-9 log) — parent please
+  `git -C /home/apoman123/JEPA-Bias push origin main`. This entry
+  committed; push likely blocked by cron policy.
+- Note: untracked scratch file experiments/_afgb_diag.py (dated
+  2026-12-24, gate/bias-flip diagnostic) remains uncommitted —
+  pre-existing, left as-is; no plan checkboxes touched.
