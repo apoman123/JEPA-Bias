@@ -330,3 +330,55 @@ stays local — on return: `git -C /home/apoman123/JEPA-Bias push origin
 main`. Note: the overnight commits of runs 1–3 all reached origin/main
 without observed user action (actor unverified), so this may resolve the
 same way.
+
+## 2026-12-25 23:25 CST — backstop run 5 (first WS-A LIVE monitoring run on local 551a-t)
+
+Platform per directive: `ssh apoman@192.168.39.171` (key auth, no OTP);
+GPU1 = RTX PRO 6000 Blackwell 97887 MiB; GPU0 = Qwen4 serve — untouched.
+**Server logs run on UTC; CST = UTC+8** (a `[exp 15:24]` log line =
+23:24 CST) — don't misread staleness.
+
+### Both tracks ALIVE, zero errors, no intervention
+
+`ps`: zh PID 310384 (`run_afgbias_firered.py --stage all --batch 64`),
+en PID 310385 (`run_afgbias_en.py --stage all --batch 32`) — both
+started 22:22 CST (the batch-escalation restart per `6c220e7`). Grep for
+Traceback/OOM/CUDA-error/RuntimeError over both full logs: **0 hits**.
+
+### Stage status (from logs + artifacts, all live-read)
+
+- **zh** (batch 64): smoke ✓ 22:22:42 (TF top-1 agreement 6/6) →
+  carprobe ✓ 22:22:53 (**retr@5=0.950 / AUC=0.971**, identical to
+  pre-restart → determinism ✓; `carprobe.json` written by this run) →
+  **cache RUNNING**: shard 10 done 23:24:59, ~5.6 min/shard @ 10k utts
+  (shards 0+2 pre-existing, skipped). Total shard count not printed in
+  log — cache-finish ETA unknown from logs alone. Then train → eval →
+  analyze.
+- **en** (batch 32): cache skip ✓ → trainproj ✓ 22:29:37 (424s, 12
+  epochs, loss 4.5954→0.6610, best val_auc **0.9826 @ ep3**; loss
+  trajectory identical to pre-restart ✓) → taucal ✓ (**tau=4, AUC=0.9713**
+  → `taucal.json`) → **trainmod STARTED 23:23:48** after 53 min TTS-pseudo
+  build (19040 items, 18740 TTS pseudo, pool=4685). Remaining: alpha →
+  score → e2e → analyze.
+
+### VRAM (GPU1)
+
+Total 27.6 GB / 97.9 GB (28%), util 76%; per-process: zh 19.2 GB (cache
+encoding), en 8.9 GB (trainmod just started — peak not yet visible).
+§6.1 heavy-stage target ~78 GB: **watch en trainmod VRAM peak next run**;
+if it stays far under target, note "could scale batch further" (no
+self-restart per policy). GPU0 (PID 285739, 49.5 GB) = serve, untouched.
+
+### Housekeeping
+
+- `git pull --rebase`: already up to date; HEAD == origin/main ==
+  `6c220e7` (pivot + escalation commits already on origin — same
+  unobserved-actor pattern as runs 1–3). Working tree clean except the
+  known untracked leftovers (`_*` scratch + `v2_phase4_ablations/` +
+  `v2_ws5_suite/`) — untouched.
+- No plan checkboxes touched: cache + trainmod in progress = nothing
+  completed. No `final_v23/` artifacts yet (expected — both tracks
+  incomplete).
+- Honesty: every number above came from this run's live ssh reads (ps,
+  nvidia-smi, log tails/heads, artifact jsons). Nothing fabricated; cache
+  total-shard count explicitly marked unknown rather than guessed.
