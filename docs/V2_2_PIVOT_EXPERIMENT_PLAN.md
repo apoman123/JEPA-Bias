@@ -7,6 +7,7 @@
 > **git 紀律**: 本 pivot 文件任務只碰 `docs/`；另一 subagent 同時在 `experiments/` 工作——push 前一律 `git pull --rebase`
 > **Overnight 2026-12-24 ~22:00–22:1x CST（autonomous cron backstop，local+git only）**: nano4 不可達（login 需使用者 password+OTP）→ 夜間只做 local prep，**未打勾任何實驗 checkbox**（無 GPU 項目新增完成）。① 最終報告 builder 加入 ready-to-fill bilingual headline 表模板（§F：EN rare5k＋ZH AISHELL-1 單一表 main results ＋ AFG-Bias precision/recall/false-accept head-to-head；artifact 缺席時渲染 ⟨pending⟩ placeholder——無造假數字）；② nano4 turnkey scripts committed：`experiments/slurm/`（README＋login-node setup＋CUDA smoke＋data download＋data build＋zh/en AFG-Bias job scripts）＋ runner 路徑 env overrides（`JEPA_FR_MODEL_DIR`/`JEPA_AISH_ROOT`/`JEPA_SEACO_VOCAB`/`JEPA_WHISPER_DIR`，預設值不變、向後兼容；31 unit tests 通過）；③ **全部 GPU 實驗項（A1–A5、B1–B2）＝ pending user return（OTP）**。Morning checklist ＋ honest log：`docs/OVERNIGHT_LOG.md`。
 > **Execution 2026-12-25（nano4 live — OTP 登入成功）**: repo @ `5250a8c`（含 §6.1 batch 政策）；Slurm pipeline 已启动：**1122112** data download（RUNNING、8gpus/8h — librispeech convert resume + AISHELL-1 OpenSLR-33 全链 + verify + vocabs + selfbuilt + 1500 热词表）、**1122113** setup（models：FireRedASR-LLM-L+Qwen2-7B、Whisper-v3、clone、piper、8gpus/4h）、**1122109** CUDA smoke（dev、PENDING）。nano4 新规：所有分区都要求 `--gpus-per-node=N`（连 CPU 作业也要）。Next：02_data_build → 20/21 实验（`--batch 64`、§6.1）→ artifacts → `final_headline__v23.json` → §F 填数 → report rebuild；WS-C（CPU）并行。
+> **Execution update 2026-12-25 ~13:15**: ✅ setup（1122113）完成（FireRedASR-LLM-L 18G + Whisper-v3 24G + FireRedASR/SeACo clone + piper EN/ZH voices）；✅ CUDA smoke（1122220）通過（H200 + torch 2.11.0+cu128 + matmul OK）；🔄 1122112 data-dl RUNNING（librispeech convert 中）；chain 已排：1122231 02_data_build（afterok:1122112）→ 1122232 20_afgb_zh + 1122233 21_afgb_en（afterok:1122231、`--batch 64`）。✅ WS-C C1/C3/C4 完成（subagent deleg_dbdb18f2；commits f5ecc1b/7145c1d/e16723b/7525da3；281 unit tests pass；C1.1-C1.4、C3.1-C3.3、C4.1 checkbox 已打勾；C3.4 LTT/CRC 仍 stretch 未做）。
 
 ---
 
@@ -268,13 +269,13 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 ## 5. Workstream C — 補充實驗（WS-C）【audit + novelty 落地】
 
 ### C1. P0 relabel（baseline audit §5，no GPU，先做）
-- [ ] **C1.1** `car_word/car_utt_gate` → 「CAR-style heuristic gate (AFG-Bias-inspired)」；
+- [x] **C1.1** `car_word/car_utt_gate` → 「CAR-style heuristic gate (AFG-Bias-inspired)」；
       所有「vs AFG-Bias」claim 移除（忠实複現 WS-A 完成後才恢复 AFG-Bias 對比资格）
-- [ ] **C1.2** `ctc_ws_gate` → 「off-the-shelf CTC spotter-score gate (CTC-WS-inspired)」；
+- [x] **C1.2** `ctc_ws_gate` → 「off-the-shelf CTC spotter-score gate (CTC-WS-inspired)」；
       弱點 claim scope 照 audit §3.1（genuine weakness，非 misimplementation）
-- [ ] **C1.3** `lm_shallow_fusion` → 「LM-weighted static hotword boosting (ungated)」；
+- [x] **C1.3** `lm_shallow_fusion` → 「LM-weighted static hotword boosting (ungated)」；
        disclose β boundary-selection + 2× magnitude mismatch
-- [ ] **C1.4** 「multi-SOTA」表述 rescopes：統一 harness 下 = {boosting proxy, CTC-score gate,
+- [x] **C1.4** 「multi-SOTA」表述 rescopes：統一 harness 下 = {boosting proxy, CTC-score gate,
       CAR-style gate, controls}（EN）＋ WS-A/WS-B 補上忠实骨幹對比後才升级措辭
 
 ### C2. P1 強化（moderate GPU/engineering，排序依资源）
@@ -287,15 +288,15 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       Le-2021 code note 修正（fbai-speech `is21_deep_bias` 存在）
 
 ### C3. Novelty caveats 落地（paper framing，`docs/NOVELTY_VERIFICATION.md` §6）
-- [ ] **C3.1** 必引＋必 differentiate 四條：Kwok 2025（kwok25b，P_igen fixed-0.5，FAR/TAR 是
+- [x] **C3.1** 必引＋必 differentiate 四條：Kwok 2025（kwok25b，P_igen fixed-0.5，FAR/TAR 是
       diagnostic 非 operating-point contract）、Alexandridis 2023（gated contextual adapters，
       frame-level 未校準「probability of biasing necessary」）、One Gate Two Channels
       （arXiv:2612.26099，operating-point discipline 但 explicitly no calibration）、
       KWS FA-operating-point line（Kumar 2020、MACR IS 2026、MALEFA、LLM-Synth4KWS）
-- [ ] **C3.2** 「probabilistic guarantee」措辭 → 「**calibrated empirical false-accept control**」
+- [x] **C3.2** 「probabilistic guarantee」措辭 → 「**calibrated empirical false-accept control**」
       （除非走 C3.4 LTT/CRC）；report 阈值 rank-rule overshoot limitation（WS7：N=1000 分數饱和
       tie mass 1.33% > 1% target）
-- [ ] **C3.3** P-c framing：說「calibrated verification gate on JEPA representations」——
+- [x] **C3.3** P-c framing：說「calibrated verification gate on JEPA representations」——
       **残差是 design motivation + ablated component，不是 empirically active signal**
       （我們自己的 P4.2：残差 AUC 0.24–0.32 符號反轉、disc-head 0.981–0.992  carries precision）
       ——不過度 claim JEPA residual
@@ -303,7 +304,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       distribution-free backing（exchangeability 假設下；ICLR 2026 LTT-GER 先例——reviewer 會問）
 
 ### C4. Whisper 適配結果的論文角色
-- [ ] **C4.1** 入 deviation/ablation 節：learned-space（~1.3–2.8k 詞）vs web-scale adapter 幾何
+- [x] **C4.1** 入 deviation/ablation 節：learned-space（~1.3–2.8k 詞）vs web-scale adapter 幾何
       的对照——EN inert / zh converts 的 root-cause 證據，directly motivate WS-A
 
 ---
