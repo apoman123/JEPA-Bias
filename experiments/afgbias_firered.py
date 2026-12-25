@@ -733,6 +733,14 @@ class AfgFRBiasProcessor:
             _, p = self.module.gate(h.unsqueeze(1), self.a_pad, self.a_mask)
             z = self.module.bias_logits(p, self.c_sum)[:, 0, :]
             bias = torch.relu(z) * self.mask
+            if bias.shape[-1] < scores.shape[-1]:
+                # Qwen2 LM head emits padded-vocab width (e.g. 152064) while
+                # bias/mask are built at len(tokenizer) (e.g. 151647): zero-pad
+                # so padding ids (never hotwords) get no boost -- mathematically
+                # neutral for real tokens. Fixes the dim-1 RuntimeError in eval
+                # generate() (2026-12-26, zh track, seaco-dev afg arm).
+                bias = torch.nn.functional.pad(
+                    bias, (0, scores.shape[-1] - bias.shape[-1]))
             out = scores.float() + self.alpha * bias
         return out.to(scores.dtype)
 

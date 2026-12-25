@@ -197,6 +197,40 @@ class TestProcessor:
         out = proc(torch.zeros(2, dtype=torch.long), scores)
         assert torch.allclose(out, scores)
 
+    def test_padded_vocab_width_neutral(self):
+        """Bias built at len(tokenizer) < padded LM-head scores width: zero-pad,
+        real-token columns get the Eq.9 bias, padding columns pass through.
+        Regression: Qwen2 head 152064 vs tokenizer 151647 (zh eval crash)."""
+        g = torch.Generator().manual_seed(7)
+        v_bias, v_scores = 53, 60
+        m = afr.HotwordBiasModuleFR(afr.AfgFRConfig(), vocab_size=v_bias)
+        b, t = 2, 10
+
+        class FakeCapture:
+            latest = torch.randn(b, afr.LLM_DIM, generator=g)
+
+        a_pad = _norm(torch.randn(b, t, 256, generator=g))
+        a_mask = torch.zeros(b, t, dtype=torch.bool)
+        c_sum = torch.randn(b, 256, generator=g)
+        mask = torch.zeros(b, v_bias)
+        mask[0, 7] = 1.0
+        mask[1, :] = 1.0
+        alpha = 2.0
+        proc = afr.AfgFRBiasProcessor(FakeCapture(), m, a_pad, a_mask,
+                                      c_sum, mask, alpha)
+        scores = torch.randn(b, v_scores, generator=g)
+        out = proc(torch.zeros(b, dtype=torch.long), scores)  # must not raise
+        assert out.shape[-1] == v_scores
+        with torch.no_grad():
+            _, p = m.gate(FakeCapture.latest.unsqueeze(1), a_pad, a_mask)
+            z = m.bias_logits(p, c_sum)[:, 0, :]
+            bias = torch.relu(z) * mask
+            want = scores.clone()
+            want[:, :v_bias] = scores[:, :v_bias] + alpha * bias
+        assert torch.allclose(out, want, atol=1e-5)
+        # padded columns (>= v_bias) must be untouched (no boost on padding ids)
+        assert torch.allclose(out[:, v_bias:], scores[:, v_bias:])
+
 
 class TestSpanSampler:
     """Dynamic character-span hotword construction (paper §2.4)."""
