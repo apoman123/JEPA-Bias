@@ -1,5 +1,7 @@
 # nano4 Overnight Runbook — JEPA-Bias v2.3
 
+> **⚠️ UPDATE 2026-12-25 ~21:30：nano4 停用（OTP 连续失败）— 工作转回本地 server**：`ssh apoman@192.168.39.171`（key auth、host `551a-t`）、GPU1 = RTX PRO 6000 Blackwell 97887 MiB（GPU0 = Qwen4 serve，勿动）。WS-A zh/en tracks 已跑（详见 plan 页首「Pivot 2026-12-25」）；logs `~/JEPA-Bias/logs/afgb_{zh,en}_run.log`；监控 = `ssh apoman@192.168.39.171 'nvidia-smi --query-gpu=index,memory.used,utilization.gpu --format=csv,noheader; tail ~/JEPA-Bias/logs/afgb_zh_run.log ~/JEPA-Bias/logs/afgb_en_run.log'`。nano4 残留作业（1122112/1122231/1122232/1122233）无法 scancel（无 OTP）— 使用者可自行处理。以下 nano4 内容保留作历史记录。
+
 > Created 2026-12-24 ~22:00 CST. User logged off; overnight cron `2c8b51322d11` active (every 60m × 12, first fire ~22:51).
 > Purpose: persistent record of nano4 state + the morning checklist + the user's final-report requirements, so the user / cron / future sessions can resume fast.
 
