@@ -262,3 +262,71 @@ origin/main**; `git push origin main` is blocked by the cron approval
 policy (remote writes need a present user). On return:
 `git -C /home/apoman123/JEPA-Bias push origin main`, then
 `git pull --rebase` on nano4.
+
+---
+
+## 2026-12-25 22:14 CST — backstop run 4 (verification-only; run 3's pending push is RESOLVED)
+
+### Context
+
+Run 3 (~21:00 CST) left commit `eb51215` (rebuilt report + run-3 log)
+**1 ahead** of origin/main with the push blocked by the cron approval
+policy. This run confirmed via `git ls-remote origin main` (remote
+ground truth) that origin/main **now points at `eb51215`** — the push
+landed (~21:03 CST; the local remote-tracking ref and FETCH_HEAD were
+updated 21:03:54, seconds after the 21:03:44 commit; who/what pushed is
+unverified). Run 3's "on return: push" item is **DONE — skip it**.
+
+### What I did (local + git; each verified by real tool output)
+
+1. **Git sync** — `git fetch` + `ls-remote` ground truth + rev-list:
+   HEAD == origin/main == `eb51215` (0/0). Nothing to pull; working tree
+   clean except the same untracked scratch leftovers (6 `_*` scripts +
+   `v2_phase4_ablations/` + `v2_ws5_suite/` — untouched, user's call, as
+   noted in runs 1–3).
+2. **Report currency** — builder last touched `f5ecc1b` (13:07) < report
+   rebuilt in `eb51215` (21:03) → the committed `docs/REPORT_V2_FINAL.html`
+   is current; no rebuild, no churn commit. Scoped §F re-verified:
+   **86 ⟨pending⟩ placeholders, 0 WIN/LOSS/TIE verdict badges**; doc-wide
+   pending count is also 86 → no stray placeholders outside §F. File 1765 KB.
+3. **Turnkey suite** — all 7 files in `experiments/slurm/` (6 runnable
+   scripts + `30_jepa_multibackbone.sbatch.tmpl`) pass `bash -n`.
+4. **Artifacts** — `outputs/experiments/` still has no
+   `afgbias_{en,firered}/` and no `final_v23/` — consistent with the GPU
+   chain still running/waiting on nano4 (NOT live-verified; no OTP).
+5. **Plan tracking** — NO checkbox changes: plan file unchanged since
+   `3aa4d09` (13:08); nothing new completed locally since run 3; WS-A/WS-B
+   GPU items remain open, pending user return.
+6. **This log entry** — committed; push attempted immediately after (see
+   push status below).
+
+### Blocked on nano4 / user OTP (unchanged from run 3)
+
+GPU chain per the plan file's user-recorded status (~13:15): data-dl
+1122112 running → 02_data_build 1122231 → 20_afgb_zh 1122232 +
+21_afgb_en 1122233 queued. Not live-verified by this run. Artifact
+collection, `final_headline__v23.json` fill, and report rebuild all await
+the user at a terminal.
+
+### Morning checklist
+
+Run 3's checklist above remains valid and exact. **Its push step is no
+longer needed — skip.** First nano4 action:
+`sacct -j 1122112,1122231,1122232,1122233` (+ at most one
+`squeue -A MST114506` — no watch loops); verify data-dl completion incl.
+the AISHELL-1 400-speaker check before trusting the 1122231→232/233 chain.
+
+### Honesty statement
+
+No nano4 status, download progress, or experiment number was fabricated
+or guessed in this run. nano4 chain claims are attributed to the plan
+file's user-recorded status (~13:15), not live-verified. All local claims
+verified by tool output (`ls-remote` ground truth, rev-list 0/0,
+`bash -n`, scoped §F placeholder/badge counts).
+
+**Push status**: `git push origin main` was attempted right after this
+entry was committed. If the cron approval policy blocked it, the commit
+stays local — on return: `git -C /home/apoman123/JEPA-Bias push origin
+main`. Note: the overnight commits of runs 1–3 all reached origin/main
+without observed user action (actor unverified), so this may resolve the
+same way.
