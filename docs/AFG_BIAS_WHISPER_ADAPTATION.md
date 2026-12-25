@@ -1,6 +1,18 @@
 # AFG-Bias → Whisper-large-v3: Faithful Adaptation Design
 
-**Status**: IMPLEMENTED. This document records the adaptation design, the cross-modal-space
+**Status**: IMPLEMENTED — but **SUPERSEDED as headline baseline (2026-12-24 pivot)**.
+Per `docs/V2_2_PIVOT_EXPERIMENT_PLAN.md` §0.2 and WS-C task C4.1, the results in §7 of this
+document are retained as **DEVIATION/ABLATION evidence**, NOT a headline baseline: they are
+the root-cause demonstration of the **learned-space (~1.3–2.8k words) data-scale limitation**
+vs the **web-scale pretrained adapter geometry** the original AFG-Bias rides on —
+EN recall-inert (0.117–0.140 ≈ no_gate at every N; clean causal conversion estimate ≈ 0.003
+at N=0), zh converts where retrieval is strong (retr@5 0.77 → recall 0.413 @ N=100; 3 seeds;
+retrieval@5 on unseen e2e words: 0.35 EN / 0.77 zh). This contrast **directly motivates the
+WS-A faithful reproduction** on the original backbones (FireRedASR/OSUM/Kimi native adapter
+space, web-scale training). Cite these numbers only in the deviation/ablation section with
+that framing; do not present them as "AFG-Bias" results or as a comparison baseline.
+
+This document records the adaptation design, the cross-modal-space
 solution, every deviation from the original paper, and honest compute/feasibility notes.
 
 **Original**: AFG-Bias (Interspeech 2026, wu26i) — "Acoustic-Fusion-Gated Biasing for

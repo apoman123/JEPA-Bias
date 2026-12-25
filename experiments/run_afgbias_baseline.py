@@ -1,4 +1,8 @@
-"""Run the faithful AFG-Bias (Whisper) baseline arm on the JEPA-Bias harness.
+"""Run the AFG-Bias mechanism adaptation (Whisper) arm on the JEPA-Bias harness.
+
+ROLE IN THE PAPER (WS-C C4.1): SUPERSEDED as headline baseline — results are
+deviation/ablation evidence (learned-space data-scale limitation) motivating
+the WS-A faithful reproduction; see docs/AFG_BIAS_WHISPER_ADAPTATION.md.
 
 Replaces the simplified mel-cosine strawman (``car_baseline.py``) with a
 faithful realization of the AFG-Bias mechanism (Interspeech 2026 wu26i)

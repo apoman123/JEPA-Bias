@@ -1,4 +1,13 @@
-"""Faithful AFG-Bias adaptation for frozen Whisper-large-v3.
+"""Faithful AFG-Bias mechanism adaptation for frozen Whisper-large-v3.
+
+ROLE IN THE PAPER (WS-C C4.1, 2026-12-25): SUPERSEDED as headline baseline.
+The arm ``afgbias_whisper`` results are DEVIATION/ABLATION evidence -- the
+root-cause demonstration of the learned-space (~1.3-2.8k words) data-scale
+limitation vs web-scale adapter geometry (EN recall-inert 0.117-0.140; zh
+converts 0.413@N=100 with retr@5 0.77; 3 seeds) -- and they directly motivate
+the WS-A faithful reproduction on the original backbones. See
+docs/AFG_BIAS_WHISPER_ADAPTATION.md (status banner) and
+docs/V2_2_PIVOT_EXPERIMENT_PLAN.md §0.1-0.2.
 
 Implements the AFG-Bias mechanism (Interspeech 2026 wu26i) on Whisper, solving
 the cross-modal-space challenge: Whisper has no LLM-ASR adapter space, so the
