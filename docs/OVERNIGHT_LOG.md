@@ -438,3 +438,29 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   log greps, artifact ls) + local read-only code inspection. The 417-id
   gap and fix candidate are inferences from the traceback + code, marked
   as such; nothing fabricated.
+
+## 2026-12-26 01:29 CST — backstop run 7 (idle check; vocab fix NOW EXISTS locally, uncommitted, NOT on server)
+
+- No `run_afgbias` processes; GPU1 idle (2 MiB, 0%). GPU0 serve untouched
+  (67.9 GB, 90%). EN track unchanged: complete, artifacts in
+  `outputs/experiments/afgbias_en/`; `final_v23/` still absent (parent
+  step). ZH track unchanged: dead at the same vocab-width bug
+  (`afgbias_firered.py:736`); `module.pt` + `carprobe.json` intact; no
+  `eval_results.json`.
+- NEW since run 6: the zero-pad fix is present in the LOCAL repo
+  (`/home/apoman123/JEPA-Bias/experiments/afgbias_firered.py`, unstaged):
+  `AfgFRBiasProcessor.__call__` pads `bias` to `scores.shape[-1]` with
+  zeros — matches run-6's minimal-fix candidate. Applied by user/Edith,
+  not by monitoring. NOT committed, NOT pushed, and the SERVER copy
+  (551a-t `~/JEPA-Bias/experiments/afgbias_firered.py`, verified via ssh
+  sed) still lacks the pad block. Local `git pull --rebase` blocked by
+  these unstaged changes (did not stash — user's work in flight); fetch
+  shows origin has nothing new. Local main 2 ahead of origin
+  (`eb6e28a` + `134c42c`); push still blocked by cron policy.
+- Resume path for zh (unchanged): commit+push fix (parent) → sync to
+  server → `--stage eval` then `--stage analyze` (module.pt intact, no
+  retrain). No restart attempted this run: server code unfixed → would
+  re-crash deterministically.
+- Honesty: all claims from this run's live ssh reads + local git diff;
+  fix authorship inferred from unstaged diff timestamp/content, marked as
+  inference. No plan checkboxes touched.
