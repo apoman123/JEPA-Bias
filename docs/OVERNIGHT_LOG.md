@@ -189,3 +189,76 @@ No nano4 status, download progress, or experiment number was fabricated
 or guessed in this run. The builder re-run produced placeholders only;
 all claims verified by local tool output (git rev-list, builder exit 0 +
 section-F scan, bash -n, directory listings).
+
+---
+
+## 2026-12-25 ~21:00 CST — backstop run 3 (evening verification after user's active day)
+
+### Context
+
+- The 19:43 CST cron run failed with an agent-infrastructure "Connection
+  error" before producing output — nothing was logged by that run.
+- The user returned ~12:35–13:15 CST and was active on nano4 (OTP OK).
+  Per the plan file's own status entries (user-recorded, ~13:15):
+  setup 1122113 ✅ done (FireRedASR-LLM-L + Whisper-v3 + clones + piper),
+  CUDA smoke 1122220 ✅ passed (H200, torch 2.11.0+cu128), data-dl
+  1122112 RUNNING, chain queued: 1122231 (02_data_build) →
+  1122232 (20_afgb_zh) + 1122233 (21_afgb_en). WS-C subagent complete
+  (f5ecc1b / 7145c1d / e16723b / 7525da3; 281 unit tests pass; C1/C3/C4
+  boxes ticked in 3aa4d09). **This run has no OTP → nano4 NOT live-verified;
+  the above is quoted from the plan file, not re-checked.**
+
+### What I did (local + git; each verified by real tool output)
+
+1. **Git** — `git fetch` + rev-list → HEAD == origin/main == `3aa4d09`
+   (0/0). All user + WS-C work is already pushed; nothing to pull.
+2. **STALE REPORT FOUND + FIXED** — WS-C commit `f5ecc1b` changed
+   `scripts/ws6_build_final_report.py` (display-layer arm relabels,
+   glossary, §7.6 rescope) but `docs/REPORT_V2_FINAL.html` was never
+   rebuilt (last built at `17ef473`, 12-24). Rebuilt with the current
+   builder: exit 0, 1754 KB. Diff vs the stale committed version:
+   **24 lines, wording-only** — CAR-style/AFG-Bias-inspired relabels,
+   §7.6 rescoped off "multi-SOTA" with audit disclosures, F.1 title
+   rescoped ("faithful AFG-Bias rows fill after WS-A"), done-list text.
+   **Zero numeric changes**; §F still renders **86 ⟨pending⟩
+   placeholders, no verdict badges — no invented numbers.**
+3. **Turnkey suite re-verified** — all 6 `experiments/slurm/` scripts
+   pass `bash -n`.
+4. **Plan tracking** — NO checkbox changes this run: the WS-C boxes
+   (C1.1–C1.4, C3.1–C3.3, C4.1) were already ticked by the user/subagent
+   in `3aa4d09`; WS-A/WS-B GPU items remain open.
+5. **Untracked leftovers — noted, untouched** (not mine to commit/delete):
+   6 underscore-prefixed scratch scripts (Dec 21–24) + root-level
+   `v2_phase4_ablations/` and `v2_ws5_suite/`, which are STALE PARTIAL
+   copies of `outputs/experiments/v2_*` (the outputs versions are
+   supersets, except `ws5_metrics_audit.json` differs). User's call:
+   commit or delete.
+
+### Next checklist (for the user at a terminal — needs OTP; not for cron)
+
+1. nano4: `sacct -j 1122112,1122231,1122232,1122233` (+ one
+   `squeue -A MST114506` max — no watch loops); tail job logs; verify
+   data-dl finished incl. AISHELL-1 400-speaker check before trusting
+   1122231→232/233.
+2. Collect artifacts locally (`rsync`/`scp`) →
+   `outputs/experiments/afgbias_{firered,en}/`.
+3. Fill `outputs/experiments/final_v23/final_headline__v23.json`
+   (schema in the builder's comment block) → rebuild
+   `docs/REPORT_V2_FINAL.html` → §F fills mechanically. Never hand-edit
+   the HTML.
+4. Decide on the untracked leftovers above.
+
+### Honesty statement
+
+No nano4 status, download progress, or experiment number was fabricated
+or guessed in this run. nano4 job claims are explicitly attributed to the
+plan file's user-recorded status (~13:15), NOT live-verified (no OTP).
+All local claims verified by tool output (git rev-list 0/0, builder exit
+0 + placeholder count, normalized HTML diff, bash -n, diff -rq).
+
+**Push status**: this run's commit (the latest commit on `main`, see
+`git log -1` — rebuilt report + this log entry) is **1 ahead of
+origin/main**; `git push origin main` is blocked by the cron approval
+policy (remote writes need a present user). On return:
+`git -C /home/apoman123/JEPA-Bias push origin main`, then
+`git pull --rebase` on nano4.
