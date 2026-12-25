@@ -782,11 +782,11 @@ def apply_gate(
     """Apply the presence gate (and optional LM band rule) per item.
 
     Decisions run in RAW score space: the isotonic calibrator is a step
-    function, so probability-space thresholds would invert the target-FPR
-    guarantee (plateaus extend the accept region -- observed 24x FPR
-    violation in smoke). The raw threshold from :func:`pivot_protocol.
-    threshold_at_fpr` carries the exact calibration-split FPR control; the
-    probability mapping is reporting-only.
+    function, so probability-space thresholds would undermine the
+    calibrated empirical false-accept control (plateaus extend the accept
+    region -- observed 24x FPR violation in smoke). The raw threshold from
+    :func:`pivot_protocol.threshold_at_fpr` carries the exact
+    calibration-split FPR control; the probability mapping is reporting-only.
 
     Args:
         disc_scores: Per-item sliding-window disc-head max scores.
@@ -1153,7 +1153,7 @@ def run_e2e_config(
     # ---- calibration objects ------------------------------------------------
     # raw-space thresholds (exact calibration-split FPR control; the isotonic
     # calibrator is a step function -- probability-space decisions would
-    # invert the guarantee via plateaus)
+    # undermine the calibrated empirical false-accept control via plateaus)
     cal_sum = ctx["calibration_summary"]
     car_thr = cal_sum["car_pivot_cal"]["operating_points"][str(gate_fpr)]["threshold"]
     hyb = ctx["hybrid_summary"]["per_alpha"][str(gate_fpr)]

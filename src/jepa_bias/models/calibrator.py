@@ -2,8 +2,14 @@
 
 Proposal §4.3 / §12.4: residuals are mapped to P(present) by a calibrator
 fit on a frozen validation split; the gate threshold is then chosen from a
-target false-accept rate, giving the probabilistic guarantee survey P3 asks
-for.
+target false-accept rate. What this delivers is a CALIBRATED EMPIRICAL
+false-accept control (empirical calibration + operating-point control on the
+calibration split) -- NOT a distribution-free probabilistic guarantee; a
+guarantee would additionally require LTT/CRC-style conformal threshold
+selection (future work, pivot plan C3.4). Known limitation: at large N,
+score saturation can create ceiling tie mass exceeding the target FPR
+(WS7: N=1000 tie mass 1.33% > 1% target -> rank-rule overshoot, reported
+as-is; see jepa_bias.eval.recalibration).
 """
 
 from __future__ import annotations

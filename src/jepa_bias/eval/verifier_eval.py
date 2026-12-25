@@ -1,8 +1,9 @@
 """Verifier metrics: ROC-AUC, FPR@TPR, ECE, calibration curve, score separation.
 
 These back the Gate 2 go/no-go criteria (proposal §7/§12.3): Mode B score
-AUC vs the AFG-Bias CAR baseline, separation >= 2 sigma, ECE < 0.05 after
-calibration.
+AUC vs the CAR-style heuristic baseline (AFG-Bias-inspired hand-crafted
+proxy -- NOT the faithful AFG-Bias reproduction), separation >= 2 sigma,
+ECE < 0.05 after calibration.
 """
 
 from __future__ import annotations

@@ -3,13 +3,18 @@
 JEPA-based predictive verification for precision-gated contextual biasing ASR.
 
 Implementation of the research proposal **JEPA-Bias**: instead of hand-crafted
-acoustic-evidence gates (AFG-Bias-style cosine alignment, threshold heuristics),
-a *learned verifier* scores candidate hotwords with a **conditional latent
-prediction residual** — "if this hotword were really in this audio, could the
-model predict its latent representation from context?" Small residual → the
-acoustic evidence explains the bias prior → inject; large residual → suppress.
-Residuals are calibrated to probabilities so the gate runs at a target
-false-accept rate (the probabilistic guarantee the biasing literature lacks).
+acoustic-evidence gates (CAR-style cosine alignment, threshold heuristics),
+a *learned verifier* scores candidate hotwords on JEPA representations with a
+**discriminative head** — design motivation is a **conditional latent
+prediction residual** ("if this hotword were really in this audio, could the
+model predict its latent representation from context?"), but per our own P4.2
+ablation the residual signal is weak/sign-flipped (AUC 0.24–0.32) and the
+disc-head on JEPA representations carries the precision signal (AUC
+0.981–0.992); the residual is presented as design motivation + ablated
+component, not the empirically active signal. Scores are calibrated to
+probabilities so the gate runs at a target false-accept rate — a **calibrated
+empirical false-accept control** (not a distribution-free probabilistic
+guarantee; LTT/CRC conformal threshold selection is future work).
 
 ## Status
 
