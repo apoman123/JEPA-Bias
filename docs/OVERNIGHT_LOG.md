@@ -538,3 +538,17 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   ahead of origin → parent please
   `git -C /home/apoman123/JEPA-Bias push origin main`. No plan
   checkboxes touched.
+
+## Run 12 — 2026-12-26 06:35 CST (backstop, light touch)
+- All healthy, unchanged since run 11. No `run_afgbias` processes; GPU1 idle
+  (2 MiB, 0%); GPU0 (foreign Qwen4 serve) untouched.
+- ZH: complete; numbers still anomalous (afg CER 115–134%, recall ~4% vs paper
+  ~76–88%) — diagnosis still outstanding (parent/Edith). `afgbias_firered/`
+  holds carprobe.json / eval_results.json / module.pt; still no
+  `comparison_zh*` artifact; `final_v23/` absent.
+- EN: complete since 23:56 CST; artifacts intact
+  (comparison_en_scale.md/.csv, 105 rows).
+- Git: `pull --rebase` clean; this run-12 entry committed; local main
+  5 ahead of origin → parent please
+  `git -C /home/apoman123/JEPA-Bias push origin main`. No plan
+  checkboxes touched.
