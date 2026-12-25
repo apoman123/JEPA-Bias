@@ -382,3 +382,59 @@ self-restart per policy). GPU0 (PID 285739, 49.5 GB) = serve, untouched.
 - Honesty: every number above came from this run's live ssh reads (ps,
   nvidia-smi, log tails/heads, artifact jsons). Nothing fabricated; cache
   total-shard count explicitly marked unknown rather than guessed.
+## 2026-12-26 00:27 CST — backstop run 6 (EN track DONE; ZH track crashed in eval — vocab-width bug, no restart per policy)
+
+### EN track: COMPLETE (clean exit, zero errors)
+
+Full pipeline finished post-escalation-restart (all times CST): trainproj
+✓ 23:29 (424s, trajectory identical ✓) → taucal ✓ (tau=4, AUC=0.9713) →
+trainmod ✓ 23:39 (919s; 19040 items, 18740 TTS pseudo, pool=4685) →
+alpha ✓ 23:39 (sweep 0.4/0.8/1.6/3.2 → F1 0.133/0.133/0.100/0.067,
+anti_fa 0.000 all) → score ✓ → e2e ✓ 23:56 (s20261221/22/23 ×
+n0/100/500/1000/2000; recall 0.110–0.140, fa 0.000, wer 0.112–0.140) →
+analyze ✓ 23:56:22 (`comparison_en_scale.md/.csv`, 105 rows, 7 arms × 5
+N). Artifacts: `outputs/experiments/afgbias_en/` (afgen_results ×3,
+alpha.json, taucal.json, car/, checkpoints/, comparison_*). Log grep for
+Traceback/error: 0 hits. Process exited on its own.
+
+### ZH track: DIED in eval — deterministic vocab-width bug (flagged, NOT restarted)
+
+- train ✓ DONE 00:17:54 (5 ep, 2790s; L_hw 4.8514→3.7074, L_gate
+  0.6486→0.6697, retr@5 0.7464; `module.pt` 175 MB saved).
+- eval started 00:17:55; `[eval:dev:base]` ✓ 00:18:58 (recall 0.0382,
+  cer 0.073, anti_fa 0.0, 51.1s) → then crash on the seaco-dev **afg**
+  arm (first biased `generate()`):
+  `RuntimeError: tensor a (152064) must match tensor b (151647) at dim 1`
+  at `experiments/afgbias_firered.py:736` (`scores.float() + alpha*bias`).
+- Diagnosis (read-only): bias module + mask built with
+  `vocab_size=len(tokenizer)=151647` (line 523, incl. <speech> token), but
+  the Qwen2-7B-Instruct LM head emits 152064-wide logits (padded vocab;
+  417-id gap). Train (teacher-forced, module-internal logits) and carprobe
+  (retrieval) never hit the add — eval's biased arm is the first contact,
+  hence smoke/carprobe/train all passed. Deterministic → restart would
+  re-crash at the same point; per policy NO restart, flagged for user.
+- Recovery path after code fix: `--stage eval` then `--stage analyze`
+  (stages individually selectable; eval loads `module.pt` — no retrain
+  needed). Minimal-fix candidate: zero-pad `bias` to `scores.shape[-1]`
+  in `AfgFRBiasProcessor.__call__` (extra ids are padding vocab). Fix
+  decision left to user/Edith — not a monitoring intervention.
+- No `eval_results.json` (written only after all eval arms); analyze not
+  run. `final_v23/` still absent (expected — zh track incomplete).
+
+### GPU1 / GPU0
+
+GPU1 idle (2 MiB, 0%) — both processes gone (en finished, zh crashed);
+nothing left to protect. GPU0 serve untouched (52.7 GB, 95%). en
+trainmod VRAM peak not observed (stage finished between runs 5 and 6).
+
+### Housekeeping
+
+- `git pull --rebase`: up to date; HEAD `eb6e28a` (run 5) still 1 ahead
+  of origin/main `6c220e7` — push blocked by cron policy (hash in report).
+  Untracked `experiments/_*.py` scratch: untouched.
+- No plan checkboxes touched (zh eval/analyze incomplete; en done but
+  final_v23 + report §F are parent's step).
+- Honesty: all numbers from this run's live ssh reads (ps, nvidia-smi,
+  log greps, artifact ls) + local read-only code inspection. The 417-id
+  gap and fix candidate are inferences from the traceback + code, marked
+  as such; nothing fabricated.
