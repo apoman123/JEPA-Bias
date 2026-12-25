@@ -3,9 +3,10 @@
 > **Status**: 🆕 新計畫（2026-12-24 pivot）——隨執行進度更新 checkbox（做完打勾）
 > **Last updated**: 2026-12-24（**v2.3 revision**：雙語對稱複現 scope——使用者第二輪修正，見 §0.3；取代 v2.2 的「zh-only 忠实複現／AFG-Bias EN=OOD caveat」假設）
 > **對應**: proposal v2.3（v2.2→v2.3：bilingual scope 修正）＋ `docs/AFG_BIAS_WHISPER_ADAPTATION.md`（被取代的 Whisper 適配，保留為 deviation/ablation）＋ `docs/NOVELTY_VERIFICATION.md`（commit 63099a4）＋ `docs/BASELINE_FAITHFULNESS_AUDIT.md`（commit 25a5cd0）
-> **算力**: GPU1 主力（RTX PRO 6000, 95GB）；GPU0 他人 Qwen4 serve（33–59GB 浮動）——**仅在 serve guard 監控下、VRAM 餘裕足夠時使用**（`experiments/ws3_gpu0_serve_guard.py`，commit 1020c3b/e18e61a）
+> **算力**: **nano4 H200（NCHC 晶創26、Slurm、account MST114506）— 現行，見 §6**；H200 141GB VRAM + batch size 政策見 §6.1（使用者指示 2026-12-25：batch 開到填滿 VRAM ~85%、不要 small batch 燒經費）。旧本地 server GPU0/GPU1（RTX PRO 6000 95GB + serve guard）已 superseded（本地 GPU1 清空、GPU0 serve 保留未動）
 > **git 紀律**: 本 pivot 文件任務只碰 `docs/`；另一 subagent 同時在 `experiments/` 工作——push 前一律 `git pull --rebase`
 > **Overnight 2026-12-24 ~22:00–22:1x CST（autonomous cron backstop，local+git only）**: nano4 不可達（login 需使用者 password+OTP）→ 夜間只做 local prep，**未打勾任何實驗 checkbox**（無 GPU 項目新增完成）。① 最終報告 builder 加入 ready-to-fill bilingual headline 表模板（§F：EN rare5k＋ZH AISHELL-1 單一表 main results ＋ AFG-Bias precision/recall/false-accept head-to-head；artifact 缺席時渲染 ⟨pending⟩ placeholder——無造假數字）；② nano4 turnkey scripts committed：`experiments/slurm/`（README＋login-node setup＋CUDA smoke＋data download＋data build＋zh/en AFG-Bias job scripts）＋ runner 路徑 env overrides（`JEPA_FR_MODEL_DIR`/`JEPA_AISH_ROOT`/`JEPA_SEACO_VOCAB`/`JEPA_WHISPER_DIR`，預設值不變、向後兼容；31 unit tests 通過）；③ **全部 GPU 實驗項（A1–A5、B1–B2）＝ pending user return（OTP）**。Morning checklist ＋ honest log：`docs/OVERNIGHT_LOG.md`。
+> **Execution 2026-12-25（nano4 live — OTP 登入成功）**: repo @ `5250a8c`（含 §6.1 batch 政策）；Slurm pipeline 已启动：**1122112** data download（RUNNING、8gpus/8h — librispeech convert resume + AISHELL-1 OpenSLR-33 全链 + verify + vocabs + selfbuilt + 1500 热词表）、**1122113** setup（models：FireRedASR-LLM-L+Qwen2-7B、Whisper-v3、clone、piper、8gpus/4h）、**1122109** CUDA smoke（dev、PENDING）。nano4 新规：所有分区都要求 `--gpus-per-node=N`（连 CPU 作业也要）。Next：02_data_build → 20/21 实验（`--batch 64`、§6.1）→ artifacts → `final_headline__v23.json` → §F 填数 → report rebuild；WS-C（CPU）并行。
 
 ---
 
