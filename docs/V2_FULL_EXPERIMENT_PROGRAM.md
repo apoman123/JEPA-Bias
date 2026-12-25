@@ -96,6 +96,8 @@ paired bootstrap（jepa_utt − car_utt，95% CI）：recall Δ=+0.1573 [+0.1147
 **產物**：`outputs/experiments/v2_core/`（`v2_summary__v2.md` 全表+verdict、`gate_metrics__v2.{json,csv}`、`bootstrap_ci__v2.json`、`v2_results__v2_tidy.csv`、`retrieval_diag__v2.json`、`figures/v2_*.png` wave-2 完整版）；logs `logs/v2w2_*.log` + `logs/v2_wave2_cont.log`（链尾「WAVE2 CONTINUATION COMPLETE」）。最終報告：`docs/REPORT_V2_FINAL.html`（WS6，由 `scripts/ws6_build_final_report.py` 從產物解析生成）。
 
 ### WS2 — 多 SOTA 同基準比較
+
+> **【WS-C C1.4 rescopes（2026-12-25，`docs/BASELINE_FAITHFULNESS_AUDIT.md` §5）】** 本节标题的「多 SOTA」表述已 rescoped：統一 harness 下實際覆盖＝EN {LM-weighted static hotword boosting (ungated)、off-the-shelf CTC spotter-score gate (CTC-WS-inspired)、CAR-style heuristic gate (AFG-Bias-inspired)、controls}＋zh {CAR-style gate、controls}。臂的 display 名稱依 audit relabel（內部 arm keys 不变）；「multi-SOTA」措辭在 WS-A/WS-B 忠实對比落地前不升级。以下 checkbox/狀態記錄為历史文本。
 - [ ] **S2.1** Tier 1 rerun：LM shallow fusion、CTC-WS、無 biasing base（統一 harness；cbias/NeMo 或重實作）
 - [ ] **S2.2** Tier 2：AFG-Bias CAR（已重現）+ 我們校準闸——同骨架對照（heuristic vs 校準）
 - [ ] **S2.3** 完整指標 suite：WER/B-WER/U-WER/anti-context/recall/F1/occurrence-KER + precision（false-accept rate/FPR@95%TPR/ECE）

@@ -88,7 +88,7 @@
 7. `docs/figures/report/fig1_gate_auc_vs_n.png` — gate AUC vs N（ours 0.99 vs heuristic 0.58）
 8. `docs/figures/report/fig2_n_scaling.png` — N-scaling（gating 控制 false-accept）
 9. `docs/figures/report/table_07_7_ws3_bilingual_compare.png` — 雙語復現（EN vs zh）
-10. `docs/figures/report/table_s2_1_tier1_rerun.png` — WS2 統一 harness 重跑（multi-SOTA 對比主表，FINAL）
+10. `docs/figures/report/table_s2_1_tier1_rerun.png` — WS2 統一 harness 重跑（unified-harness baseline 對比主表——audit-rescoped scope：{LM-weighted static boosting (ungated), CTC spotter-score gate, CAR-style gate, controls}，非 multi-SOTA；FINAL）
 11. `docs/figures/report/table_s2_5_bootstrap_ci.png` — WS2 paired-bootstrap CIs（headline +0.1017 [+0.0717, +0.1333]）
 
 **備用/佐證：**
