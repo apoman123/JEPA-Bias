@@ -117,3 +117,75 @@ No nano4 status, download progress, or experiment number was fabricated or
 guessed in this run. Every claim above was produced by local tool output
 (file reads, builder runs, pytest, bash -n, curl HEAD checks). nano4 items
 are marked pending/unknown, not assumed.
+
+---
+
+## 2026-12-25 11:42 trigger / ~12:35 CST executed — backstop run 2
+(first successful run after the GPU-503 failure streak)
+
+### Context
+
+Runs at 2026-12-25 04:46 / 07:54 / 08:55 / 10:41 CST all failed with an
+agent-runtime GPU error (HTTP 503: "CUDA sees 0 of the 1 GPUs chosen") —
+infrastructure, not the task. No work happened during that window; this run
+is the first successful backstop since 2026-12-24 22:1x.
+
+### What I did (all local; each verified by real tool output)
+
+1. **Git state** — `git fetch` + `rev-list --left-right --count
+   origin/main...HEAD` → **0 / 0**. HEAD == origin/main == `17ef473`:
+   the 2026-12-24 overnight commit (report §F templates + slurm suite +
+   runner env overrides) **is on origin/main** — run 1's "push blocked by
+   cron approval policy" item is RESOLVED (who pushed is unverified).
+   Working tree clean except the same untracked scratch files run 1 left
+   alone (`experiments/_*.py`, `v2_phase4_ablations/`, `v2_ws5_suite/`,
+   `scripts/_ws3_zh_probe.py` — not mine to commit).
+2. **Report builder re-verified** — placeholder build to scratch: exit 0,
+   1752 KB; §F present; **86 ⟨pending⟩ placeholders; ZERO WIN/LOSS/TIE
+   verdict badges inside §F** (the 12 whole-word WIN matches elsewhere in
+   the doc are the pre-existing WS1/WS3 anchor results parsed from real
+   artifacts — not fabrications). Digit-stripped diff vs the committed
+   `docs/REPORT_V2_FINAL.html`: identical except the generation timestamp
+   → the committed report is current; left unchanged (no churn commit).
+3. **Slurm suite re-verified** — all 6 scripts pass `bash -n`;
+   `experiments/slurm/README.md` consistent with the run-1 checklist.
+4. **No new artifacts** — `outputs/experiments/` unchanged: no
+   `afgbias_en/`, no `afgbias_firered/`, no `final_v23/`. Consistent with
+   experiments still waiting on nano4/OTP. Nothing to pull (remote
+   unchanged).
+5. **Plan tracking** — NO checkbox changes: nothing new completed locally
+   during the failure streak; all WS-A/WS-B GPU items stay open, pending
+   user return (OTP).
+
+### Blocked on nano4 / user OTP (pending user return — unchanged)
+
+- All GPU experiments (WS-A zh/en tracks, WS-B), model downloads, CUDA
+  verification on a compute node.
+- Handoff detached download (nohup PID 3772669, `/work/apoman123/
+  download.log`) and CUDA smoke job 1116071: status UNKNOWN — cannot check
+  without OTP.
+- KeSpeech still unobtainable from the server (zh fallback = AISHELL-1
+  TRAIN only, deviation #1, stands).
+- JEPA encoder/disc-head checkpoints not in the repo — same-harness JEPA
+  rerun on nano4 needs them transferred first (otherwise headline table
+  uses the existing WS1/WS3 anchors, clearly labeled).
+
+### Checklist status
+
+Run 1's morning checklist above remains valid and exact. **Item 0
+(pushed tonight's commit) is DONE — skip it.** Everything else awaits the
+user's OTP.
+
+**NEW this run**: the local commit carrying this log entry (latest commit
+on `main`, see `git log -1`) is **waiting for the user to push** —
+`git push origin main` was again blocked by the cron approval policy
+(remote writes need a present user). On return:
+`git -C /home/apoman123/JEPA-Bias push origin main`, then follow the
+checklist above.
+
+### Honesty statement
+
+No nano4 status, download progress, or experiment number was fabricated
+or guessed in this run. The builder re-run produced placeholders only;
+all claims verified by local tool output (git rev-list, builder exit 0 +
+section-F scan, bash -n, directory listings).
