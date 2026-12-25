@@ -496,3 +496,14 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - Honesty: all claims from this run's live ssh reads + local git; who
   resumed zh is inferred (timestamp evidence), marked as such. No plan
   checkboxes touched.
+
+## Run 9 — 2026-12-26 03:32 CST (monitoring backstop)
+- All healthy, unchanged since run 8 (~1h ago): no run_afgbias processes;
+  GPU1 idle (2 MiB, 0%); GPU0 (foreign serve) untouched.
+- ZH: pipeline complete (~01:44 CST); numbers still anomalous (afg CER
+  115–134%, recall ~4% vs paper ~76–88%) — diagnosis still outstanding
+  (parent/Edith). No comparison_zh* file; final_v23 absent.
+- EN: complete since 23:56 CST; artifacts intact.
+- Git: pull --rebase clean; local main still 1 ahead of origin
+  (acdd079) — parent please `git -C /home/apoman123/JEPA-Bias push origin
+  main`. This entry committed; push likely blocked by cron policy.
