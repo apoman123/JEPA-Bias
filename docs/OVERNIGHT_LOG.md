@@ -464,3 +464,35 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - Honesty: all claims from this run's live ssh reads + local git diff;
   fix authorship inferred from unstaged diff timestamp/content, marked as
   inference. No plan checkboxes touched.
+
+## 2026-12-26 02:30 CST — backstop run 8 (fix SHIPPED; zh eval+analyze COMPLETED — but results look wrong; flag for diagnosis)
+- Since run 7: vocab fix committed `739de45` (01:30:17 CST) and PUSHED to
+  origin (local main == origin/main, 0 ahead); server repo synced to
+  `739de45` — pad block verified present in server working file
+  `~/JEPA-Bias/experiments/afgbias_firered.py` (~L736-743) via ssh.
+- ZH track RESUMED (by user/parent/Edith — NOT this backstop): eval ran
+  ~01:31-01:44 CST, completed with zero errors (hook/proc mismatch=0 on
+  every batch; no new Traceback), wrote `eval_results.json`; analyze stage
+  ran 01:44:58 CST and printed final comparison table + Deviations to log;
+  process exited cleanly. GPU1 now idle (2 MiB, 0%); GPU0 serve untouched.
+- ⚠ FLAG — zh eval numbers are BAD (mechanically fine, scientifically
+  suspect): seaco-dev base CER 7.30% / R 3.8 vs paper 1.74% / 71.1;
+  afg CER 115.18% / R 4.6 vs paper 1.57% / 79.4. seaco-test base 13.45% /
+  3.5; afg 134.26% / 4.0 vs paper 1.91% / 76.4. Harness: recall 0.0 on
+  ALL afg arms, anti-false-accept 0.0, CER climbs with n (n0 0.388 →
+  n2000 1.736) vs base 0.337. Bias appears to corrupt transcription
+  (~16-19x CER) with only marginal recall gain → needs diagnosis (alpha /
+  bias direction / harness hotword matching) BEFORE any headline claim.
+  Not a backstop fix — flagged for user/Edith.
+- Minor: zh analyze printed the table to log but wrote NO comparison_zh*
+  file into `outputs/experiments/afgbias_firered/` (EN wrote
+  comparison_en_scale.md/.csv) — verify intended.
+- EN: unchanged, complete since 23:56 CST; artifacts intact.
+- `final_v23/` still absent. Both tracks now mechanically complete →
+  headline + §F are parent's next step, WITH the zh caveat above.
+- Git: `pull --rebase` clean (fix already on origin). Untracked scratch
+  files left untouched. This log entry committed; push likely blocked by
+  cron policy → parent please push.
+- Honesty: all claims from this run's live ssh reads + local git; who
+  resumed zh is inferred (timestamp evidence), marked as such. No plan
+  checkboxes touched.
