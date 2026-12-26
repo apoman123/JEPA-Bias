@@ -754,3 +754,23 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   main`. No plan checkboxes touched.
 - **Still pending**: `final_v23/` absent — headline build gated only on
   TCPGen EN completion.
+
+### Run 24 — 2026-12-26 18:48 CST (backstop, light touch)
+
+- **TCPGen EN v2 chain HEALTHY, no intervention.** Train (PID 371715,
+  batch 40 × accumgrad 2) at **epoch 8/30 done** (loss 0.4199, 7179 s in).
+  Pace steady ~15 min/ep (894 s) → 22 ep left ≈ 5.5 h, train done ~00:15
+  CST Dec 27, then e2e ×3 seeds → analyze → TCPGEN_ALL_DONE (marker
+  absent, expected). Loss trending down (ep4 0.4424 → ep7 0.4245 → ep8
+  0.4199 epoch-mean). Chain log: 0 Traceback/OOM/CUDA-error matches (the
+  b80 OOM log is the old failed attempt, superseded by the batch-40 v2
+  chain). GPU1 **84.2 GB / 100% util** (< 97.9 GB cap). GPU0 foreign Qwen4
+  idle (35.4 GB, 0% util) — untouched.
+- **AFG tracks**: no `run_afgbias` processes; both complete, logs unchanged
+  since run 22. Nothing to restart.
+- **Git**: pull --rebase clean; origin still `189916f`; run-23 commit
+  `f861bf7` + this entry local only → parent please
+  `git -C /home/apoman123/JEPA-Bias push origin main`. No plan checkboxes
+  touched.
+- **Still pending**: `final_v23/` absent — headline build gated only on
+  TCPGen EN completion.
