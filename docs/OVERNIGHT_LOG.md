@@ -707,3 +707,30 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - This log entry committed alone → local 2 ahead of origin; parent please
   `git push origin main`. No plan checkboxes touched; parent/scratch
   untracked files left alone.
+
+### Run 22 — 2026-12-26 16:46 CST (backstop, light touch)
+- **MILESTONE: TCPGen EN launched by parent** (between runs 21 and 22).
+  First attempt at physical batch 80 OOMed at smoke (torch OOM, >93 GiB;
+  head-tree tensors scale batch×position×vocab) → chain fail-fast stop,
+  logged `logs/tcpogen_chain_b80_oom.log` (16:44:53 CST). v2 chain
+  `~/chain_tcpogen.sh`: **batch 40 × accumgrad 2 = effective 80** (paper
+  train_large.sh optimizer semantics preserved: 357 updates/epoch × 30
+  epochs, lr 5e-4; expandable_segments:True; CVD=1). Smoke OK 16:45:27;
+  **TRAIN running since 16:45:28 CST** (PID 371715): 28,539 records, 30
+  epochs, 714 physical batches/epoch; GPU1 71.5 GB / **100% util** at
+  check. Log `logs/tcpogen_chain.log`. No per-epoch progress line yet
+  (~2 min in) — epoch pace to confirm next run.
+- Chain auto-continues after train: e2e seeds 20261221/22/23 → analyze →
+  `TCPGEN_ALL_DONE` marker. Watch for that marker next run.
+- AFG tracks: no `run_afgbias` processes; both complete; logs UNCHANGED
+  (zh mtime 12-26 12:27 CST, en 12-25 15:56). Nothing to restart.
+- GPU0: foreign Qwen4 now 60.6 GB / **78% util** (actively computing; was
+  0% at run 21) — not ours, untouched.
+- Git: **parent pushed** — origin/main now `189916f` (run-20/21 log commits
+  landed on remote); pull --rebase clean, local in sync before this entry.
+- `final_v23/` still absent. Headline build now gated only on TCPGen EN
+  completion (chain runs e2e+analyze itself). No intervention: run healthy,
+  fresh, fail-fast chain; batch already tuned down from the OOMed 80.
+- This log entry committed alone → local 1 ahead of origin; parent please
+  `git push origin main`. No plan checkboxes touched; parent/scratch
+  untracked files left alone.
