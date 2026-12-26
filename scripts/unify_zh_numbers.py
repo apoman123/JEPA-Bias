@@ -22,7 +22,13 @@ Two bases (NEVER mixed into one cell -- ws6 rule "never mix protocols"):
   Sources: cbcb_zh rev2 decode caches (per-item units+confs, rep_penalty
   mismatch-checked), cbcb_zh_results_s* (CPU replay cross-check, hard
   failure on drift), afgbias_firered/eval_results.json (rep3.0 era --
-  proven by its seaco afg CER 3.21% vs the rep1.0 baseline's 14.03%).
+  proven by its seaco afg CER 3.21% vs the rep1.0 baseline's 14.03%;
+  afg precision filled by per-item inversion once the post-fix runner
+  exports per_item), and -- when present -- wsb_zh/wsb_zh_results_s*
+  (experiments/run_wsb_zh_firered.py: the true FireRed gate-arm +
+  always_boost decodes; they override the alpha=1.0 cascade proxy and
+  fill car_style/car_utt_gate/jepa_utt/jepa_word; sweep alphas land in
+  an additive top-level ``alpha_sweep`` block).
   WHY NOT the run_v2_zh/Whisper path: ws6 ``_TRACK_META`` + the plan's
   2026-12-26 track-split directive + ``final_v23`` protocol all define the
   ZH track as FireRedASR-LLM-L; the Whisper-adapted AFG was explicitly
@@ -91,10 +97,8 @@ WHISPER_ARM_MAP = {
 }
 
 FIRERED_WSB_PENDING = (
-    "WS-B glue + GPU decode pending: gate scores (verifier_zh_p1, "
-    "backbone-agnostic) + FireRed-side injection (HotwordBoostProcessor / "
-    "CAR-style fusion) do not exist yet as a runner; see "
-    "gpu_redecode_spec"
+    "WS-B glue runner landed (experiments/run_wsb_zh_firered.py); cells "
+    "await the phase-2 chain GPU decodes (see gpu_redecode_spec)"
 )
 AFG_PRECISION_PENDING = (
     "per-item arrays were not exported by the Dec-26 eval run (aggregates "
@@ -136,31 +140,30 @@ CANONICAL_SPEC = {
 }
 
 GPU_SPEC = (
-    "GPU re-decode spec (run AFTER the TCPGen chain finishes; GPU1 only, "
-    "CUDA_VISIBLE_DEVICES=1): "
-    "(1) afg_zh precision + batch-consistent re-eval (~15-20 min): "
-    "JEPA_REP_PENALTY=3.0 .venv-gpu/bin/python experiments/"
-    "run_afgbias_firered.py --stage eval --batch 8 --limit-seaco 60, then "
-    "--stage analyze; the post-fix runner exports per_item + a meta "
-    "provenance stamp, filling the afg_zh precision cells and aligning the "
-    "no_gate/afg decodes to the pinned batch-8 basis (the Dec-26 artifacts "
-    "carry an unstamped batch and differ from the batch-8 CBCB base cache "
-    "by ~0.0075 recall / ~0.011 cer). "
-    "(2) WS-B arms on FireRed (car_style=car_word_gate, car_utt_gate, "
-    "jepa_utt, jepa_word, always_boost true-alpha; ~1 h incl. glue): needs "
-    "a new runner -- gate scores from the backbone-agnostic verifier_zh_p1 "
-    "disc head (reuse run_v2_zh.get_e2e_scores_zh + the existing "
-    "calibration caches cal_scores_zh_n*__v2zh.json / "
-    "hybrid_zh_n20_s777_cal800.json), injection lists from "
-    "run_v2_zh.injection_lists (CPU, deterministic), decode via "
-    "FireRedBackbone.generate + cbcb_arms.HotwordBoostProcessor (uniform "
-    "alpha) or CAR-style sparse fusion; 5 arms x N{0,100} x 3 seeds x 700 "
-    "utts ~= 21k decodes ~= 25-40 min at the observed batch-8 rate "
-    "(~17 utts/s, cbcb_eval_chain2.log). "
-    "(3) optional always_boost alpha sweep {0.4,2,4} (~15-25 min); the "
-    "alpha=1.0 proxy is already filled from the existing casc caches on "
-    "CPU. (4) rebuild the fragment: scripts/unify_zh_numbers.py --basis "
-    "firered (CPU, no GPU)."
+    "GPU re-decode spec -- now fully scripted as experiments/"
+    "chain_phase2_zh.sh (server copy ~/chain_phase2_zh.sh; run AFTER the "
+    "TCPGen chain's TCPGEN_ALL_DONE marker; GPU1 only, fail-fast per "
+    "stage, logs/phase2_*.log, marker logs/phase2_zh.done): "
+    "stage 1 (~15-25 min): AFG harness re-eval at the pinned basis -- "
+    "JEPA_REP_PENALTY=3.0 run_afgbias_firered.py --stage eval --batch 8 "
+    "(full SeACo kept for provenance; eval_results.json backed up first) "
+    "-- fills afg_zh precision via the post-fix per_item export and "
+    "aligns no_gate/afg to batch 8 (the Dec-26 artifacts carried an "
+    "unstamped batch, ~0.0075 recall / ~0.011 cer off the batch-8 CBCB "
+    "base cache). "
+    "stage 2 (~30-45 min): run_wsb_zh_firered.py --stage all --batch 8 -- "
+    "the 5 WS-B arms (car_word_gate/car_utt_gate/jepa_utt_gate/"
+    "jepa_word_gate/always_boost) x N{0,100} x 3 seeds x 700 utts ~= 21k "
+    "decodes at the observed batch-8 rate (~17 utts/s); gate protocol = "
+    "run_v2_zh verbatim off the Dec-23 backbone-agnostic score caches + "
+    "cf4e191 thresholds (runner docstring: hypothesis-free evidence). "
+    "stage 3 (~15-25 min): always_boost alpha sweep {0.4,2,4} "
+    "(~12.6k utts; alpha=1.0 primary is a stage-2 cache hit). "
+    "stage 4 (CPU): unify_zh_numbers.py --basis firered -- fills "
+    "car_style/car_utt_gate/jepa_utt/jepa_word/always_boost(true) + "
+    "afg precision + alpha_sweep block. "
+    "stage 5 (CPU): final_v23_fill_headline + ws6 report rebuild into "
+    "outputs/experiments/final_v23/. Estimated GPU total ~1-1.75 h."
 )
 
 
@@ -218,6 +221,78 @@ def _mean_std_cell(vals: list[float]) -> str:
 
 def _pending_cell(reason: str) -> dict:
     return {m: f"pending: {reason}" for m in METRICS}
+
+
+# WS-B glue runner (experiments/run_wsb_zh_firered.py) arm -> fragment
+# method mapping; sweep keys look like "always_boost_a0.4".
+WSB_ARM_MAP = {
+    "car_word_gate": "car_style",
+    "car_utt_gate": "car_utt_gate",
+    "jepa_utt_gate": "jepa_utt",
+    "jepa_word_gate": "jepa_word",
+    "always_boost": "always_boost",
+}
+
+
+def _split_arm_key(key: str):
+    """Split a wsb results key into (arm, alpha_suffix|None).
+
+    The runner writes the bare arm key for the primary alpha and
+    ``{arm}_a{alpha:g}`` for sweep alphas.
+
+    Args:
+        key: Results-file arm key.
+
+    Returns:
+        Tuple (arm_key, alpha_string_or_None).
+    """
+    base, sep, suffix = key.rpartition("_a")
+    if sep and base in WSB_ARM_MAP and suffix:
+        try:
+            float(suffix)
+            return base, suffix
+        except ValueError:
+            return key, None
+    return key, None
+
+
+def _blocks_to_cells(seed_map: dict, seeds, what: str) -> dict | None:
+    """Mean±std cells from per-seed wsb blocks + agreement cross-check.
+
+    The runner exports per_item arrays (shared boundary); the macro
+    per-item recall must match the stored aggregate (guards against
+    per-item/aggregate misalignment -- same discipline as
+    final_v23_fill_headline.en_cell).
+
+    Args:
+        seed_map: {seed: metric block} for one (method, n[, alpha]).
+        seeds: Protocol seeds.
+        what: Label for error messages.
+
+    Returns:
+        Cells dict, or None when any seed's block is missing.
+
+    Raises:
+        ValueError: On per-item/aggregate disagreement.
+    """
+    vals = {m: [] for m in METRICS}
+    for seed in seeds:
+        blk = seed_map.get(seed)
+        if blk is None:
+            return None
+        pi = blk.get("per_item") or {}
+        if "recall" in pi and "f1" in pi:
+            macro_r = statistics.fmean(float(x) for x in pi["recall"])
+            if abs(macro_r - float(blk["hotword_recall"])) > 1e-3:
+                raise ValueError(
+                    f"{what} seed={seed}: per-item recall mean "
+                    f"{macro_r:.6f} != stored {blk['hotword_recall']}")
+        vals["recall"].append(float(blk["hotword_recall"]))
+        vals["f1"].append(float(blk["hotword_f1"]))
+        vals["precision"].append(float(blk["hotword_precision"]))
+        vals["false_accept"].append(float(blk["anti_false_accept"]))
+        vals["cer"].append(float(blk["cer"]))
+    return {m: _mean_std_cell(vals[m]) for m in METRICS}
 
 
 # ---------------------------------------------------------------------------
@@ -371,15 +446,46 @@ def build_firered(art: Path, seeds=SEEDS) -> dict:
            for seed in seeds for n in N_POINTS
            if f"afg_n{n}_s{seed}" in harness}
 
+    # --- WS-B glue-runner results (true gate arms + true always_boost) ---
+    wsb: dict = {}
+    for seed in seeds:
+        p = art / "wsb_zh" / f"wsb_zh_results_s{seed}__wsbzh.json"
+        if p.exists():
+            wsb[seed] = _load_json(p)
+    wsb_complete = len(wsb) == len(seeds)
+    wsb_blocks: dict = {}   # (method, n) -> {seed: block}
+    wsb_sweep: dict = {}    # (method, alpha_str, n) -> {seed: block}
+    wsb_meta: dict = {}
+    if wsb_complete:
+        for seed, blob in wsb.items():
+            wsb_meta.update(blob.get("meta", {}))
+            for n_s, arms in (blob.get("seed_results") or {}).items():
+                n = int(n_s)
+                for key, blk in arms.items():
+                    arm, a_suf = _split_arm_key(key)
+                    if arm not in WSB_ARM_MAP:
+                        continue
+                    method = WSB_ARM_MAP[arm]
+                    if a_suf is None:
+                        wsb_blocks.setdefault((method, n), {})[seed] = blk
+                    else:
+                        wsb_sweep.setdefault((method, a_suf, n), {})[seed] = blk
+        sources["wsb_arms"] = [
+            "wsb_zh/wsb_zh_results_s*__wsbzh.json (run_wsb_zh_firered.py, "
+            f"basis {wsb_meta.get('basis_id', '?')}, rep "
+            f"{wsb_meta.get('rep_penalty', '?')}, batch "
+            f"{wsb_meta.get('batch', '?')}, alpha "
+            f"{wsb_meta.get('primary_alpha', '?')})"]
+
     # --- assemble cells ---
     main_table: dict = {}
     pending: list = []
+    alpha_sweep: dict = {}
     for method in METHODS:
         rows = {}
         for n in N_POINTS:
             cells: dict = {}
-            if method in ("no_gate", "always_boost", "cbcb_zh",
-                          "cbcb_zh_cascade"):
+            if method in ("no_gate", "cbcb_zh", "cbcb_zh_cascade"):
                 vals = {m: [] for m in METRICS}
                 ok = True
                 for seed in seeds:
@@ -402,6 +508,43 @@ def build_firered(art: Path, seeds=SEEDS) -> dict:
                     pending.append({"method": method, "n": n,
                                     "metrics": list(METRICS),
                                     "reason": "artifacts missing"})
+            elif method in ("always_boost", "car_style", "car_utt_gate",
+                            "jepa_utt", "jepa_word"):
+                # WS-B true decode first; always_boost falls back to the
+                # documented alpha=1.0 cascade proxy until the chain lands.
+                cells = (_blocks_to_cells(
+                    wsb_blocks.get((method, n), {}), seeds,
+                    f"wsb {method} N={n}") if wsb_complete else None)
+                if cells is not None:
+                    pass
+                elif method == "always_boost":
+                    cells = {}
+                    vals = {m: [] for m in METRICS}
+                    ok = True
+                    for seed in seeds:
+                        blk = per_seed_blocks[seed].get((method, n))
+                        if blk is None:
+                            ok = False
+                            break
+                        vals["recall"].append(float(blk["hotword_recall"]))
+                        vals["f1"].append(float(blk["hotword_f1"]))
+                        vals["precision"].append(
+                            float(blk["hotword_precision"]))
+                        vals["false_accept"].append(
+                            float(blk["anti_false_accept"]))
+                        vals["cer"].append(float(blk["cer"]))
+                    if ok:
+                        for m in METRICS:
+                            cells[m] = _mean_std_cell(vals[m])
+                        if "STILL PROXY" not in sources["always_boost"][0]:
+                            sources["always_boost"] = [
+                                sources["always_boost"][0]
+                                + " (STILL PROXY: wsb true decode absent)"]
+                if not cells:
+                    cells = _pending_cell(FIRERED_WSB_PENDING)
+                    pending.append({"method": method, "n": n,
+                                    "metrics": list(METRICS),
+                                    "reason": FIRERED_WSB_PENDING})
             elif method == "afg_zh":
                 blks = [afg.get((seed, n)) for seed in seeds]
                 if all(blks):
@@ -412,23 +555,37 @@ def build_firered(art: Path, seeds=SEEDS) -> dict:
                             ("cer", "cer")):
                         cells[m_key] = _mean_std_cell(
                             [float(b[blk_key]) for b in blks])
-                    cells["precision"] = f"pending: {AFG_PRECISION_PENDING}"
-                    pending.append({"method": method, "n": n,
-                                    "metrics": ["precision"],
-                                    "reason": AFG_PRECISION_PENDING})
+                    # precision: exact per-item inversion WHEN the eval run
+                    # exported per_item (post-fix runner); pending otherwise.
+                    if all((b.get("per_item") or {}).get("recall")
+                           for b in blks):
+                        precs = [statistics.fmean(
+                            fill.derive_precision_from_items(
+                                b["per_item"]["recall"], b["per_item"]["f1"]))
+                            for b in blks]
+                        cells["precision"] = _mean_std_cell(precs)
+                    else:
+                        cells["precision"] = f"pending: {AFG_PRECISION_PENDING}"
+                        pending.append({"method": method, "n": n,
+                                        "metrics": ["precision"],
+                                        "reason": AFG_PRECISION_PENDING})
                 else:
                     cells = _pending_cell("eval_results.json harness block "
                                           "missing for seed set")
                     pending.append({"method": method, "n": n,
                                     "metrics": list(METRICS),
                                     "reason": "harness block missing"})
-            else:  # car_style, car_utt_gate, jepa_utt, jepa_word
-                cells = _pending_cell(FIRERED_WSB_PENDING)
-                pending.append({"method": method, "n": n,
-                                "metrics": list(METRICS),
-                                "reason": FIRERED_WSB_PENDING})
             rows[n] = cells
         main_table[method] = {"zh": rows[100], "zh_n0": rows[0]}
+
+    # --- alpha sweep (additive top-level; the headline builder ignores
+    # unknown top-level keys -- parent-confirmed f1537ea ingestion) ---
+    for (method, a_suf, n), seed_map in sorted(wsb_sweep.items()):
+        cells = _blocks_to_cells(seed_map, seeds,
+                                 f"wsb sweep {method} a{a_suf} N={n}")
+        if cells is not None:
+            alpha_sweep.setdefault(method, {}).setdefault(
+                a_suf, {})[str(n)] = cells
 
     return {
         "meta": {
@@ -437,11 +594,16 @@ def build_firered(art: Path, seeds=SEEDS) -> dict:
             "seeds": list(seeds),
             "n_points": list(N_POINTS),
             "replay_max_deviation_vs_stored": max_dev,
+            "wsb_provenance": ({k: wsb_meta.get(k) for k in
+                                ("basis_id", "rep_penalty", "batch",
+                                 "primary_alpha", "git_head",
+                                 "fixes_era")} if wsb_complete else None),
             "sources": sources,
             "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ",
                                            time.gmtime()),
         },
         "main_table": main_table,
+        **({"alpha_sweep": alpha_sweep} if alpha_sweep else {}),
         "pending": pending,
     }
 

@@ -101,9 +101,88 @@ default rep), Dec-23/26 caches + cf4e191-era gates; sources
 ## 5. Pending cells + GPU spec
 
 See the fragment's `pending` + `gpu_redecode_spec` fields. Summary:
-(1) afg_zh precision + batch-consistent re-eval (~15-20 min GPU);
+(1) afg_zh precision + batch-consistent re-eval (~15-25 min GPU);
 (2) WS-B arms on FireRed (car_style/car_utt_gate/jepa_utt/jepa_word/
-always_boost true-alpha) need a glue runner (~1 h); (3) optional α sweep.
-The `always_boost` row on the firered basis is filled from the existing
-cascade base decodes (uniform boost α=1.0, no correction) as a DOCUMENTED
-PROXY -- the v2 control's α_gate 4.0 is Whisper-side, not transferable.
+always_boost true-alpha) — glue runner LANDED: `experiments/
+run_wsb_zh_firered.py` (this section's runbook queues it); (3) α sweep
+{0.4,2,4}. The `always_boost` row on the firered basis is filled from the
+existing cascade base decodes (uniform boost α=1.0, no correction) as a
+DOCUMENTED PROXY until the WS-B true decode lands (the unify script
+prefers the wsb results automatically and marks the source).
+
+### Gate-score backbone-agnostic verdict (phase-2 mission item 1)
+
+VERDICT: the verifier_zh_p1 disc/CAR gate scores are **genuinely
+hypothesis-free — reusing them to gate FireRed decodes is NOT a proxy**.
+Evidence:
+* `run_v2_zh.get_e2e_scores_zh` (run_v2_zh.py:312-350) computes the
+  scores from `rpe.score_words_sliding(model, waves, lists, nm_map,
+  frontend, phoneme_vocab, char_vocab, g2p, seed_base=seed+31, ...)` +
+  `rpe.car_scores_sliding(waves, lists, templates, frontend, g2p, ...)`
+  (run_pivot_e2e.py:231+). Inputs = harness WAVEFORMS + bias word lists +
+  frozen verifier checkpoint + TTS CAR templates + g2p. **No ASR
+  hypothesis, transcript, or decoder text enters either path.**
+* `run_v2_core.injection_lists` (run_v2_core.py:863) is pure CPU over
+  those score rows + calibration thresholds + bias lists — backbone-free.
+* The glue runner therefore reuses the Dec-23 e2e_scores caches + cal
+  caches + cf4e191 thresholds VERBATIM (same gate decisions the v2 track
+  made); the backbone only appears at the injection/decode step.
+* Honest scope note (documented in the runner docstring): gate FPR
+  calibration lives on the pivot_cal/gate splits (also ASR-free), and
+  whether an injected word HELPS is decoder-dependent — that is a
+  property of the method per backbone, not a measurement-basis deviation.
+  The α boost magnitude is a harness-side hyperparameter on Qwen2 logits
+  (same deviation class as run_cbcb_zh deviation #2; v2's alpha_gate 4.0
+  was grid-selected on Whisper pivot s3 and does not transfer).
+
+## 6. Phase-2 runbook (server; ZERO GPU until queued after TCPGen)
+
+Prereqs: parent pushed the phase-2 commits; server `git pull`; the
+TCPGen chain's `TCPGEN_ALL_DONE` marker in `logs/tcpogen_chain.log`.
+
+**Queue command** (the one line the parent runs):
+
+    cd ~/JEPA-Bias && setsid nohup bash ~/chain_phase2_zh.sh \
+        >> logs/phase2_chain.log 2>&1 &
+
+(the home copy `~/chain_phase2_zh.sh` == repo `experiments/chain_phase2_zh.sh`;
+the script itself stage-0-polls for TCPGEN_ALL_DONE, so queueing it early
+is safe — it will not touch GPU1 before the chain is done.)
+
+Stages (fail-fast, separate logs, idempotent — re-run after any failure;
+success marker `logs/phase2_zh.done` = ZH_PHASE2_DONE):
+
+| stage | what | GPU | expected | log |
+|---|---|---|---|---|
+| 0 | poll TCPGEN_ALL_DONE (60s cycle, 10h cap) + 60s settle + nvidia-smi snapshot | – | variable | phase2_chain.log |
+| 1 | AFG re-eval: `JEPA_REP_PENALTY=3.0 run_afgbias_firered.py --stage eval --batch 8` (full SeACo; `eval_results.json` backed up once to `*_pre_batch8_backup.json`) + `--stage analyze` | GPU1 | ~15-25 min | phase2_1_afg_reeval.log |
+| 2 | `run_wsb_zh_firered.py --stage all --batch 8` (smoke gates → 5 arms × N{0,100} × 3 seeds × 700 utts ≈ 21k decodes → analyze) | GPU1 | ~30-45 min | phase2_2_wsb.log |
+| 3 | `run_wsb_zh_firered.py --stage eval --arms always_boost --alphas 0.4,2,4 --batch 8` (α=1.0 = stage-2 cache hit) + analyze | GPU1 | ~15-25 min | phase2_3_alpha_sweep.log |
+| 4 | `unify_zh_numbers.py --basis firered` (CPU; cross-checks refuse to emit on artifact drift) | – | ~1-2 min | phase2_4_unify.log |
+| 5 | `final_v23_fill_headline.py` + `ws6_build_final_report.py --out .../REPORT_V2_FINAL_interim.html` (CPU) | – | ~1-3 min | phase2_5_report.log |
+
+GPU total ≈ 1-1.75 h. Decode-rate basis: observed batch-8 FireRed ~17
+utts/s (cbcb_eval_chain2.log).
+
+Failure modes:
+* **stage 0 timeout (10h)** — TCPGen chain didn't land; inspect
+  `logs/tcpogen_chain.log`; the phase-2 script never touches the chain.
+* **stage 1 rep mismatch / missing module** — check `JEPA_REP_PENALTY`
+  env in the log header; restore `eval_results.json` from
+  `*_pre_batch8_backup.json` if the re-eval must be abandoned.
+* **stage 2 gate-score cache missing** (`e2e_scores_zh_s*_n*__v2zh_*.json`)
+  — the runner FAILS LOUDLY (never rescores silently); regenerate via
+  `run_v2_zh --stage e2e` (verifier + TTS templates required) first.
+* **GPU1 OOM / busy** — another process landed on GPU1; check
+  `nvidia-smi`; NEVER kill the TCPGen chain or GPU0 jobs; wait and re-run
+  (caches make re-runs cheap).
+* **stage 4 cross-check failure** (CBCB replay drift > 2e-4, wsb
+  per-item/agreement mismatch, afg era gate) — artifact drift; do NOT
+  trust numbers until resolved; the script refuses to emit.
+* **Rollback**: stage-1 backup file restores the Dec-26 eval artifacts;
+  `rm -rf outputs/experiments/wsb_zh` discards all phase-2 decodes
+  (additive dir); fragments/reports are regenerable from caches; the
+  code is one `git revert` away (phase-2 commit).
+
+Watch command: `tail -f ~/JEPA-Bias/logs/phase2_chain.log` (+ the
+per-stage logs); completion: `cat ~/JEPA-Bias/logs/phase2_zh.done`.
