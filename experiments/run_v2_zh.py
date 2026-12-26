@@ -29,6 +29,16 @@ Protocol helpers (injection_lists, utt-max, bootstrap, gate summaries) are
 imported from ``run_v2_core`` -- committed-stable names only; WS3 does not
 modify that file (it carries WS2 WIP in the shared tree).
 
+ZH utt-gate fix (2026-12-26): the utt-level deployment threshold now resolves
+through ``_utt_deploy_threshold`` -- strict target-FPR when feasible, else the
+documented ceiling-aware rank fallback (``jepa_bias.eval.recalibration``).
+Before the fix, the ZH utt_n100 calibration split's ceiling tie mass (9/400
+negatives at the 1.0 disc-probability ceiling = 2.25% > 1% deploy target) made
+the strict rule infeasible; it returned the inert ``max+1`` sentinel, so
+``jepa_utt_gate`` fired on NOTHING (gate_tpr_true 0.0, recall == no_gate) while
+EN N=100 (0 negatives at the ceiling) and the ZH word gate (isotonic
+probability-space threshold) were unaffected.
+
 Outputs land in ``outputs/experiments/v2_ws3_bilingual/`` (tag ``v2zh``),
 including the EN-vs-zh ``bilingual_comparison`` table (``--stage compare``).
 
@@ -88,6 +98,7 @@ from whisper_asr import WhisperASR
 
 from jepa_bias.data.hotwords import distractor_sampling
 from jepa_bias.eval.e2e_eval import edit_distance
+from jepa_bias.eval.recalibration import rank_threshold, strict_feasibility
 from jepa_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
 from jepa_bias.training.train_verifier import VerifierConfig, load_checkpoint
 from zh_lang import ZH_FRAMES_PER_SYLLABLE, ZH_MS_PER_SYLLABLE
@@ -620,6 +631,59 @@ def fit_all_gates_zh(ctx: dict, target_fprs: tuple, ns: tuple = UTT_CAL_NS) -> d
     return gates
 
 
+def _utt_deploy_threshold(stat: np.ndarray, labels: np.ndarray,
+                          deploy_fpr: float) -> tuple[float, dict]:
+    """Resolve the deployment threshold for one utt-level calibration split.
+
+    Strict rule (:func:`pivot_protocol.threshold_at_fpr`: smallest unique-score
+    threshold with calibration FPR <= target) whenever it is feasible. When
+    the tie mass at the score ceiling exceeds the target (disc-head
+    saturation pins negatives at the 1.0 ceiling -- ZH utt_n100: 9/400
+    negatives at 1.0 = 2.25% > 1%), NO threshold is feasible and the strict
+    rule returns the inert sentinel ``max+1``: the gate then fires on nothing
+    and the arm's output collapses onto no_gate (the WS3 ZH bug). Fall back
+    to the documented ceiling-aware rank rule
+    (:func:`jepa_bias.eval.recalibration.rank_threshold`, Phase-4 discipline):
+    threshold at the ``k = ceil(target*n_neg)``-th highest calibration
+    negative; ties fire together, so the achieved FPR can exceed the target
+    and the overshoot is reported, never hidden.
+
+    Args:
+        stat: Finite utt-max statistics of the calibration split.
+        labels: 0/1 labels aligned with stat (1 = present).
+        deploy_fpr: Deployment target false-accept rate.
+
+    Returns:
+        Tuple (threshold, meta); meta records the rule used plus achieved
+        calibration tpr/fpr and (for the rank fallback) k / tie mass /
+        overshoot, for artifact reporting.
+    """
+    feas = strict_feasibility(stat, labels, deploy_fpr)
+    if feas["strict_feasible"]:
+        t, tpr, fpr = pp.threshold_at_fpr(stat, labels, deploy_fpr)
+        return float(t), {"rule": "strict", "threshold": float(t),
+                          "tpr": float(tpr), "fpr": float(fpr),
+                          "target_fpr": float(deploy_fpr), "overshoot": None}
+    rk = rank_threshold(stat, labels, deploy_fpr)
+    if rk["threshold"] is None:  # degenerate split (no negatives/positives)
+        t, tpr, fpr = pp.threshold_at_fpr(stat, labels, deploy_fpr)
+        return float(t), {"rule": "strict_degenerate", "threshold": float(t),
+                          "tpr": float(tpr), "fpr": float(fpr),
+                          "target_fpr": float(deploy_fpr), "overshoot": None}
+    t = float(rk["threshold"])
+    log(f"utt gate: strict target-FPR rule infeasible at {deploy_fpr} "
+        f"(ceiling tie mass {feas['tie_mass_frac']:.4f} > target; "
+        f"{feas['negatives_at_ceiling']} negatives at the ceiling); "
+        f"rank fallback thr={t:.8f} cal_tpr={rk['tpr']:.4f} "
+        f"cal_fpr={rk['fpr_achieved']:.4f} overshoot={rk['overshoot']:+.4f} "
+        f"(reported as-is)")
+    return t, {"rule": "rank", "threshold": t, "tpr": float(rk["tpr"]),
+               "fpr": float(rk["fpr_achieved"]),
+               "target_fpr": float(deploy_fpr), "k": rk["k"],
+               "overshoot": float(rk["overshoot"]),
+               "tie_mass_frac": feas["tie_mass_frac"]}
+
+
 def compute_gate_thresholds_zh(ctx: dict, deploy_fpr: float = DEPLOY_FPR,
                                ns: tuple = UTT_CAL_NS) -> dict:
     """Resolve every arm's deployment threshold from the zh calibration blobs.
@@ -629,6 +693,15 @@ def compute_gate_thresholds_zh(ctx: dict, deploy_fpr: float = DEPLOY_FPR,
     control); word-level JEPA threshold = fitted CalibratedGate probability
     threshold (P(present) semantics); CAR word threshold = hybrid-negative
     target-FPR quantile.
+
+    WS3 fix (2026-12-26): utt thresholds resolve through
+    :func:`_utt_deploy_threshold` -- the strict target-FPR rule whenever it
+    is feasible (bit-identical to ``pivot_protocol.threshold_at_fpr``), with
+    the documented ceiling-aware rank fallback
+    (``jepa_bias.eval.recalibration.rank_threshold``, Phase-4 discipline)
+    when the disc-head ceiling tie mass exceeds the target and the strict
+    rule would return the inert ``max+1`` sentinel (the ZH utt_n100 bug:
+    9/400 negatives at 1.0 = 2.25% > 1% -> gate fired on nothing).
 
     Args:
         ctx: Shared context (cal_items for the single-candidate split size).
@@ -681,7 +754,7 @@ def compute_gate_thresholds_zh(ctx: dict, deploy_fpr: float = DEPLOY_FPR,
                                      for c in blob["classes"]])
             stat = _utt_rows(rows)
             fin = np.isfinite(stat)
-            t, _tpr, _fpr = pp.threshold_at_fpr(stat[fin], labels[fin], deploy_fpr)
+            t, _meta = _utt_deploy_threshold(stat[fin], labels[fin], deploy_fpr)
             thr["utt"][(gate, n_cand)] = float(t)
     # word-level JEPA: CalibratedGate fit on the hybrid candidate-level scores
     lab_word = np.asarray([
@@ -1192,9 +1265,18 @@ def stage_gate_eval(args: argparse.Namespace) -> int:
             lab = gates["_fit"][key]["_labels"]
             stat = _utt_rows(rows)
             fin = np.isfinite(stat)
-            out["gates"][f"{gate_name}_utt_n{n_cand}"] = _gate_summary(
+            summary = _gate_summary(
                 stat[fin], lab[fin], fit, args.target_fprs,
                 gates[key].get("jepa_reliability") if gate_name == "jepa" else None)
+            # Deployed-rule transparency: operating_points above describe the
+            # STRICT target-FPR rule on the calibration split; record the
+            # threshold actually deployed at DEPLOY_FPR -- identical under the
+            # strict rule, rank fallback (+ honest overshoot) when the ceiling
+            # tie mass makes the strict rule infeasible (the WS3 ZH bug).
+            _dep_t, dep_meta = _utt_deploy_threshold(stat[fin], lab[fin],
+                                                     DEPLOY_FPR)
+            summary["deploy_threshold"] = dep_meta
+            out["gates"][f"{gate_name}_utt_n{n_cand}"] = summary
     save_json(V2_ZH_DIR / f"gate_metrics__{ctx['tag']}.json", out)
     _write_gate_csv(out, V2_ZH_DIR / f"gate_metrics__{ctx['tag']}.csv")
     log(f"zh gate metrics written -> gate_metrics__{ctx['tag']}.json/csv")
