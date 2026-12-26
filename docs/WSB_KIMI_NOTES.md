@@ -169,9 +169,9 @@ durations + wav-length fallback), anti-FA via `_count_subseq`.
    per-backbone grid was run for the ZH track (same documented deviation
    class as the FireRed/CBCB runners; v2's alpha_gate=4.0 is
    Whisper-side and does not transfer).
-5. **BASE 7B (not Instruct)** per mission constraint. If the base
-   model's ASR output proves unusable for transcription, that is a
-   documented boundary result — NO silent model switch.
+5. **BASE 7B (not Instruct)** per mission constraint; the parent
+   APPROVED the Instruct switch after the BASE boundary (both variants
+   exhausted — final boundary in §10, no numbers forced).
 6. **audio_detokenizer/vocoder NOT loaded** (19 GB + 1 GB TTS stack;
    ASR text output never touches them; `load_detokenizer=False`).
 7. **glm4 local-dir shim** — upstream hardcodes the
@@ -194,6 +194,15 @@ durations + wav-length fallback), anti-FA via `_count_subseq`.
     `n_words`/config `kimia_text_output_vocab`). Verified: full-pool
     round-trip 2500/2500, ids all in text space, `n_words` ==
     `kimia_token_offset` == 152064.
+11. **rope-buffer repair after load** (`repair_rope_buffers`): v5's
+    `from_pretrained` leaves the vendor `RotaryEmbedding`'s
+    non-persistent buffers (inv_freq/cos/sin — absent from the
+    state_dict, and the checkpoint stores inv_freq under keys the
+    model never reads) uninitialized → every layer ran with zeroed
+    rope. The repair rebuilds all 34 modules from
+    (base=config.rope_theta, dim=head_dim); verified equal to the
+    checkpoint's stored inv_freq within bf16 quantization (maxdiff
+    0.00115). Necessary but NOT sufficient — §10.3.
 
 ## 8. B3 honest scope: per-backbone candidate-source statement
 
@@ -265,67 +274,141 @@ caches under `cache/`, wavs under `wavs/`, per-seed results
 `kimi_zh_results_s*__kimizh.json`, `kimi_zh_summary.{json,md}`,
 `preflight.json`. Logs: `~/JEPA-Bias/logs/kimi_zh_*.log`.
 
-## 10. BOUNDARY RESULT (2026-12-27): BASE-7B cannot transcribe — full e2e NOT run
+## 10. BOUNDARY RESULT (2026-12-27, final): NEITHER Kimi variant transcribes the ZH harness in this environment — full e2e NOT run
 
-The mission's contingency fired: "use the BASE 7B model (not Instruct);
-if its ASR output format is unusable for transcription, document +
-report — do NOT silently switch models."
+Two boundary results, in mission order. All artifacts:
+`outputs/experiments/kimi_zh/*.json`, logs `~/JEPA-Bias/logs/kimi_zh_*.log`.
 
-**Evidence (all artifacts under outputs/experiments/kimi_zh/):**
+### 10.1 BASE-7B (mission default; no silent switch)
 
-* Smoke (real backbone, GPU1, official ASR instruction
-  "请将音频内容转换为文字。", e2e_pos item 0-3): hypotheses are
-  punctuation/zero garbage — `',,,\n的,,,,,,,,,,,,,00000000
-  verschiedene0 ...'` — and the text stream NEVER emits EOS (every
-  decode runs to the 4000-token cap ≈ 2.5 min/utterance).
-* Teacher-forced prefill diagnostic (`head_ab_probe.json`): at the
-  prompt-end position the transcription head (lm_head) gives the
-  reference's first token p = 2.7e-5 (argmax = token 11, not 公/公's
-  id); the mimo head's argmax = 160584 (≥ the 152064 audio-code
-  offset — mimo is the AUDIO head; the vendor caller's unpacking is
-  functionally correct, the modeling file's variable NAMES are the
-  misleading artifact). A forward-wrapper head swap (text from mimo)
-  terminates immediately ("[EOS]") — no wiring bug exists to fix.
-* Alternative prompts on the same utterance (`alt_prompt_probe.json`):
-  audio-only → `',,,,0000000000...'`; English "Transcribe the speech
-  in the audio." → `',,,,,10,1,111...'`. Reference: 公司 锂电池 业务
-  实现 营业收入 四点零一亿元. No prompt variant produces transcript-
-  like output; all degenerate within ~10 tokens.
-* GitHub README confirms the split: the BASE checkpoint is the
-  "pretrained model weights" release (Apr 27) while the official
-  inference quickstart targets Kimi-Audio-7B-Instruct (Apr 25, SFT).
+* Official-instruction smoke (e2e_pos 0-3): punctuation/zero garbage
+  (`',,,\n的,,,,,,,,,,,,,00000000 verschiedene0 ...'`), text stream
+  NEVER emits EOS (4000-cap ≈ 2.5 min/utterance).
+* Teacher-forced prefill (`head_ab_probe.json`): transcription head
+  (lm_head) p=2.7e-5 on the reference's first token; mimo head argmax
+  = 160584 (≥ 152064 offset → mimo is the AUDIO head; the modeling
+  file's variable NAMES are the misleading artifact — the vendor
+  caller's unpacking is functionally correct; a head swap terminates
+  immediately).
+* Alt prompts (`alt_prompt_probe.json`): audio-only and English
+  instruction degenerate identically.
+* **Re-verified on the repaired stack** (`base_repaired_probe.json`,
+  post §10.2): still degenerate (`10 10 10...` / `.1.1.1...`, no EOS).
+  The BASE boundary does NOT depend on the rope bug — BASE is
+  pretrained (Apr 27 release), not SFT for instruction ASR. Boundary
+  stands.
 
-**What IS verified on the real backbone (the B1.1 layer works):**
+### 10.2 Stack fix discovered en route: v5 meta-init corrupts the vendor rope buffers
 
-* Injection neutrality end-to-end: zero-boost decode == native decode,
-  bit-identical (smoke gate); boosted decode non-empty; hotword ids
-  aligned (扎纳尔迪 → [100506, 99458, 99079, 100222], boost values
-  exact).
-* Tokenizer adaptation: full-pool 2500/2500 round-trips (CPU) +
-  100/100 in-smoke.
-* Gate protocol: thresholds resolve (cf4e191 rule), all six arms'
-  injection lists derive from the shared caches (CPU dry-run of the
-  full decode→eval→analyze wiring PASSED end-to-end with a stub
-  backbone: 22 configs, cache tags, schema, no_gate N-invariance).
-* Decode machinery: native dual-stream loop runs on the real weights
-  (the SDPA stub attention is mathematically exact — unit-tested).
+transformers-5 `from_pretrained` initializes the remote-code model with
+uninitialized (meta-style) memory for anything that is not a
+parameter; the vendor `RotaryEmbedding` registers `inv_freq`/
+`cos_cached`/`sin_cached` **persistent=False** → absent from the
+state_dict → never loaded → every attention layer ran with zeroed/denormal
+rope (fingerprint: inv_freq NaN/denormals, cos rows all-zero; standalone
+CPU construction bit-exact, loaded model garbage — `_kimi_rope_bisect`).
+`repair_rope_buffers` (runner, deviation #11) rebuilds all 34 modules
+from (base=rope_theta, dim) — verified equal to the checkpoint's own
+stored inv_freq within bf16 quantization (maxdiff 0.00115 vs 0.148 for
+base=1e4; `_kimi_invfreq_check`). Full weight integrity EXHAUSTIVE
+after repair (`weight_integrity.json`): 419/419 tensors compared vs
+shards, 0 missing, 0 mismatched, 0 meta, 0 NaN. This fix was necessary
+but NOT sufficient — see 10.3.
 
-**Why no full e2e:** with a backbone that cannot transcribe, every arm
-would report recall≈0 / CER≈1.0 by construction — grinding ~23.1k
-decodes (≈320 GPU-hours at the 4000-cap rate, /3 workers) would produce
-meaningless cells and risk contaminating the versatility table. Per the
-mission: reported as a boundary result, NOT forced.
+### 10.3 Kimi-Audio-7B-Instruct (parent-approved switch, ~04:00 CST)
 
-**Recommendation (parent decision, runner is ready either way):** the
-ASR-capable checkpoint of this architecture is Kimi-Audio-7B-**Instruct**
-(the official quickstart default; the AFG-Bias paper's "Kimi" frozen
-backbone is almost certainly that variant — their self-reported numbers
-stay Tier-3 regardless). The runner needs NO code change for it:
-`KIMI_MODEL_DIR=~/models_hf/moonshotai--Kimi-Audio-7B-Instruct` (same
-architecture/remote code; the official instruction prompt is the Instruct
-variant's). If the parent approves, the download + smoke + prompts +
-decode chain runs as-is; with a working EOS the per-utterance cost drops
-~10-30x (≈50-100 steps vs 4000), making the full e2e overnight-feasible.
+Download completed (40 GB, parent-managed; `[dl] ALL_DONE`). Re-verification per plan:
+
+* (a) loads with the SDPA-stub stack ✓; rope repair active ✓.
+* (d) tokenizer: tiktoken.model md5-IDENTICAL to BASE; full-pool
+  **2500/2500** round-trips on the Instruct dir ✓.
+* (c) injection neutrality: **bit-identical** zero-boost vs native on
+  real Instruct weights ✓ (smoke PASS=True: neutrality + alignment
+  扎纳尔迪→[100506,99458,99079,100222] + gate thresholds).
+* (b) **EOS/transcription: FAILED — the boundary.** Smoke hypotheses:
+  七-repetition (`七七七...`), no meaningful transcription on any
+  harness utterance. The official demo audio (`asr_example.wav`)
+  transcribes perfectly (`我想要买一件衬衫。`, 6 tokens, EOS) — the
+  ONLY audio that does.
+
+**Evidence ladder (all probes committed under experiments/_kimi_*.py,
+JSONs in outputs/experiments/kimi_zh/):**
+
+1. **Raw AISHELL (natural speech, no TTS), 10 utterances, real
+   references** (`grounding_probe.json`): 9/10 七-loop (char_acc 0.0);
+   the 10th (W0124, ref 为了规避三四线城市明显过剩的市场风险)
+   hallucinates `我想要买一件polp的衣服。` (acc 0.056) — a corrupted
+   replay of the demo-demo pattern, NOT the reference.
+2. **First-step logits** (`instr_loc_probe.json`): 七 p=0.30 attractor,
+   BUT the reference's first char 一 ranks 4 (p=0.028) and 二 is in the
+   top-10 — the model partially HEARS the reference yet cannot convert
+   it to transcription under the ASR instruction.
+3. **Instruction variants** (请将音频内容转换为文字。/ 请转录这段音频的
+   内容。/ Transcribe the speech... / Please transcribe the audio
+   content into text [evalkit README wording] / empty): all loop or
+   hallucinate.
+4. **Official evalkit protocol** (MoonshotAI/Kimi-Audio-Evalkit cloned
+   to ~/Kimi-Audio-Evalkit; almeval/models/kimi_audio.py:
+   text_repetition_penalty=**1.1**, window 16, greedy text): loop
+   becomes bounded (七七…七。+EOS, 18 tokens) but STILL no
+   transcription (`rep11_probe.json`). The paper's AISHELL-1 WER 0.60
+   (arXiv:2504.18425 Table 4, produced with this toolkit) is NOT
+   reproducible here.
+5. **Gain sweep** (×0.25/×0.5/×2): no effect. **Length dose-response**
+   (`length_probe.json`): demo audio 10.38s ✓ → 8s truncated gives a
+   corrupted skeleton (`我想要买一件polp的衣服。`) → 5s loops; padding/
+   stretching failing audio to 8-9s hallucinates unrelated content
+   (泰坦尼克号) — length alone does not enable transcription.
+6. **Stream ablation** (`final_diag.json`): codes-only (features
+   zeroed) on W0122 → `一二三四五六七。` — the model enumerates numbers
+   starting at the reference's actual opening (一二!): discrete codes
+   ARE partially grounded. Features-only (codes constant) → same as
+   full (codes barely move the failing output). Demo audio breaks
+   under feature-zeroing → its transcription is feature-dependent.
+7. **Chat-mode contrast** (`grounding_battery.json`): audio-only (no
+   instruction) on repo QA/multiturn audio → contextually coherent
+   replies (我可不会唱歌… / 我可不会玩这种游戏…) — **audio grounding
+   WORKS at the semantic level**; the failure is specific to ASR
+   instruction-mode transcription.
+
+**Static verification all clean** (so this is not a stack bug I can
+find): weights 419/419 exact; rope == checkpoint formula; glm4 mel
+v5 == 4.44.1 (the vendor-pinned version, probe venv
+~/wsb_probe_venv444; maxdiff 3e-5); eager-float32 attention == SDPA
+stub (post-repair, identical outputs); prompt structure == infer.py ==
+evalkit; sampling == evalkit exact; VQ encoder/whisper_Lv3 self-
+contained (no buffer risk; whisper shim bidirectional per vendored
+`causal=self.is_decoder`).
+
+**Residual hypotheses (unverifiable in scope):** environment numerics
+(torch 2.11/Blackwell-sm_120 vs the official torch 2.3/A100 Docker
+stack) plausibly preserve chat-level semantics while degrading
+phonetic-precision transcription; or an element of the vendor eval
+data pipeline (not in the public clone) conditions ASR-mode decoding.
+Either way: **do NOT force numbers** — per the honest gate, this is
+the final Kimi boundary.
+
+### 10.4 What IS verified and portable (the B1.1 layer works)
+
+* Injection neutrality end-to-end on REAL Instruct weights:
+  bit-identical; boost aligned; values exact.
+* Tokenizer adaptation: 2500/2500 full-pool round-trips (both
+  variants; identical tiktoken), union-id boost required (1392
+  multi-token words), ids all in text space.
+* Gate protocol: thresholds resolve (cf4e191 rule); all six arms'
+  injection lists derive from the shared caches; CPU dry-run of the
+  full decode→eval→analyze wiring PASSED (22 configs, cache tags,
+  wsb_zh schema, no_gate N-invariance).
+* Decode machinery runs on real weights of both variants (SDPA stub
+  math unit-tested; eager==stub verified).
+
+**Versatility claim status:** the pre-registered criterion (≥2 new
+frozen backbones) is met by **FireRedASR-LLM (firered-zh-v1) + OSUM
+(osum-zh-v1)**. Kimi is documented here as a third-backbone ATTEMPT
+that failed at the transcription level in this environment — the
+runner, caches, injection layer and metric wiring remain ready to
+execute unchanged should a future environment (official
+torch/flash-attn stack) or checkpoint make Kimi viable.
 
 ## 11. Preflight evidence (2026-12-27, GPU1, before main-weight landing)
 

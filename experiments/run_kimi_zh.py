@@ -1,25 +1,40 @@
 """WS-B ZH runner: JEPA/CAR gate arms + always_boost + no_gate on the
-Kimi-Audio-7B frozen backbone (basis ``kimi-zh-v1``).
+Kimi-Audio-7B frozen backbone (basis ``kimi-zh-v1`` /
+``kimi-instruct-zh-v1``).
 
-BOUNDARY RESULT (2026-12-27, superseded by the parent-approved Instruct
-follow-up): the BASE-7B checkpoint cannot transcribe with the official
-ASR prompt family (degenerate output, never emits EOS; teacher-forced +
-alternative-prompt evidence in docs/WSB_KIMI_NOTES.md §10). The BASE
-full e2e was NOT run (mission: document + report, do not silently
-switch models, do not force). MODEL_DIR/BASIS_ID are env-driven
+FINAL BOUNDARY RESULT (2026-12-27, docs/WSB_KIMI_NOTES.md §10): NEITHER
+Kimi variant transcribes the ZH harness in this environment. BASE-7B is
+degenerate even on the repaired stack (pretrained, not SFT for
+instruction ASR). Instruct (parent-approved switch) passes every
+mechanism gate -- injection neutrality bit-identical on real weights,
+tokenizer 2500/2500, gate delegation, smoke PASS -- grounds chat-mode
+audio coherently, and transcribes its own demo clip; but ASR-
+instruction mode degenerates (七-attractor) on raw AISHELL, harness
+audio and repo QA audio under BOTH the infer.py protocol AND the
+official evalkit protocol (rep-penalty 1.1), across instruction
+variants, gains and lengths. Stream ablation shows partial grounding
+(codes-only enumerates the reference's actual opening 一二); static
+verification is exhaustive and clean (weights 419/419, rope ==
+checkpoint formula, glm4 mel v5 == vendor-pinned 4.44.1, eager == SDPA
+stub). Per the honest gate: reported, NOT forced; the full e2e was
+deliberately not run. MODEL_DIR/BASIS_ID are env-driven
 (``KIMI_MODEL_DIR``/``KIMI_BASIS_ID``; the variant is derived from the
 checkpoint dir name and stamped into GEN_CONFIG + caches + results meta,
-so caches of one variant can never mix with the other) -- the Instruct
-run (basis ``kimi-instruct-zh-v1``) executes this same code unchanged.
-Every layer below is built, unit-tested, smoke-verified on real weights,
-and CPU dry-run verified end-to-end.
+so caches of one variant can never mix with the other). Every layer
+below is built, unit-tested, smoke-verified on real weights of both
+variants, and CPU dry-run verified end-to-end -- ready to execute
+unchanged should a future environment (official torch/flash-attn stack)
+or checkpoint make Kimi viable.
 
-Second frozen backbone of the WS-B versatility claim ("One calibrated
-gate, N frozen backbones") after FireRedASR-LLM (basis ``firered-zh-v1``,
-``run_wsb_zh_firered.py``). Arm semantics, bias lists, gate scores and
-injection lists are the run_v2_zh protocol VERBATIM -- only the decode
-backbone moves to Kimi-Audio-7B (BASE, not Instruct; mission constraint),
-which is the whole point of the multi-backbone workstream.
+Second frozen-backbone ATTEMPT of the WS-B versatility claim ("One
+calibrated gate, N frozen backbones") after FireRedASR-LLM (basis
+``firered-zh-v1``, ``run_wsb_zh_firered.py``) and OSUM (basis
+``osum-zh-v1``) -- the pre-registered ≥2-new-backbone criterion is met
+by those two; Kimi is documented in §10 as the boundary case. Arm
+semantics, bias lists, gate scores and injection lists are the
+run_v2_zh protocol VERBATIM -- only the decode backbone moves to
+Kimi-Audio-7B, which is the whole point of the multi-backbone
+workstream.
 
 BACKBONE-AGNOSTIC GATE PROTOCOL (same audit as the FireRed runner):
 the disc/CAR gate scores are hypothesis-free (waveform + bias-list +
@@ -712,6 +727,68 @@ def install_sampler_boost_hook() -> None:
 # frozen backbone wrapper
 # ---------------------------------------------------------------------------
 
+def repair_rope_buffers(model, device=None) -> dict:
+    """Rebuild the vendor RotaryEmbedding caches after load.
+
+    transformers-5's from_pretrained initializes the remote-code model on
+    the META device and copies only PARAMETERS from the checkpoint; the
+    vendor ``RotaryEmbedding`` registers its buffers (inv_freq,
+    cos_cached, sin_cached) with ``persistent=False`` -- they are NOT in
+    the state_dict and remain UNINITIALIZED garbage (verified 2026-12-27:
+    NaN/denormal/zero fingerprint on the loaded model vs bit-exact
+    standalone CPU construction; ``_kimi_rope_bisect`` artifacts). Every
+    attention layer therefore ran with zeroed rope -> ungrounded garbage
+    outputs on BOTH checkpoint variants.
+
+    The repair recomputes inv_freq from the module's own (base, dim) and
+    the cos/sin cache exactly as the vendor constructor does (CPU
+    float32 reference math, then moved to the buffer's device), so the
+    repaired buffers match the standalone-construction path to fp32
+    rounding. Idempotent; scans every module with a ``rotary_emb``.
+    """
+    import torch
+    fixed, dev_used = 0, None
+    for module in model.modules():
+        re_ = getattr(module, "rotary_emb", None)
+        if re_ is None or not hasattr(re_, "inv_freq"):
+            continue
+        base = float(re_.base)
+        dim = int(re_.dim)
+        inv = 1.0 / (base ** (torch.arange(0, dim, 2).float() / dim))
+        cur = re_.inv_freq
+        dev = cur.device if (cur.device.type != "meta" and cur.numel()) \
+            else (torch.device(device) if device is not None
+                  else torch.device("cpu"))
+        dev_used = str(dev)
+        inv = inv.to(dev)
+        t = torch.arange(int(re_.max_seq_len_cached), device=dev,
+                         dtype=inv.dtype)
+        freqs = torch.einsum("i,j->ij", t, inv)
+        emb = torch.cat((freqs, freqs), dim=-1)
+        re_.inv_freq = inv
+        re_.cos_cached = emb.cos().float().to(dev)
+        re_.sin_cached = emb.sin().float().to(dev)
+        fixed += 1
+    return {"fixed": fixed, "device": dev_used}
+
+
+def scan_nonfinite_buffers(stack) -> dict:
+    """Non-finite count per named buffer across a stack of modules
+    (post-repair sanity: everything must be finite)."""
+    import torch
+    out = {}
+    for i, mod in enumerate(stack):
+        bad = {}
+        for name, buf in mod.named_buffers():
+            if buf.is_floating_point() and buf.numel():
+                n = int((~torch.isfinite(buf)).sum())
+                if n:
+                    bad[name] = n
+        if bad:
+            out[f"stack[{i}]"] = bad
+    return out
+
+
 class KimiZhBackbone:
     """Frozen Kimi-Audio-7B backbone + ASR prompt/decode wrappers.
 
@@ -744,6 +821,19 @@ class KimiZhBackbone:
                            "cuda" if torch.cuda.is_available() else "cpu"))
         self.ka = KimiAudio(model_path=str(model_dir),
                             load_detokenizer=False)
+        # v5 meta-init leaves the vendor rope buffers uninitialized
+        # (non-persistent -> not in the checkpoint) -- rebuild them
+        # BEFORE anything decodes; scan the whole stack for residuals.
+        self.rope_repair = repair_rope_buffers(self.ka.alm)
+        buf_scan = scan_nonfinite_buffers([
+            self.ka.alm, self.ka.prompt_manager.whisper_model,
+            self.ka.prompt_manager.audio_tokenizer])
+        if buf_scan:
+            log(f"[kimi] WARNING non-finite buffers post-repair: {buf_scan}")
+        if self.rope_repair["fixed"] != 34:
+            log(f"[kimi] WARNING rope repair touched "
+                f"{self.rope_repair['fixed']} modules (expect 34: "
+                f"28 main + 6 mimo)")
         self.ka.alm.eval()
         for p in self.ka.alm.parameters():
             p.requires_grad_(False)
