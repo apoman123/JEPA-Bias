@@ -688,3 +688,22 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - This log entry committed alone → 1 ahead of origin; parent please
   `git push origin main`. No plan checkboxes touched; parent/scratch
   untracked files left alone.
+
+### Run 21 — 2026-12-26 15:45 CST (backstop, light touch)
+- No `run_afgbias` processes; GPU1 idle (2 MiB, 0%). GPU0 (foreign Qwen4)
+  59.8 GB / 0% — untouched. afgb zh/en logs UNCHANGED since run 20 (zh
+  mtime 12:27 CST, en 12-25 15:56); no new Tracebacks. Nothing to restart.
+- Git: remote tracked HEAD == origin/main == `6448f7a` (no new parent
+  commits since run 20); local 1 ahead carrying run-20 log commit
+  `beb8419` (push blocked by cron policy).
+- **TCPGen EN readiness confirmed**: runner is tracked and ready —
+  `experiments/run_tcpogen_en.py` + `tcpogen_arms.py` (landed in `f06cec8`;
+  trie-constrained biasing + pointer-generator on frozen Whisper-large-v3,
+  arXiv:2306.01942) — but never launched (no log, no artifacts). Still the
+  only remaining Multi-SOTA baseline; DVPA artifacts (dvpa_hybrid.json etc.)
+  confirmed under the ws2 dirs.
+- `final_v23/` still absent; `comparison_zh*` exists only under
+  `afgbias_baseline/zh/` (earlier baseline artifact, not the new run).
+- This log entry committed alone → local 2 ahead of origin; parent please
+  `git push origin main`. No plan checkboxes touched; parent/scratch
+  untracked files left alone.
