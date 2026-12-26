@@ -317,6 +317,64 @@ def apply_text_boost(logits, boost):
 
 
 # ---------------------------------------------------------------------------
+# transformers-5 compat: the vendor TikTokenTokenizer (written for 4.44,
+# never calls super().__init__) trips v5's __setattr__, which writes
+# special-token attrs into self._special_tokens_map -- an instance attr
+# that only PreTrainedTokenizerBase.__init__ creates. Direct
+# instantiation with the map pre-set is behaviorally identical to the v4
+# AutoTokenizer path for everything the inference uses (encode/decode/
+# len/special_tokens/pad_id): the vendor __init__ HARDCODES all token
+# config (bos/eos/unk/pad/specials from tiktoken.model) and ignores the
+# tokenizer_config.json kwargs.
+# ---------------------------------------------------------------------------
+
+def load_kimi_text_tokenizer(model_dir):
+    """Load the vendor TikTokenTokenizer directly (v5-compat)."""
+    import importlib.util
+    from pathlib import Path as _P
+    model_dir = _P(str(model_dir))
+    mod_path = model_dir / "tokenization_kimia.py"
+    vocab = model_dir / "tiktoken.model"
+    if not mod_path.exists() or not vocab.exists():
+        raise FileNotFoundError(
+            f"Kimi tokenizer files missing under {model_dir} "
+            f"(need tokenization_kimia.py + tiktoken.model)")
+    spec = importlib.util.spec_from_file_location(
+        "kimi_tokenization_compat", mod_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    cls = mod.TikTokenTokenizer
+    if not getattr(cls, "_wsb_v5_patched", False):
+        orig_init = cls.__init__
+
+        def _init(self, *a, **k):
+            # v5 __setattr__ writes special-token attrs into
+            # _special_tokens_map; the vendor __init__ never creates it
+            object.__setattr__(self, "_special_tokens_map", {})
+            orig_init(self, *a, **k)
+
+        cls.__init__ = _init
+        cls._wsb_v5_patched = True
+    return cls(vocab_file=str(vocab))
+
+
+class _CompatAutoTokenizer:
+    """Stand-in for ``transformers.AutoTokenizer`` inside
+    ``KimiAPromptManager`` (see load_kimi_text_tokenizer)."""
+
+    @staticmethod
+    def from_pretrained(model_path, *args, **kwargs):
+        return load_kimi_text_tokenizer(model_path)
+
+
+def install_tokenizer_compat_shim() -> None:
+    """Point ``kimia_infer.api.prompt_manager.AutoTokenizer`` at the
+    v5-compat facade (idempotent)."""
+    import kimia_infer.api.prompt_manager as pmm
+    pmm.AutoTokenizer = _CompatAutoTokenizer
+
+
+# ---------------------------------------------------------------------------
 # injection hook: the native sampler, boosted (no HF logits_processor
 # exists in Kimi's custom decode loop)
 # ---------------------------------------------------------------------------
@@ -462,6 +520,8 @@ class KimiZhBackbone:
         # flash_attn is uninstallable here (no torch-2.11 wheel): stub +
         # SDPA shim BEFORE any vendor import (whisper_Lv3 hard-imports it).
         install_flash_attn_shims()
+        # transformers-5 init-order compat for the vendor TikTokenTokenizer
+        install_tokenizer_compat_shim()
         self._patch_glm4_dir(glm4_dir)
         from kimia_infer.api.kimia import KimiAudio
         self.device = (device if device is not None
@@ -477,8 +537,14 @@ class KimiZhBackbone:
         self.extra_tokens = self.ka.extra_tokens
         cfg = self.ka.alm.config
         self.kimia_token_offset = int(cfg.kimia_token_offset)
-        self.vocab_text = int(getattr(cfg, "kimia_text_output_vocab",
-                                      len(self.text_tokenizer)))
+        # NB: no eager len(tokenizer) fallback -- v5 __len__ reads
+        # total_vocab_size, which the vendor class (4.44-era) lacks
+        vt = getattr(cfg, "kimia_text_output_vocab", None)
+        if vt is None:
+            vt = (int(self.text_tokenizer.n_words)
+                  if hasattr(self.text_tokenizer, "n_words")
+                  else int(self.text_tokenizer.vocab_size))
+        self.vocab_text = int(vt)
         # suppress the per-utterance tqdm bars (23k decodes of log spam);
         # kimi.py calls tqdm.tqdm(...) -- swap the module attribute only.
         try:
@@ -865,7 +931,7 @@ def stage_smoke(args) -> int:
     import torch
     bb = KimiZhBackbone()
     log(f"[smoke] vocab_text={bb.vocab_text} offset={bb.kimia_token_offset} "
-        f"tok_len={len(bb.text_tokenizer)} repo={bb.repo_dir}")
+        f"n_words={int(bb.text_tokenizer.n_words)} repo={bb.repo_dir}")
     # B1.1 tokenizer adaptation: round-trip on a pool sample
     vocab = json.loads((DATA_DIR / "vocab" / "vocab_zh_nm.json"
                         ).read_text(encoding="utf-8"))

@@ -159,6 +159,19 @@ durations + wav-length fallback), anti-FA via `_count_subseq`.
 8. **tqdm bars suppressed** (23k decodes of log spam; cosmetics only).
 9. **SDPA kwarg**: this environment's torch builds accept `is_causal=`
    but reject `causal=` (verified empirically on both servers).
+10. **transformers-5 tokenizer compat shim**: the vendor
+    `TikTokenTokenizer` (written for 4.44, never calls
+    `super().__init__()`) trips v5's `__setattr__` (special-token attrs
+    write into `_special_tokens_map`, which only the v5 base `__init__`
+    creates) and v5's `__len__` reads `total_vocab_size` (vendor lacks
+    it). `load_kimi_text_tokenizer` instantiates the vendor class
+    directly with `_special_tokens_map` pre-set (a behavior-identical
+    path for everything inference uses: the vendor `__init__` hardcodes
+    all token config; the `tokenizer_config.json` kwargs are ignored by
+    the class body) and the runner never calls `len(tokenizer)` (uses
+    `n_words`/config `kimia_text_output_vocab`). Verified: full-pool
+    round-trip 2500/2500, ids all in text space, `n_words` ==
+    `kimia_token_offset` == 152064.
 
 ## 8. B3 honest scope: per-backbone candidate-source statement
 
@@ -228,6 +241,15 @@ caches under `cache/`, wavs under `wavs/`, per-seed results
 * glm4 audio tokenizer from the local mirror dir: e2e_pos item 0
   (5.33 s) → 67 codes = 12.6 Hz (paper: 12.5 Hz), ids ∈ [241, 15890]
   (raw codes below the 152064 offset, as designed).
+* **B1.1 full-pool tokenizer adaptation**: 2500/2500 vocab_zh_nm words
+  round-trip through the real Kimi TikTokenTokenizer
+  (decode(encode(w)) == w), 0 id-range violations (all ids < 152064 =
+  text space), 1392 multi-token words (union-id boost is required, not
+  optional), `n_words` = 152064 = `kimia_token_offset` =
+  `kimia_text_output_vocab`. Artifact:
+  `outputs/experiments/kimi_zh/tokenizer_roundtrip.json`.
+* remote code parses + loads under transformers 5.27:
+  `KimiAudioConfig` OK (text_vocab 152064, offset 152064).
 * CPU tests: 20/20 on the server venv (incl. transformers flash
   detection + SDPA-vs-softmax reference); 19/20 + 1 skip on the dev
   mirror (no transformers locally).
