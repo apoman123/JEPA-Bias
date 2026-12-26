@@ -516,7 +516,15 @@ def build_firered(art: Path, seeds=SEEDS) -> dict:
                     wsb_blocks.get((method, n), {}), seeds,
                     f"wsb {method} N={n}") if wsb_complete else None)
                 if cells is not None:
-                    pass
+                    if (method == "always_boost"
+                            and "wsb_zh true decode"
+                            not in sources.get("always_boost", [""])[0]):
+                        # The wsb true decode replaced the cascade proxy;
+                        # keep the provenance label honest.
+                        sources["always_boost"] = [
+                            "wsb_zh true decode (run_wsb_zh_firered.py, "
+                            "primary alpha=1.0, batch pinned; replaces "
+                            "the cascade-base proxy)"]
                 elif method == "always_boost":
                     cells = {}
                     vals = {m: [] for m in METRICS}

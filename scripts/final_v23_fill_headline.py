@@ -46,10 +46,9 @@ EN_SOURCES = (
     ("car_style", "v2_core", "car_word_gate"),
     ("afg_en", "afgen", "afgbias_en"),
     ("dvpa_en", "ws2", "dvpa_conf_gate"),
+    ("tcpogen_en", "tcpogen", "tcpogen_en"),
     ("jepa", "v2_core", "jepa_utt_gate"),
 )
-# tcpogen_en: intentionally absent — training chain pending; the renderer
-# degrades the missing block to ⟨pending⟩ per cell.
 
 METRIC_KEYS = ("recall", "f1", "precision", "false_accept", "wer")
 
@@ -132,11 +131,14 @@ def load_arm_block(art: Path, source: str, seed: int, n_key: str,
     """Load one arm's metric block from the right per-seed artifact.
 
     Args:
-        art: Artifacts directory (contains v2_core/, ws2/, afgbias_en/).
+        art: Artifacts directory (contains v2_core/, ws2/, afgbias_en/,
+            tcpogen_en/).
         source: "v2_core" (all seeds in v2_results__v2.json under
             seeds[seed][n][arm]), "ws2" (ws2_results_s{seed}__ws2.json
-            under seed_results[n][arm]), or "afgen"
-            (afgbias_en/afgen_results_s{seed}__afgen.json, same layout).
+            under seed_results[n][arm]), "afgen"
+            (afgbias_en/afgen_results_s{seed}__afgen.json, same layout),
+            or "tcpogen" (tcpogen_en/tcpogen_results_s{seed}__tcpogen.json,
+            same layout).
         seed: Protocol seed int.
         n_key: N-sweep key as a string (e.g. "100").
         arm: Arm key inside the results.
@@ -158,6 +160,11 @@ def load_arm_block(art: Path, source: str, seed: int, n_key: str,
             return d["seed_results"][n_key][arm]
         if source == "afgen":
             p = art / "afgbias_en" / f"afgen_results_s{seed}__afgen.json"
+            d = json.loads(p.read_text(encoding="utf-8"))
+            return d["seed_results"][n_key][arm]
+        if source == "tcpogen":
+            p = (art / "tcpogen_en"
+                 / f"tcpogen_results_s{seed}__tcpogen.json")
             d = json.loads(p.read_text(encoding="utf-8"))
             return d["seed_results"][n_key][arm]
     except (OSError, KeyError) as exc:
@@ -228,8 +235,43 @@ FRAG_TO_METHOD = {
     "jepa_utt": "jepa",
 }
 
-# Flip to "final" when no pending cells remain (phase-2/3 completion).
-HEADLINE_STATUS = "interim"
+# Expected coverage for the dynamic headline status: every method that
+# appears on a track's table must carry all five cells, and both
+# head-to-head blocks must carry verdicts; otherwise the banner stays
+# INTERIM.
+EXPECTED_EN_METHODS = ("no_gate", "always_boost", "car_style", "afg_en",
+                       "dvpa_en", "tcpogen_en", "jepa")
+EXPECTED_ZH_METHODS = ("no_gate", "always_boost", "car_style", "afg_zh",
+                       "cbcb_zh", "jepa")
+CELL_METRICS = ("recall", "f1", "precision", "false_accept")
+ERR_KEY = {"en": "wer", "zh": "cer"}
+H2H_METRICS = ("precision", "recall", "false_accept")
+
+
+def _headline_status(main_table: dict, h2h: dict) -> str:
+    """Return "final" when every expected headline cell is filled.
+
+    Args:
+        main_table: Built main-table dict (method -> track -> cells).
+        h2h: Built head-to-head dict (lang -> metric -> verdict block).
+
+    Returns:
+        "final" if all track methods × cells and both h2h blocks are
+        present; "interim" otherwise (the ws6 banner then warns).
+    """
+    for methods, track in ((EXPECTED_EN_METHODS, "en"),
+                           (EXPECTED_ZH_METHODS, "zh")):
+        for method in methods:
+            block = (main_table.get(method) or {}).get(track) or {}
+            need = CELL_METRICS + (ERR_KEY[track],)
+            if any(not block.get(k) for k in need):
+                return "interim"
+    for lang in ("en", "zh"):
+        lang_block = h2h.get(lang) or {}
+        if any(not (lang_block.get(m) or {}).get("verdict")
+               for m in H2H_METRICS):
+            return "interim"
+    return "final"
 
 
 def _clean_cell(value):
@@ -342,6 +384,18 @@ def build(art: Path) -> dict:
     if h2h_zh:
         h2h["zh"] = h2h_zh
 
+    status = _headline_status(main_table, h2h)
+    if status == "final":
+        pending = ("none — every headline cell filled (TCPGen EN chain "
+                   "landed 2026-12-27 00:21 CST; ZH phase-2 chain landed "
+                   "01:34 CST: glue decodes + AFG precision re-eval + "
+                   "alpha sweep). always_boost ZH = alpha=1.0 "
+                   "uniform-boost control (sweep {0.4,2,4} sensitivity "
+                   "in the fragment alpha_sweep block / §7)")
+    else:
+        pending = ("some headline cells are still pending — see the ws6 "
+                   "banner; rerun the phase chains and rebuild")
+
     meta = {
         "seeds": "20261221-22-23 (3 protocol seeds)",
         "protocol": ("unified harness: same bias lists, deploy target FPR "
@@ -351,14 +405,8 @@ def build(art: Path) -> dict:
         "operating_point": ("N=100 distractors (full N-sweep in §7; EN "
                             "N=1000 rows carry the known gate-sentinel "
                             "caveat and stay out of §F scope)"),
-        "status": HEADLINE_STATUS,
-        "pending": ("phase-2 GPU batch queued after the TCPGen chain: ZH "
-                    "WS-B/FireRed glue decodes (car_style, jepa_utt, "
-                    "jepa_word) + afg_zh precision re-eval + always_boost "
-                    "true-alpha sweep (est. 2026-12-27 ~04:00-05:00 CST); "
-                    "tcpogen_en cells await the training chain (est. "
-                    "~03:00-04:00 CST). always_boost ZH = labeled "
-                    "alpha=1.0 proxy until the sweep lands"),
+        "status": status,
+        "pending": pending,
         "notes": ("car_style = word-level CAR gate (WS2 Tier-1 arm); utt "
                   "variant in §7.6. jepa = utterance-level calibrated "
                   "gate (primary config). EN precision derived by exact "

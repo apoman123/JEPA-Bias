@@ -146,3 +146,28 @@ def test_zh_fragment_absent():
     import tempfile
     with tempfile.TemporaryDirectory() as td:
         assert fill.zh_blocks_from_fragment(Path(td)) == {}
+
+
+def test_headline_status_dynamic():
+    """final only when every expected cell + both h2h blocks are filled."""
+    import json as _json
+    # main_table shape = method -> track -> cells (as the builder emits)
+    data: dict = {}
+    for m in fill.EXPECTED_EN_METHODS:
+        data.setdefault(m, {})["en"] = {
+            k: "0.1±0.0" for k in
+            ("recall", "f1", "precision", "false_accept", "wer")}
+    for m in fill.EXPECTED_ZH_METHODS:
+        data.setdefault(m, {})["zh"] = {
+            k: "0.1±0.0" for k in
+            ("recall", "f1", "precision", "false_accept", "cer")}
+    h2h = {lang: {m: {"jepa": "0.1", "afg": "0.1", "delta": "+0.0",
+                      "verdict": "tie"}
+                  for m in fill.H2H_METRICS} for lang in ("en", "zh")}
+    assert fill._headline_status(data, h2h) == "final"
+    # one missing EN cell -> interim (deep copy: never mutate the fixture)
+    partial = _json.loads(_json.dumps(data))
+    del partial["tcpogen_en"]["en"]["wer"]
+    assert fill._headline_status(partial, h2h) == "interim"
+    # a missing zh head-to-head block -> interim
+    assert fill._headline_status(data, {"en": h2h["en"]}) == "interim"
