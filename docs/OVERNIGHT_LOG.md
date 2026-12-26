@@ -843,3 +843,22 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   `3b1d57a` still unpushed. This entry → local **2 ahead**; parent
   please `git -C /home/apoman123/JEPA-Bias push origin main`. No plan
   checkboxes touched; untracked scratch left alone.
+
+## Run 29 — 2026-12-26 23:53 CST (backstop, light touch)
+- **TCPGen EN train** (PID 371715, batch 40 × accum 2): **epoch 28/30
+  done** (15:44 UTC = 23:44 CST), loss **0.4044**; ep29 at ~400/714
+  steps. Post-run-28 loss path: ep25 0.4069 → ep26 0.4033 → ep27 0.4051
+  → ep28 0.4044 (healthy). Pace ~900 s/ep → 2 eps left ≈ 30 min →
+  train done ~**00:20 CST**, then e2e ×3 seeds → analyze →
+  `TCPGEN_ALL_DONE` (marker not yet found). Snapshots ep1–28 on disk.
+  GPU1 **84236 MiB / 99%** — unchanged. GPU0 foreign Qwen4 45.6 GB /
+  0% — untouched. Chain script (PID 371616) alive; no Traceback/OOM.
+- **phase2 chain** (stage-0 poller, PID 386154): alive, still polling
+  for `TCPGEN_ALL_DONE`; 10 h cap ~06:03 CST Dec 27 — ample headroom.
+- **`final_v23/`**: unchanged since run 26 — 4 interim files; final
+  rebuild gated on TCPGen chain + phase-2 batch (parent handles).
+- **AFG tracks**: both complete, no processes, unchanged since run 22.
+- **Git**: pull --rebase clean; origin still `f2f565b` — commits
+  `3b1d57a` (run 27) + `c696a49` (run 28) unpushed. This entry → local
+  **3 ahead**; parent please `git -C /home/apoman123/JEPA-Bias push
+  origin main`. No plan checkboxes touched; untracked scratch left alone.
