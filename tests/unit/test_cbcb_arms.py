@@ -352,6 +352,31 @@ def test_build_boost_matrix_and_processor():
         proc(None, torch.zeros(3, 200))  # 3 % 2 != 0
 
 
+def test_boost_processor_padded_vocab_width_neutral():
+    """Qwen2 lm_head is padded wider than the tokenizer vocab (152064 vs
+    151647 in the real model); a boost matrix built at bb.vocab_size is
+    narrower than the decode logits. The processor must zero-pad the bias
+    vocab dim so the add broadcasts (the crash was "tensor a (152064) must
+    match tensor b (151647) at dim 1"), and the real-id boost must stay
+    intact -- padded ids are never generated, so a zero boost there is
+    neutral. Mirrors AfgFRBiasProcessor test_padded_vocab_width_neutral."""
+    import torch
+    cbcb_arms._SUBWORD_CACHE.clear()
+    tok = _FakeTok()
+    narrow = 200
+    bias = cbcb_arms.build_boost_matrix(tok, [["时期"]], 2.0, narrow)
+    assert bias.shape == (1, narrow)
+    id_shi, id_qi = tok.vocab["时"], tok.vocab["期"]
+    proc = cbcb_arms.HotwordBoostProcessor(bias)
+    wide = narrow + 50  # simulated padded head (wider than the bias)
+    out = proc(None, torch.zeros(1, wide))  # must not crash
+    assert out.shape == (1, wide)
+    assert out[0, id_shi] == 2.0 and out[0, id_qi] == 2.0  # boost intact
+    assert out[0, narrow:].tolist() == [0.0] * (wide - narrow)  # pad neutral
+    out4 = proc(None, torch.zeros(4, wide))  # batch replication + padded width
+    assert out4.shape == (4, wide) and out4[2, id_shi] == 2.0
+
+
 # ---------------------------------------------------------------------------
 # runner pure helpers
 # ---------------------------------------------------------------------------

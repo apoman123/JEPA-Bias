@@ -671,6 +671,21 @@ class HotwordBoostProcessor:
         dtype = scores.dtype
         bias = bias.to(scores.device, dtype=torch.float32)
         scores = scores.float()
+        # Padded-vocab width guard: the Qwen2 lm_head is padded (e.g. 152064)
+        # while bb.vocab_size / the tokenizer width is smaller (e.g. 151647),
+        # so the boost matrix can be narrower than the decode logits. Zero-pad
+        # (or trim) the bias vocab dim to scores' width so the add broadcasts;
+        # padded ids are never generated, so a zero boost there is
+        # mathematically neutral (same discipline as AfgFRBiasProcessor,
+        # commit 739de45). Without this the cascade arm crashes with
+        # "tensor a (152064) must match tensor b (151647) at dim 1".
+        vb, vs = bias.shape[-1], scores.shape[-1]
+        if vb != vs:
+            padded = torch.zeros((*bias.shape[:-1], vs),
+                                 dtype=bias.dtype, device=bias.device)
+            width = min(vb, vs)
+            padded[..., :width] = bias[..., :width]
+            bias = padded
         if scores.shape[0] == bias.shape[0]:
             return (scores + bias).to(dtype)
         if scores.shape[0] % bias.shape[0] == 0:
