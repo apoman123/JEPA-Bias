@@ -92,4 +92,31 @@ for f in README.md added_tokens.json config.json generation_config.json \
   fetch "$KIMI" "whisper-large-v3" "$f"
 done
 
+# --- Kimi-Audio-7B-Instruct (parent-approved switch 2026-12-27: BASE-7B
+# cannot transcribe — boundary documented in docs/WSB_KIMI_NOTES.md;
+# Instruct is the official transcription release). Same layout as BASE,
+# fetched into its own double-dash dir; completed BASE files above are
+# size-guard skipped on relaunch. ---
+KIMI_I="moonshotai/Kimi-Audio-7B-Instruct"
+for f in config.json generation_config.json configuration_moonshot_kimia.py \
+         modeling_moonshot_kimia.py special_tokens_map.json tiktoken.model \
+         tokenization_kimia.py tokenizer_config.json \
+         model.safetensors.index.json; do
+  fetch "$KIMI_I" "" "$f"
+done
+fetch "$KIMI_I" "audio_detokenizer" "config.yaml"
+fetch "$KIMI_I" "audio_detokenizer" "model.pt"
+fetch "$KIMI_I" "vocoder" "config.json"
+fetch "$KIMI_I" "vocoder" "model.pt"
+for i in $(seq 1 35); do
+  fetch "$KIMI_I" "" "model-$i-of-35.safetensors"
+done
+fetch "$KIMI_I" "" "model-36-of-36.safetensors"
+for f in README.md added_tokens.json config.json generation_config.json \
+         merges.txt model.safetensors normalizer.json \
+         preprocessor_config.json special_tokens_map.json tokenizer.json \
+         tokenizer_config.json vocab.json; do
+  fetch "$KIMI_I" "whisper-large-v3" "$f"
+done
+
 echo "[dl] ALL_DONE"
