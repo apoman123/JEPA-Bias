@@ -892,3 +892,35 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   local **4 ahead**; parent please `git -C /home/apoman123/JEPA-Bias
   push origin main`. No plan checkboxes touched; untracked scratch
   left alone.
+
+## Run 31 — 2026-12-27 01:59 CST (backstop, light touch)
+- **Phase-2 chain: ALL STAGES DONE.** The 16:55 UTC (00:55 CST)
+  restart cleared stage 1 (AFG rep3.0 batch-8 re-eval OK 17:07:47
+  UTC, ~11.5 min), stage 2 WS-B glue decode OK 17:24 UTC, stage 3
+  alpha sweep OK 17:34 UTC, stage 4 unify OK, stage 5 headline +
+  report rebuild OK → marker `ZH_PHASE2_DONE 2026-12-26T17:34:46Z`
+  (01:34 CST). Zero Tracebacks across all 5 stage logs. GPU1 idle
+  (2 MiB, 0%); GPU0 foreign Qwen4 untouched. Server clock is UTC —
+  chain-log timestamps map 1:1 with the CST run reports.
+- **All watched chains now complete**: AFG zh, AFG en, TCPGen en,
+  phase-2 zh — artifacts ready.
+- **`final_v23/` rebuilt 01:34 CST**: `REPORT_V2_FINAL_interim.html`
+  (1.81 MB), `final_headline__v23.json`, `zh_unified__v23.json`.
+  Headline cross-checked vs stage-4 unify table (N=100 zh: afg_zh
+  recall 0.1733±0.0042 / cbcb_zh 0.1350 / jepa_utt 0.1567±0.0024 /
+  always_boost 0.1592±0.0024; jepa_word 0.1400±0.0020). h2h: EN
+  jepa wins precision +0.1372 / recall +0.1842 (fa tie); ZH jepa
+  loses to afg_zh recall −0.0166 / precision −0.0158 (fa tie) —
+  honest ZH result for parent/Edith to interpret.
+- **Flag (cosmetic/paper-level, no action taken)**: headline meta
+  still reads `status: interim` and its `pending` text describes
+  phase-2 + tcpogen_en as queued though both finished; also confirm
+  whether the always_boost ZH row reflects the stage-3 true-alpha
+  sweep or the old alpha=1.0 proxy label.
+- **AFG tracks**: both complete, unchanged since run 22.
+- **Git**: pull --rebase no-op (up to date). Verified via tracking
+  ref: parent already pushed runs 27–29 at 00:05 CST (origin/main =
+  `e4a6499`; run-30's "origin still f2f565b" was a stale read).
+  Unpushed: `e72a523` (run 30) + this entry → local **2 ahead**;
+  parent please `git -C /home/apoman123/JEPA-Bias push origin main`.
+  No plan checkboxes touched; untracked scratch left alone.
