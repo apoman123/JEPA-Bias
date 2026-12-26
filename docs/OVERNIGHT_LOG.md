@@ -734,3 +734,23 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - This log entry committed alone → local 1 ahead of origin; parent please
   `git push origin main`. No plan checkboxes touched; parent/scratch
   untracked files left alone.
+
+### Run 23 — 2026-12-26 17:48 CST (backstop, light touch)
+
+- **TCPGen EN v2 chain HEALTHY, no intervention.** Train (PID 371715,
+  batch 40 × accumgrad 2) at **epoch 4/30 done** (~1h in; chain-log grep for
+  Traceback/error/OOM = 0). Epoch pace ~902 s (~15 min) → 26 ep left ≈ 6.5 h,
+  train done ~00:15 CST Dec 27, then e2e ×3 seeds → analyze →
+  TCPGEN_ALL_DONE (marker absent, expected). Loss trending down
+  (ep3 0.4506 → ep4 0.4424 epoch-mean). GPU1 **84.2 GB / 100% util** (up
+  from 71.5 GB at launch — allocator caching during train, still < 97.9 GB
+  cap; no scale-up action). `outputs/experiments/tcpogen_en/` exists
+  (smoke/ + snapshots/).
+- **AFG tracks**: no `run_afgbias` processes; both complete, logs unchanged
+  since run 22. Nothing to restart.
+- **GPU0**: foreign Qwen4 idle now (35.5 GB, 0% util) — untouched.
+- **Git**: origin still `189916f`; run-22 commit `089b0d8` + this entry
+  local only → parent please `git -C /home/apoman123/JEPA-Bias push origin
+  main`. No plan checkboxes touched.
+- **Still pending**: `final_v23/` absent — headline build gated only on
+  TCPGen EN completion.
