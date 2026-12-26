@@ -799,3 +799,23 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - **Git**: pull --rebase clean; origin caught up — run-25 commit `54b786f`
   pushed, HEAD == origin/main == `8d1d0c0`. This entry committed locally →
   parent please push. No plan checkboxes touched.
+
+## Run 27 — 2026-12-26 21:51 CST (backstop, light touch)
+- **TCPGen EN train** (PID 371715): **epoch 20/30 done** (13:44 UTC =
+  21:44 CST), loss **0.4083**; ep21 in progress. Post-run-26 loss path:
+  ep16 0.4088 → ep17 0.4067 → ep18 0.4091 → ep19 0.4086 → ep20 0.4083
+  (gradual decline, mild oscillation — healthy). Pace ~15 min/ep →
+  10 eps left ≈ 2.5 h → train done ~**00:15–00:45 CST Dec 27**, then
+  e2e ×3 seeds → analyze → `TCPGEN_ALL_DONE` (no marker yet). Chain-log
+  **0** Traceback/OOM/CUDA-error matches. GPU1 **84236 MiB / 100%** —
+  unchanged. GPU0 foreign Qwen4 45.7 GB / 0% — untouched.
+- **phase2 chain** (stage 0): polling for `TCPGEN_ALL_DONE` at 60 s
+  cycles since 12:03 UTC, 10 h cap (~06:03 CST Dec 27) — ample headroom
+  vs train ETA; no action.
+- **`final_v23/`**: unchanged since run 26 — 4 interim files (headline
+  status "interim", zh_unified ×2, interim HTML); final rebuild still
+  gated on TCPGen chain + phase-2 batch (parent handles).
+- **AFG tracks**: both complete, no processes, unchanged since run 22.
+- **Git**: pull --rebase clean; run-26 commit `f2f565b` was **pushed**
+  (HEAD == origin/main). This entry → new local commit for parent push.
+  Untracked scratch scripts left alone. No plan checkboxes touched.
