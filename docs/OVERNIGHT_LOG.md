@@ -774,3 +774,9 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   touched.
 - **Still pending**: `final_v23/` absent — headline build gated only on
   TCPGen EN completion.
+
+## Run 25 — 2026-12-26 19:49 CST (backstop, light touch)
+- **TCPGen EN train** (PID 371715, batch 40 × accum 2): **epoch 12/30 done**, loss **0.4128** (ep8 0.4199 → ep11 0.4163 → ep12 0.4128 — steady decline; in-epoch ~0.206). Pace ~897 s/ep (15 min) → 18 eps left ≈ 4.5 h, train done ~**00:15 CST Dec 27**. Chain-log timestamps are UTC (ep12 done 11:45 UTC = 19:45 CST). **0** Traceback/OOM/CUDA-error matches. GPU1 **84236 MiB / 100%** — under cap, no action. GPU0 foreign Qwen4 now at 40.1 GB / 99% util — untouched.
+- **AFG tracks**: both complete (zh final analyze + deviations listed; en analyze wrote comparison_en_scale.md), no processes, unchanged.
+- **Git**: pull --rebase clean; **origin caught up** — HEAD == origin/main == `ea12309` (parent pushed the 3 pending commits). This entry committed locally → parent please push.
+- **Still pending**: `TCPGEN_ALL_DONE` + `final_v23/` absent — gated on TCPGen EN completion (train + e2e ×3 seeds → analyze).
