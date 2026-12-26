@@ -968,3 +968,23 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - **Git**: pull --rebase no-op; local now **0 ahead** (parent pushed
   everything incl. run-33's entry). Untracked parent scratch probes
   (`experiments/_kimi_*.py` etc.) left alone.
+
+## Run 35 — 2026-12-27 06:03 CST (monitoring backstop)
+- **Verification pass — unchanged since run 34 (05:02)**. Re-checked on
+  server: zero `run_afgbias`/`run_kimi` processes; GPU1 idle (2 MiB),
+  GPU0 foreign serve untouched (63 GiB, 0%). AFG zh/en + osum_zh logs
+  all final; kimi smoke PASS log and probe dir unchanged (latest server
+  activity 04:40–04:42 CST, before run 34).
+- **Artifacts confirmed in place**: `afgbias_firered/{module.pt,
+  eval_results.json, carprobe.json, bc_probe.json}`; `afgbias_en/
+  {comparison_en_scale.md/.csv, 3-seed afgen results, alpha.json,
+  checkpoints}`; `final_v23/final_headline__v23.json` filled (02:07
+  CST) and `REPORT_V2_FINAL.html` rebuilt 04:42 CST incl. §G — parent
+  has already handled the §F/§G fill-in. No intervention needed;
+  standing watch effectively complete unless parent starts new runs.
+- **Git**: server checkout in sync with origin (0/0). Local **1 ahead**
+  — run 34's own entry `d9a4b6e` was committed after its 0-ahead check
+  and is still unpushed; parent please
+  `git -C /home/apoman123/JEPA-Bias push origin main` (this entry adds
+  one more commit on top). Untracked parent scratch
+  (`experiments/_afgb_diag.py`, `_investigate_e2e.py`) left alone.
