@@ -620,3 +620,25 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   `_investigate_e2e.py`, `_zh_bias_probe.py`) — left alone.
 - `pull --rebase` skipped (would stash parent's unstaged WIP); `git fetch` confirms
   no divergence. This log entry committed alone. `final_v23/` still absent.
+
+### Run 18 — 2026-12-26 12:41 CST (backstop, light touch)
+- No `run_afgbias` processes; GPU1 idle (2 MiB, 0%). GPU0 (foreign Qwen4) 44 GB /
+  91% — untouched. Nothing to restart.
+- **ZH rep3.0 eval re-run COMPLETED ~12:27 CST** (log [exp 04:27 UTC] = analyze):
+  harness recall no longer pinned at 0.0 (afg variants 0.14–0.1775 vs base
+  0.1375 — tokenization fix `5f66c10` effective); SeACo afg CER 3.2–3.9%
+  (rep3.0 fixed repetition-loop explosion, was 14%+; paper 1.6–1.9%). Recall
+  gap vs paper (25–29 vs 71–88) stands — recorded honestly as deviation.
+  `eval_results.json` + `eval_results_rep1_baseline.json` + `bc_probe.json`
+  written 12:16–12:27. One historical Traceback in zh log (pre-fix era), none
+  in the re-run.
+- EN: complete since 12-25 15:56, unchanged (105-row comparison intact).
+- Parent activity since run 17: 4 new commits — `5f66c10` (zh harness
+  tokenization + decode padding fixes), `884cd15`/`14b867c` (rep_penalty knob),
+  `8fd5858` (plan doc: diagnosis→fix journey + B/C findings) — **all pushed**
+  (origin/main == local == `8fd5858`). New plan direction (Multi-SOTA pivot):
+  Tier-2 reimplementations in flight (4 subagents), ZH utt-gate bug fix in
+  progress (Edith), Tier-3 cite_only. Parent WIP (plan doc edit + untracked
+  probes) left alone; `pull --rebase` skipped (in sync anyway).
+- `final_v23/` still absent. This log entry committed alone → parent please
+  `git push origin main`. No plan checkboxes touched.
