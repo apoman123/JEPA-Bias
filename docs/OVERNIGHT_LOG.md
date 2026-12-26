@@ -924,3 +924,27 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   Unpushed: `e72a523` (run 30) + this entry → local **2 ahead**;
   parent please `git -C /home/apoman123/JEPA-Bias push origin main`.
   No plan checkboxes touched; untracked scratch left alone.
+
+## Run 33 — 2026-12-27 04:01 CST (backstop, light touch)
+
+- **Watched chains**: AFG zh/en still complete, no processes, no new
+  log activity — unchanged since run 31. Nothing left to watch there.
+- **osum_zh run: DONE.** Final arm matrix landed in `osum_e2e.log`
+  (all 6 gates x 3 seeds, always_boost R=0.1758±0.0012, base/no_gate
+  R=0.1350, anti-FR ~0.001); parent committed as `25dd9ab`
+  (osum-zh-v1 versatility evidence, explicitly not the §F F.1b table).
+- **Kimi track (parent-driven, not under watch)**: run-32's flash-attn
+  crash resolved two ways — SDPA-equivalent flash_attn stub
+  (`9591a14`) + documented BASE-7B boundary "cannot transcribe"
+  (`708b292`) → parent-approved switch to Kimi-Audio-7B-Instruct
+  (`4eb56bb`, downloader extended; `44486c3` env-driven provenance,
+  local unpushed). New smoke just launched by parent:
+  `run_kimi_zh.py --stage smoke` PID 440180 @ 04:00:51 CST, GPU1
+  22.9 GiB / 98%, model loaded, hotword id round-trip 100/100 OK.
+  GPU0 foreign basalt serve untouched.
+- **Git**: local pull --rebase no-op. Local **1 ahead** of origin
+  (`44486c3`) before this entry → parent please
+  `git -C /home/apoman123/JEPA-Bias push origin main`. Note: run-32's
+  log entry `376a70d` lives only in the SERVER checkout
+  (~/JEPA-Bias, 9 behind origin) — cherry-pick or drop, parent's call.
+  No plan checkboxes touched; untracked scratch left alone.
