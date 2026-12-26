@@ -80,6 +80,11 @@ OUT_ROOT = OUT_DIR / "afgbias_firered"
 TRAIN_SEEDS = (20261221, 20261222, 20261223)   # harness seeds (zh)
 N_SWEEP = (0, 100)                              # harness zh N sweep
 ALPHA_GRID = (0.4,)                             # paper value; grid optional
+# Decode repetition_penalty (env-overridable, repo convention). Default 1.0 =
+# HF/library default; 3.0 = official FireRedASR example default, which
+# suppresses the repetition-loop CER explosion from our under-calibrated bias
+# (probe 2026-12-26: seaco afg CER 14.0% -> 3.2% at 3.0, recall unchanged).
+REP_PENALTY = float(os.environ.get("JEPA_REP_PENALTY", "1.0"))
 
 
 # --------------------------------------------------------------------------
@@ -204,12 +209,14 @@ def build_bias_lists_zh_local(items: list[dict], vocab: dict, n_bias: int,
 
 
 def decode_batch(backbone: FireRedBackbone, waves: list[np.ndarray],
-                 proc=None, max_new_tokens: int = 0) -> list[str]:
+                 proc=None, max_new_tokens: int = 0,
+                 repetition_penalty: float = REP_PENALTY) -> list[str]:
     """Greedy decode a wave batch (shared prompt -> identical input_ids)."""
     feats, lengths, _ = waves_to_fbank(backbone, waves)
     gen = backbone.generate(feats, lengths,
                             logits_processor=[proc] if proc else None,
-                            max_new_tokens=max_new_tokens)
+                            max_new_tokens=max_new_tokens,
+                            repetition_penalty=repetition_penalty)
     return backbone.tokenizer.batch_decode(gen, skip_special_tokens=True)
 
 
