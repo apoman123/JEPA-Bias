@@ -608,3 +608,15 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - Git: `pull --rebase` clean; this log entry committed; local main still 9
   ahead of origin after this commit → parent please push. No plan
   checkboxes touched.
+
+### Run 17 — 2026-12-26 11:40 CST (backstop, light touch)
+- No `run_afgbias` processes; GPU1 idle (2 MiB, 0%). GPU0 (foreign) 34.8 GB / 99% — untouched.
+- Both tracks complete, unchanged since run 16. ZH harness JSON still shows
+  hotword_recall 0.0 (anomaly under active diagnosis); EN 105-row comparison intact.
+- Parent activity since run 16: committed `46068f7` (zh eval occ-detection fix —
+  space-stripped token matching) and **pushed**; local main now IN SYNC with origin
+  (0 ahead / 0 behind) — push blocker resolved. Parent still iterating (unstaged
+  edits to `experiments/run_afgbias_firered.py`; new scratch probes
+  `_investigate_e2e.py`, `_zh_bias_probe.py`) — left alone.
+- `pull --rebase` skipped (would stash parent's unstaged WIP); `git fetch` confirms
+  no divergence. This log entry committed alone. `final_v23/` still absent.
