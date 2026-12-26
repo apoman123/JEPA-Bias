@@ -779,4 +779,23 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - **TCPGen EN train** (PID 371715, batch 40 × accum 2): **epoch 12/30 done**, loss **0.4128** (ep8 0.4199 → ep11 0.4163 → ep12 0.4128 — steady decline; in-epoch ~0.206). Pace ~897 s/ep (15 min) → 18 eps left ≈ 4.5 h, train done ~**00:15 CST Dec 27**. Chain-log timestamps are UTC (ep12 done 11:45 UTC = 19:45 CST). **0** Traceback/OOM/CUDA-error matches. GPU1 **84236 MiB / 100%** — under cap, no action. GPU0 foreign Qwen4 now at 40.1 GB / 99% util — untouched.
 - **AFG tracks**: both complete (zh final analyze + deviations listed; en analyze wrote comparison_en_scale.md), no processes, unchanged.
 - **Git**: pull --rebase clean; **origin caught up** — HEAD == origin/main == `ea12309` (parent pushed the 3 pending commits). This entry committed locally → parent please push.
-- **Still pending**: `TCPGEN_ALL_DONE` + `final_v23/` absent — gated on TCPGen EN completion (train + e2e ×3 seeds → analyze).
+- **Still pending**: `TCPGEN_ALL_DONE` + `final_v23/` absent — gated on
+  TCPGen EN completion (train + e2e ×3 seeds → analyze).
+
+## Run 26 — 2026-12-26 20:50 CST (backstop, light touch)
+- **TCPGen EN train** (PID 371715): **epoch 16/30 done** (12:45 UTC =
+  20:45 CST), loss **0.4088** (ep12 0.4128 → ep13/14 0.4118 → ep15 0.4095
+  → ep16 0.4088 — steady decline). Pace ~15 min/ep → 14 eps left ≈ 3.5 h,
+  train done ~**00:15 CST Dec 27**, then e2e ×3 seeds → analyze →
+  `TCPGEN_ALL_DONE`. Chain-log **0** Traceback/OOM/CUDA-error matches.
+  GPU1 **84236 MiB / 100%** — unchanged, no action. GPU0 foreign Qwen4
+  45.6 GB / 0% util — untouched.
+- **`final_v23/` now EXISTS** (parent, 19:57–19:59 CST): interim headline
+  `final_headline__v23.json` (status "interim") + `zh_unified__v23.json` +
+  `zh_unified_whisper__v23.json` + `REPORT_V2_FINAL_interim.html`. Headline
+  meta says phase-2 GPU batch (WS-B FireRed glue decodes, afg_zh precision
+  re-eval) queued after the TCPGen chain — so this is interim, not final.
+- **AFG tracks**: both complete, no processes, unchanged since run 22.
+- **Git**: pull --rebase clean; origin caught up — run-25 commit `54b786f`
+  pushed, HEAD == origin/main == `8d1d0c0`. This entry committed locally →
+  parent please push. No plan checkboxes touched.
