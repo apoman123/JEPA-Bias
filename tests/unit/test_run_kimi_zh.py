@@ -429,6 +429,60 @@ class TestFlashAttnShims:
         W.install_rope_compat_shim()
         assert q2m.apply_rotary_pos_emb is first
 
+    def test_repair_rope_buffers_rebuilds_corrupted_caches(self):
+        """v5 meta-init leaves the vendor's non-persistent rope buffers
+        uninitialized; the repair must rebuild them to the exact
+        constructor math (idempotent, every rotary_emb touched)."""
+        import torch
+        import torch.nn as nn
+        W = _import_runner()
+
+        class _FakeRE(nn.Module):
+            def __init__(self, dim=8, base=10000.0, max_seq=32):
+                super().__init__()
+                self.dim = dim
+                self.base = base
+                self.max_seq_len_cached = max_seq
+                # the corruption fingerprint: NaN inv_freq + zero caches
+                self.register_buffer(
+                    "inv_freq", torch.full((dim // 2,), float("nan")))
+                self.register_buffer("cos_cached",
+                                     torch.zeros(max_seq, dim))
+                self.register_buffer("sin_cached",
+                                     torch.zeros(max_seq, dim))
+
+        class _FakeAttn(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.rotary_emb = _FakeRE()
+
+        class _FakeModel(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.a = _FakeAttn()
+                self.b = _FakeAttn()
+                self.plain = nn.Linear(2, 2)  # no rotary_emb: skipped
+
+        m = _FakeModel()
+        log = W.repair_rope_buffers(m)
+        assert log["fixed"] == 2
+        import torch
+        for re_ in (m.a.rotary_emb, m.b.rotary_emb):
+            inv_ref = 1.0 / (10000.0 ** (torch.arange(0, 8, 2).float() / 8))
+            assert torch.isfinite(re_.inv_freq).all()
+            assert torch.allclose(re_.inv_freq, inv_ref)
+            assert torch.isfinite(re_.cos_cached).all()
+            assert torch.isfinite(re_.sin_cached).all()
+            # cos(0)=1 / sin(0)=0 at row 0 (the zeroed-cache fingerprint)
+            assert torch.allclose(re_.cos_cached[0], torch.ones(8),
+                                  atol=1e-6)
+            assert torch.allclose(re_.sin_cached[0], torch.zeros(8),
+                                  atol=1e-6)
+        # idempotent
+        assert W.repair_rope_buffers(m)["fixed"] == 2
+        assert torch.allclose(m.a.rotary_emb.inv_freq,
+                              m.b.rotary_emb.inv_freq)
+
     def test_sdpa_shim_matches_exact_softmax_reference(self, monkeypatch):
         import torch
         W = _import_runner()
