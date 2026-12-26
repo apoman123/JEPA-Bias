@@ -397,8 +397,18 @@ def main() -> int:
                    encoding="utf-8")
     print(f"wrote {out}")
     for method, block in data["main_table"].items():
-        print(f"  {method}: en={block['en']['recall']} "
-              f"p={block['en']['precision']} fa={block['en']['false_accept']}")
+        en = block.get("en") or {}
+        zh = block.get("zh") or {}
+        parts = []
+        if en:
+            parts.append(f"en: recall={en.get('recall')} "
+                         f"p={en.get('precision')} "
+                         f"fa={en.get('false_accept')}")
+        if zh:
+            parts.append(f"zh: recall={zh.get('recall')} "
+                         f"p={zh.get('precision')} "
+                         f"fa={zh.get('false_accept')}")
+        print(f"  {method} | " + " | ".join(parts))
     for metric, blk in data["head_to_head"]["en"].items():
         print(f"  h2h.en.{metric}: jepa={blk['jepa']} afg={blk['afg']} "
               f"delta={blk['delta']} verdict={blk['verdict']}")
