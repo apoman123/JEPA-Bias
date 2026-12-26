@@ -948,3 +948,23 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   log entry `376a70d` lives only in the SERVER checkout
   (~/JEPA-Bias, 9 behind origin) — cherry-pick or drop, parent's call.
   No plan checkboxes touched; untracked scratch left alone.
+
+## Run 34 — 2026-12-27 05:02 CST (monitoring backstop)
+- **Kimi Instruct smoke: COMPLETED, PASS=True** (`kimi_zh_smoke_instruct.log`,
+  finished ~04:27 CST): hotword round-trip 100/100, boost decode aligned +
+  zero-boost neutrality True, gate thresholds resolve via rank fallback
+  (strict target-FPR infeasible, overshoot +0.0125 reported as-is). Process
+  exited cleanly; GPU1 now idle (2 MiB).
+- **Caveat visible in parent's own grounding probe** (`kimi_zh_grounding.log`):
+  on natural AISHELL speech Instruct degenerates to a 七-loop (9/10 utts,
+  mean char_acc 0.006) — consistent with the BASE boundary finding.
+- **Parent has since CLOSED the Kimi question**: `b86bf78` "Kimi FINAL
+  boundary — neither variant transcribes the ZH harness; e2e not run";
+  §G WS-B versatility section written and criterion MET via FireRed+OSUM
+  (`2bb71f5`, `0629e23`); parent ticked plan checkboxes B1.1/B2.2/B2.5
+  themselves. Nothing for me to intervene on.
+- **Watched chains**: AFG zh/en and osum_zh all complete and untouched —
+  no processes, no new log activity. GPU0 foreign serve untouched.
+- **Git**: pull --rebase no-op; local now **0 ahead** (parent pushed
+  everything incl. run-33's entry). Untracked parent scratch probes
+  (`experiments/_kimi_*.py` etc.) left alone.
