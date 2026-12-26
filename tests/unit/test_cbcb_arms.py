@@ -2,8 +2,8 @@
 
 Pure-python / CPU-torch only (no transformers, no GPU, no model weights):
 exercises ``experiments/cbcb_arms.py`` (detector core, confidence-unit
-expansion, cascade boost processor) and the pure helpers of
-``experiments/run_cbcb_zh.py``.
+expansion, cascade boost processor, decode-path fake-backbone regression)
+and the pure helpers of ``experiments/run_cbcb_zh.py``.
 
 Verified against the paper text (isca-archive yang24j_interspeech):
   * Eq. 1  cv = sigma / mu                      (§2)
@@ -26,6 +26,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import torch
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "experiments"))
@@ -375,6 +376,179 @@ def test_boost_processor_padded_vocab_width_neutral():
     assert out[0, narrow:].tolist() == [0.0] * (wide - narrow)  # pad neutral
     out4 = proc(None, torch.zeros(4, wide))  # batch replication + padded width
     assert out4.shape == (4, wide) and out4[2, id_shi] == 2.0
+
+
+# ---------------------------------------------------------------------------
+# decode-path regression: HF gen-only sequences contract (fake backbone)
+# ---------------------------------------------------------------------------
+# Bug (2026-12-26, CBCB ZH track): ``llm.generate`` is called with
+# ``inputs_embeds`` and NO ``input_ids`` (mirroring FireRedBackbone.generate /
+# the released FireRedAsrLlm.transcribe), so HF initialises the internal
+# input_ids EMPTY and ``sequences`` holds the GENERATED tokens only -- no
+# prompt prefix (the working AFG decode_batch batch_decodes that same tensor
+# directly). ``decode_waves_with_confidence`` instead sliced
+# ``sequences[r, prompt_len:]`` assuming a prompt prefix: every hypothesis
+# <= prompt_len tokens decoded to [] (391/400 eval-cache rows, 4/4 smoke
+# wavs), and longer hypotheses were silently TRUNCATED (first prompt_len
+# real tokens dropped) with scores[t] misaligned to gen[t].
+#
+# The fakes below mimic the HF gen-only contract on CPU (no transformers,
+# no weights): ``prompt_ids`` is deliberately LONGER than the hypothesis, so
+# the pre-fix slice yields empty/truncated rows while the fixed decode
+# returns the full hypothesis.
+
+class _FakeGenConfig:
+    bos_token_id = 1
+    eos_token_id = 2
+    pad_token_id = 0
+
+
+class _FakeGenTokenizer:
+    """Per-token decode: id -> single CJK char (ids >= 10 are real tokens)."""
+
+    def decode(self, ids, skip_special_tokens=True):
+        return "".join(chr(0x4E00 + int(i) - 10) for i in ids
+                       if int(i) >= 10)
+
+
+class _FakeFRModel:
+    """CPU stand-in for the FireRedAsrLlm internals used by the decode path.
+
+    ``generate`` returns sequences in the HF gen-only shape (B, T_gen) --
+    generated tokens + EOS, right-padded to a common width -- and one score
+    tensor per step with a single 2.0 peak at the step's real token (so the
+    expected confidence is e^2/(e^2 + vocab - 1) for every real token).
+    """
+
+    def __init__(self, rows, vocab):
+        self.config = _FakeGenConfig()
+        self.vocab = vocab
+        self._rows = rows
+        self.merge_calls: list = []
+        self.gen_calls: list = []
+        self.llm = self  # .llm.get_input_embeddings / .llm.generate / .config
+
+    # -- encoder / projector (shapes only; deterministic pad garbage) -----
+    def encoder(self, feats, lengths):
+        b, t, _ = feats.shape
+        return torch.zeros(b, t // 4, 8), lengths // 4, None
+
+    def encoder_projector(self, enc_outs, enc_lengths):
+        b, s, _ = enc_outs.shape
+        speech = torch.zeros(b, s, 8)
+        speech[:, : s // 2] = 1.0   # valid adapter frames (marker)
+        speech[:, s // 2:] = 7.0    # adapter-style pad garbage (unmasked)
+        return speech, torch.full((b,), s // 2, dtype=torch.long)
+
+    def get_input_embeddings(self):
+        def _emb(input_ids):
+            return torch.zeros(*input_ids.shape, 8)
+        return _emb
+
+    def _merge_input_ids_with_speech_features(self, speech, embeds,
+                                              input_ids, attention_mask,
+                                              speech_lens=None):
+        self.merge_calls.append((speech, embeds, input_ids, attention_mask,
+                                 speech_lens))
+        merged = torch.zeros(embeds.shape[0],
+                             embeds.shape[1] + speech.shape[1], 8)
+        return merged, torch.ones(merged.shape[:2], dtype=torch.long), None
+
+    def generate(self, **kwargs):
+        from types import SimpleNamespace
+        self.gen_calls.append(kwargs)
+        b = kwargs["inputs_embeds"].shape[0]
+        width = max(len(r) for r in self._rows) + 1  # + EOS
+        seq = torch.full((b, width), 0, dtype=torch.long)  # pad fill
+        for r in range(b):
+            row = self._rows[r % len(self._rows)]
+            seq[r, : len(row)] = torch.tensor(row, dtype=torch.long)
+            seq[r, len(row)] = self.config.eos_token_id
+        scores = []
+        for t in range(width):
+            lg = torch.zeros(b, self.vocab)
+            for r in range(b):
+                tok = int(seq[r, t])
+                if tok >= 10:
+                    lg[r, tok % self.vocab] = 2.0
+            scores.append(lg)
+        return SimpleNamespace(sequences=seq, scores=tuple(scores))
+
+
+class _FakeFRBackbone:
+    """CPU fake of FireRedBackbone for the decode path (no model weights)."""
+
+    def __init__(self, rows, vocab=16, prompt_len=12):
+        self.model = _FakeFRModel(rows, vocab)
+        self.device = torch.device("cpu")
+        self.dtype = torch.float32
+        self.prompt_ids = list(range(100, 100 + prompt_len))
+        self.tokenizer = _FakeGenTokenizer()
+        self.vocab_size = vocab
+
+    def fbank_waves(self, waves):
+        b = len(waves)
+        return (torch.zeros(b, 40, 80),
+                torch.full((b,), 40, dtype=torch.long), [1.0] * b)
+
+
+def test_decode_waves_gen_only_short_hypothesis_non_empty():
+    """Regression: with the HF gen-only contract and prompt_len LONGER than
+    the hypothesis, the pre-fix ``sequences[r, prompt_len:]`` slice returned
+    [] for every row (the 391/400-empty eval cache / 4/4-empty smoke). The
+    fixed decode must return the full hypothesis units + aligned confs."""
+    import math
+    rows = [[10, 11, 12], [13]]  # 3 and 1 real tokens; prompt_len = 12
+    bb = _FakeFRBackbone(rows, prompt_len=12)
+    out = cbcb_arms.decode_waves_with_confidence(bb, [None, None],
+                                                 return_text=True)
+    assert len(out) == 2
+    units0, conf0, text0 = out[0]
+    units1, conf1, text1 = out[1]
+    assert units0 == [chr(0x4E00), chr(0x4E01), chr(0x4E02)]
+    assert text0 == "".join(units0)
+    assert units1 == [chr(0x4E03)] and text1 == chr(0x4E03)
+    # one 2.0 peak per step -> conf = e^2 / (e^2 + vocab - 1) everywhere
+    expect = math.exp(2.0) / (math.exp(2.0) + 15.0)
+    assert all(abs(c - expect) < 1e-6 for c in conf0 + conf1)
+    # gen-only contract observed: sequences width == number of score steps
+    seq, scores = cbcb_arms.generate_with_scores(bb, *bb.fbank_waves([None])[:2])
+    assert seq.shape == (1, len(scores))
+
+
+def test_decode_waves_no_prompt_slice_truncation():
+    """Complement: with a hypothesis LONGER than prompt_len the same slice
+    silently dropped the first prompt_len REAL tokens (truncated hyp). The
+    fixed decode must keep the WHOLE hypothesis."""
+    rows = [[10, 11, 12, 13, 14, 15]]
+    bb = _FakeFRBackbone(rows, prompt_len=4)
+    out = cbcb_arms.decode_waves_with_confidence(bb, [None])
+    units, confs = out[0]
+    assert units == [chr(0x4E00 + i) for i in range(6)]
+    assert len(confs) == 6
+
+
+def test_generate_with_scores_mirrors_backbone_inputs():
+    """generate_with_scores must feed the merge in FireRedBackbone.generate's
+    positional order (speech, embeds, input_ids, attention_mask,
+    speech_lens=...) with pad frames ALREADY zeroed (the 5f66c10 shared
+    mitigation -- the fake projector emits 7.0 pad garbage), and must call
+    llm.generate with inputs_embeds and NO input_ids (the gen-only contract
+    decode_waves_with_confidence relies on)."""
+    rows = [[10, 11, 2]]
+    bb = _FakeFRBackbone(rows, prompt_len=6)
+    feats, lengths, _ = bb.fbank_waves([None])
+    seq, scores = cbcb_arms.generate_with_scores(bb, feats, lengths)
+    speech, embeds, input_ids, amask, slens = bb.model.merge_calls[-1]
+    s_max, n = speech.shape[1], int(slens[0])
+    assert n < s_max  # the fake really has pad frames to zero
+    assert float(speech[0, n:].abs().max()) == 0.0   # pad zeroed pre-merge
+    assert float(speech[0, : n].abs().max()) == 1.0  # valid frames intact
+    assert input_ids.shape == (1, 6) and amask.shape == input_ids.shape
+    kw = bb.model.gen_calls[-1]
+    assert "inputs_embeds" in kw and "input_ids" not in kw
+    assert kw["inputs_embeds"].shape[0] == 1
+    assert seq.shape == (1, len(scores))  # gen-only width
 
 
 # ---------------------------------------------------------------------------

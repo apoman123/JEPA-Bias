@@ -479,8 +479,13 @@ def generate_with_scores(bb, feats, lengths, logits_processor=None,
         max_new_tokens: 0 -> backbone default (speech-frame cap).
 
     Returns:
-        Tuple (sequences, scores): sequences (B, prompt+T) and the per-step
-        scores tuple ((B, V), ...) aligned with generated steps.
+        Tuple (sequences, scores): sequences (B, T_gen) -- the GENERATED
+        tokens ONLY, no prompt prefix: ``generate`` is called with
+        ``inputs_embeds`` and WITHOUT ``input_ids``, so HF initialises the
+        internal input_ids empty and the prompt is never part of the output
+        (the same tensor FireRedBackbone.generate returns and the working
+        AFG decode_batch consumes via batch_decode as-is). scores is the
+        per-step tuple ((B, V), ...) aligned 1:1 with the generated steps.
     """
     import torch
     from afgbias_firered import _zero_speech_padding
@@ -579,7 +584,11 @@ def decode_waves_with_confidence(bb, waves: list, logits_processor=None,
 
     Confidence per generated token = softmax of that step's logits at the
     selected token (exp(log softmax), Eq. 2).  Steps after a row's first
-    EOS are ignored.  Subword-token confidences are expanded to units via
+    EOS/pad are ignored.  ``sequences`` from generate_with_scores holds the
+    GENERATED tokens only (no prompt prefix -- ``generate`` receives
+    ``inputs_embeds`` without ``input_ids``, so HF returns gen-only
+    sequences; the working AFG decode_batch decodes the same tensor
+    directly).  Subword-token confidences are expanded to units via
     :func:`_units_from_pieces` (deviation #7).
 
     Args:
@@ -600,14 +609,27 @@ def decode_waves_with_confidence(bb, waves: list, logits_processor=None,
     sequences, scores = generate_with_scores(
         bb, feats, lengths, logits_processor=logits_processor,
         repetition_penalty=repetition_penalty)
-    prompt_len = len(bb.prompt_ids)
     eos_id = bb.model.llm.config.eos_token_id
     pad_id = bb.model.llm.config.pad_token_id
     tokenizer = bb.tokenizer
     out: list = []
     b = sequences.shape[0]
+    # ``sequences`` holds the GENERATED tokens ONLY -- no prompt prefix:
+    # generate_with_scores calls llm.generate with ``inputs_embeds`` and
+    # WITHOUT ``input_ids``, so HF initialises the internal input_ids empty
+    # (generation/utils.py _maybe_initialize_input_ids_for_generation) and
+    # the prompt is never part of the output. The working AFG decode_batch
+    # batch_decodes the very same tensor directly. The previous
+    # ``sequences[r, prompt_len:]`` slice therefore dropped the first
+    # prompt_len REAL hypothesis tokens -> empty hyps whenever the decode
+    # was <= prompt_len tokens (391/400 eval rows, 4/4 smoke wavs) and
+    # misaligned scores[t] with gen[t]. len(scores) == the number of
+    # generated steps; the trailing -n_gen slice is a no-op for gen-only
+    # sequences and keeps gen/scores aligned even if some HF version ever
+    # prepends the prompt.
+    n_gen = len(scores)
     for r in range(b):
-        gen = sequences[r, prompt_len:]
+        gen = sequences[r, -n_gen:]
         valid = gen.shape[0]
         for t in range(valid):
             tid = int(gen[t].item())

@@ -162,7 +162,12 @@ def decode_set_cached(bb, waves: list, tag: str, batch: int,
     Returns:
         List of (unit list, confidence list) aligned with ``waves``.
     """
-    path = CACHE_DIR / f"dec_{tag}_n{len(waves)}.json"
+    # Decode-rev marker: rev1 caches (written before the 2026-12-26
+    # gen-only-sequences fix in cbcb_arms.decode_waves_with_confidence)
+    # contain mostly-empty unit lists -- the prompt_len slice dropped real
+    # hypothesis tokens. The rev bump makes stale rev1 files inert without
+    # requiring a manual rm under CACHE_DIR.
+    path = CACHE_DIR / f"dec_{tag}_rev2_n{len(waves)}.json"
     if path.exists():
         blob = _load_json(path)
         if float(blob.get("rep_penalty", rep_penalty)) != float(rep_penalty):
@@ -272,9 +277,16 @@ def stage_smoke(args) -> int:
         gran_ok = units == ref_units
         conf_ok = (len(confs) == len(units)
                    and all(0.0 < c <= 1.0 for c in confs))
-        ok = ok and gran_ok and conf_ok
+        # Empty-decode gate: with the pre-fix prompt_len slice on HF's
+        # gen-only sequences, short hypotheses came back as units==[] and
+        # text=='' -- which made gran_ok/conf_ok pass VACUOUSLY ([]==[]),
+        # letting the bug reach eval. Real AISHELL test wavs must decode to
+        # non-empty hypotheses (the AFG path decodes the same wavs fine).
+        nonempty_ok = len(units) > 0
+        ok = ok and gran_ok and conf_ok and nonempty_ok
         log(f"[smoke] {w.stem}: units==tokenize_zh(text): {gran_ok} "
-            f"conf aligned/in-range: {conf_ok} n_units={len(units)}")
+            f"conf aligned/in-range: {conf_ok} non-empty: {nonempty_ok} "
+            f"n_units={len(units)}")
         if not gran_ok:
             log(f"[smoke]   text={text[:60]!r}")
             log(f"[smoke]   units={units[:12]}")
@@ -288,7 +300,8 @@ def stage_smoke(args) -> int:
                                         bb.vocab_size)
     proc = cbcb_arms.HotwordBoostProcessor(bias.to(device))
     rows_b = _decode_chunk(bb, waves[:1], proc)
-    boost_ok = len(rows_b[0][0]) == len(rows_b[0][1])
+    boost_ok = (len(rows_b[0][0]) == len(rows_b[0][1])
+                and len(rows_b[0][0]) > 0)
     ok = ok and boost_ok
     log(f"[smoke] boost processor decode: aligned={boost_ok} "
         f"hyp={''.join(rows_b[0][0])[:40]!r}")
