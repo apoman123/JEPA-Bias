@@ -660,3 +660,31 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - This log entry committed alone → 1 ahead of origin; parent please
   `git push origin main`. No plan checkboxes touched; untracked parent
   scratch (`experiments/_afgb_diag.py`) left alone.
+
+### Run 20 — 2026-12-26 14:44 CST (backstop, light touch)
+- No `run_afgbias` processes; GPU1 idle (2 MiB, 0%). GPU0 (foreign Qwen4)
+  59.8 GB / 0% — untouched. afgb zh/en logs UNCHANGED since run 19 (zh
+  mtime 12:27 CST, en 12-25 15:56). The single zh-log Traceback is the
+  pre-existing early one (file line 76, superseded crashed attempt) —
+  no new errors. Nothing to restart.
+- Parent activity since run 19 — 2 new commits, **all pushed** (local ==
+  origin == `6448f7a`, verified): `e431378` (CBCB zero-pad boost vocab
+  dim) + `6448f7a` (CBCB decode gen-only HF sequences — the prompt_len
+  slice had emptied 391/400 eval rows; +3 regression tests, suite 371
+  passed).
+- **Run 19's open question resolved**: `logs/utt_fix_rerun.log` shows the
+  zh utt-gate re-run COMPLETED 13:19 CST (`UTTRERUN_DONE`) with a
+  comparison table (fpr@95tpr / ECE for jepa_utt_n100 + car_utt_n100) —
+  it lives in a separate log from afgb_zh_run.log, hence missed in
+  run 19.
+- **Multi-SOTA progress**: CBCB ZH baseline ran to completion —
+  `outputs/experiments/cbcb_zh/` (3 seed JSONs + summary.md; cols
+  recall/F1/precision/anti-FA/CER/B-CER/U-CER/overall-CER/repl-per-item;
+  cbcb recall flat 0.135, cbcb_cascade 0.146–0.165 across n=0–2000).
+  DVPA EN completed 13:52 CST (`DVPA_EVAL_DONE`; ws2_s21/s23/s25
+  artifacts). **TCPGen EN not started yet** (no log).
+- `final_v23/` still absent; no `comparison_zh*` artifact. Remaining
+  gating work: TCPGen EN run, then final_v23 + report §F (parent).
+- This log entry committed alone → 1 ahead of origin; parent please
+  `git push origin main`. No plan checkboxes touched; parent/scratch
+  untracked files left alone.
