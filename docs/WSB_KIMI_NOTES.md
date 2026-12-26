@@ -265,10 +265,74 @@ caches under `cache/`, wavs under `wavs/`, per-seed results
 `kimi_zh_results_s*__kimizh.json`, `kimi_zh_summary.{json,md}`,
 `preflight.json`. Logs: `~/JEPA-Bias/logs/kimi_zh_*.log`.
 
-## 10. Preflight evidence (2026-12-27, GPU1, before main-weight landing)
+## 10. BOUNDARY RESULT (2026-12-27): BASE-7B cannot transcribe — full e2e NOT run
 
-* vendor imports OK under PYTHONPATH=~/wsb_kimi_deps with the flash
-  stub+SDPA shim; `is_flash_attn_2_available()` == False (detection-safe).
+The mission's contingency fired: "use the BASE 7B model (not Instruct);
+if its ASR output format is unusable for transcription, document +
+report — do NOT silently switch models."
+
+**Evidence (all artifacts under outputs/experiments/kimi_zh/):**
+
+* Smoke (real backbone, GPU1, official ASR instruction
+  "请将音频内容转换为文字。", e2e_pos item 0-3): hypotheses are
+  punctuation/zero garbage — `',,,\n的,,,,,,,,,,,,,00000000
+  verschiedene0 ...'` — and the text stream NEVER emits EOS (every
+  decode runs to the 4000-token cap ≈ 2.5 min/utterance).
+* Teacher-forced prefill diagnostic (`head_ab_probe.json`): at the
+  prompt-end position the transcription head (lm_head) gives the
+  reference's first token p = 2.7e-5 (argmax = token 11, not 公/公's
+  id); the mimo head's argmax = 160584 (≥ the 152064 audio-code
+  offset — mimo is the AUDIO head; the vendor caller's unpacking is
+  functionally correct, the modeling file's variable NAMES are the
+  misleading artifact). A forward-wrapper head swap (text from mimo)
+  terminates immediately ("[EOS]") — no wiring bug exists to fix.
+* Alternative prompts on the same utterance (`alt_prompt_probe.json`):
+  audio-only → `',,,,0000000000...'`; English "Transcribe the speech
+  in the audio." → `',,,,,10,1,111...'`. Reference: 公司 锂电池 业务
+  实现 营业收入 四点零一亿元. No prompt variant produces transcript-
+  like output; all degenerate within ~10 tokens.
+* GitHub README confirms the split: the BASE checkpoint is the
+  "pretrained model weights" release (Apr 27) while the official
+  inference quickstart targets Kimi-Audio-7B-Instruct (Apr 25, SFT).
+
+**What IS verified on the real backbone (the B1.1 layer works):**
+
+* Injection neutrality end-to-end: zero-boost decode == native decode,
+  bit-identical (smoke gate); boosted decode non-empty; hotword ids
+  aligned (扎纳尔迪 → [100506, 99458, 99079, 100222], boost values
+  exact).
+* Tokenizer adaptation: full-pool 2500/2500 round-trips (CPU) +
+  100/100 in-smoke.
+* Gate protocol: thresholds resolve (cf4e191 rule), all six arms'
+  injection lists derive from the shared caches (CPU dry-run of the
+  full decode→eval→analyze wiring PASSED end-to-end with a stub
+  backbone: 22 configs, cache tags, schema, no_gate N-invariance).
+* Decode machinery: native dual-stream loop runs on the real weights
+  (the SDPA stub attention is mathematically exact — unit-tested).
+
+**Why no full e2e:** with a backbone that cannot transcribe, every arm
+would report recall≈0 / CER≈1.0 by construction — grinding ~23.1k
+decodes (≈320 GPU-hours at the 4000-cap rate, /3 workers) would produce
+meaningless cells and risk contaminating the versatility table. Per the
+mission: reported as a boundary result, NOT forced.
+
+**Recommendation (parent decision, runner is ready either way):** the
+ASR-capable checkpoint of this architecture is Kimi-Audio-7B-**Instruct**
+(the official quickstart default; the AFG-Bias paper's "Kimi" frozen
+backbone is almost certainly that variant — their self-reported numbers
+stay Tier-3 regardless). The runner needs NO code change for it:
+`KIMI_MODEL_DIR=~/models_hf/moonshotai--Kimi-Audio-7B-Instruct` (same
+architecture/remote code; the official instruction prompt is the Instruct
+variant's). If the parent approves, the download + smoke + prompts +
+decode chain runs as-is; with a working EOS the per-utterance cost drops
+~10-30x (≈50-100 steps vs 4000), making the full e2e overnight-feasible.
+
+## 11. Preflight evidence (2026-12-27, GPU1, before main-weight landing)
+
+* vendor imports OK under PYTHONPATH=~/wsb_kimi_deps with the working
+  SDPA stub + declared dist-info; `is_flash_attn_2_available()` == True
+  (the vendor remote code binds the stub instead of raising -- deviation
+  #3; the stub math is unit-tested against exact-softmax references).
 * glm4 audio tokenizer from the local mirror dir: e2e_pos item 0
   (5.33 s) → 67 codes = 12.6 Hz (paper: 12.5 Hz), ids ∈ [241, 15890]
   (raw codes below the 152064 offset, as designed).

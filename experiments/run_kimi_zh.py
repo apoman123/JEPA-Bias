@@ -1,6 +1,16 @@
 """WS-B ZH runner: JEPA/CAR gate arms + always_boost + no_gate on the
 Kimi-Audio-7B frozen backbone (basis ``kimi-zh-v1``).
 
+BOUNDARY RESULT (2026-12-27): the BASE-7B checkpoint cannot transcribe
+with the official ASR prompt family (degenerate output, never emits
+EOS; teacher-forced + alternative-prompt evidence in
+docs/WSB_KIMI_NOTES.md §10). The full e2e was NOT run on it (mission:
+document + report, do not silently switch models, do not force). Every
+layer below is built, unit-tested, smoke-verified on the real weights,
+and CPU dry-run verified end-to-end -- the runner is ready to execute
+unchanged against an ASR-capable checkpoint (e.g. the Instruct
+variant) via ``KIMI_MODEL_DIR``.
+
 Second frozen backbone of the WS-B versatility claim ("One calibrated
 gate, N frozen backbones") after FireRedASR-LLM (basis ``firered-zh-v1``,
 ``run_wsb_zh_firered.py``). Arm semantics, bias lists, gate scores and
@@ -392,8 +402,15 @@ def _bottom_right_causal_mask(tq: int, tk: int, device):
 def _stub_flash_attn_func(q, k, v, dropout_p=0.0, softmax_scale=None,
                           causal=False, **kw):
     """SDPA equivalent of ``flash_attn.flash_attn_func``: (B, T, H, D)
-    layout, exact softmax, bottom-right causal alignment."""
+    layout, exact softmax, bottom-right causal alignment, native GQA
+    (k/v head counts divide q's -- repeat_interleave, flash grouping)."""
+    import torch
     import torch.nn.functional as F
+    hq = q.shape[2]          # (B, T, H, D) layout: heads = dim 2
+    if k.shape[2] != hq:
+        n_rep = hq // k.shape[2]
+        k = k.repeat_interleave(n_rep, dim=2)
+        v = v.repeat_interleave(n_rep, dim=2)
     mask = (_bottom_right_causal_mask(q.shape[1], k.shape[1], q.device)
             if causal else None)
     out = F.scaled_dot_product_attention(
@@ -408,9 +425,14 @@ def _stub_flash_attn_varlen_func(q, k, v, cu_seqlens_q=None,
                                  max_seqlen_k=None, dropout_p=0.0,
                                  softmax_scale=None, causal=False, **kw):
     """SDPA equivalent of ``flash_attn.flash_attn_varlen_func``: packed
-    (total, H, D) layout, per-segment exact-softmax causal attention."""
+    (total, H, D) layout, per-segment exact-softmax causal attention,
+    GQA repeat on the heads dim."""
     import torch
     import torch.nn.functional as F
+    if k.shape[1] != q.shape[1]:
+        n_rep = q.shape[1] // k.shape[1]
+        k = k.repeat_interleave(n_rep, dim=1)
+        v = v.repeat_interleave(n_rep, dim=1)
     cu_q = [int(x) for x in cu_seqlens_q.tolist()]
     cu_k = ([int(x) for x in cu_seqlens_k.tolist()]
             if cu_seqlens_k is not None else cu_q)
@@ -481,6 +503,57 @@ def _stub_unavailable(name):
 # sdpa/eager default (config._attn_implementation never selects flash
 # here); verified: glm4 audio codes identical before/after the flip.
 _FLASH_STUB_VERSION = "2.8.3"
+
+
+def install_config_compat_shim() -> None:
+    """transformers-5 compat: v5's Qwen2Config replaced the legacy
+    ``rope_theta``/``rope_scaling`` attributes with ``rope_parameters``;
+    the vendor KimiAudioConfig (4.44-era) passes them through to
+    ``super().__init__`` and ``MoonshotAttention`` reads
+    ``config.rope_theta``. Re-attach them as plain instance attributes
+    when the caller passes them (no-op otherwise; audited: every OTHER
+    config read in the vendor modeling is v5-stable)."""
+    from transformers.models.qwen2.configuration_qwen2 import Qwen2Config
+    if getattr(Qwen2Config, "_wsb_rope_patched", False):
+        return
+    orig_init = Qwen2Config.__init__
+    Qwen2Config._wsb_rope_orig_init = orig_init
+
+    def _init(self, *args, **kwargs):
+        orig_init(self, *args, **kwargs)
+        for k in ("rope_theta", "rope_scaling"):
+            if k in kwargs and getattr(self, k, None) is None:
+                setattr(self, k, kwargs[k])
+
+    Qwen2Config.__init__ = _init
+    Qwen2Config._wsb_rope_patched = True
+
+
+def install_rope_compat_shim() -> None:
+    """transformers-5 compat: v5 removed ``position_ids`` from
+    ``transformers.models.qwen2.modeling_qwen2.apply_rotary_pos_emb``
+    (signature now ``(q, k, cos, sin, unsqueeze_dim=1)``); the vendor
+    MoonshotAttention calls it v4-style with the gathered-position
+    tensor as the 5th positional arg. Patch the module binding the
+    vendor from-import resolves: a 5th positional TENSOR is the v4
+    position_ids (already gathered by the caller -> dropped); an INT
+    passes through as v5's unsqueeze_dim. The math body is v5's own
+    (identical to v4.44: split-half rotate_half)."""
+    import transformers.models.qwen2.modeling_qwen2 as q2m
+    if getattr(q2m, "_wsb_rope_fn_patched", False):
+        return
+    import torch
+    real = q2m.apply_rotary_pos_emb
+    q2m._wsb_rope_orig_fn = real
+
+    def _compat(*args, **kwargs):
+        if len(args) >= 5 and torch.is_tensor(args[4]):
+            return real(args[0], args[1], args[2], args[3],
+                        *args[5:], **kwargs)
+        return real(*args, **kwargs)
+
+    q2m.apply_rotary_pos_emb = _compat
+    q2m._wsb_rope_fn_patched = True
 
 
 def install_flash_attn_shims() -> None:
@@ -644,8 +717,12 @@ class KimiZhBackbone:
         # flash_attn is uninstallable here (no torch-2.11 wheel): stub +
         # SDPA shim BEFORE any vendor import (whisper_Lv3 hard-imports it).
         install_flash_attn_shims()
-        # transformers-5 init-order compat for the vendor TikTokenTokenizer
+        # transformers-5 compat shims: vendor TikTokenTokenizer init
+        # order + Qwen2Config rope_theta passthrough + qwen2
+        # apply_rotary_pos_emb signature (vendor calls it v4-style)
         install_tokenizer_compat_shim()
+        install_config_compat_shim()
+        install_rope_compat_shim()
         self._patch_glm4_dir(glm4_dir)
         from kimia_infer.api.kimia import KimiAudio
         self.device = (device if device is not None
