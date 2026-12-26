@@ -672,8 +672,15 @@ class FireRedBackbone:
     @torch.no_grad()
     def generate(self, feats: torch.Tensor, lengths: torch.Tensor,
                  logits_processor: list | None = None,
-                 max_new_tokens: int = 0) -> torch.Tensor:
-        """Greedy decode mirroring FireRedAsrLlm.transcribe + bias hook."""
+                 max_new_tokens: int = 0,
+                 repetition_penalty: float = 1.0) -> torch.Tensor:
+        """Greedy decode mirroring FireRedAsrLlm.transcribe + bias hook.
+
+        Args:
+            repetition_penalty: decode ablation knob (default 1.0 = library
+                default / our paper-faithful setting; the official FireRedASR
+                example uses 3.0 -- tested in the 2026-12-26 CER A/B).
+        """
         m = self.model
         feats = feats.to(device=self.device, dtype=self.dtype)
         lengths = lengths.to(self.device)
@@ -693,7 +700,8 @@ class FireRedBackbone:
         cap = max_new_tokens if max_new_tokens > 0 else speech.shape[1]
         gen = m.llm.generate(
             inputs_embeds=merged, max_new_tokens=cap, num_beams=1,
-            do_sample=False, min_length=0, top_p=1.0, repetition_penalty=1.0,
+            do_sample=False, min_length=0, top_p=1.0,
+            repetition_penalty=repetition_penalty,
             length_penalty=1.0, temperature=1.0,
             bos_token_id=m.llm.config.bos_token_id,
             eos_token_id=m.llm.config.eos_token_id,
