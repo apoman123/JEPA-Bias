@@ -62,6 +62,7 @@ from afgbias_firered import (AfgFRConfig, FireRedBackbone,
                              sample_hotword_spans, span_token_positions,
                              save_checkpoint, load_checkpoint)
 from common import DATA_DIR, OUT_DIR, log
+from jepa_bias.eval.e2e_eval import edit_distance
 
 # Paths default to the original dev-server layout; override via env for
 # other machines (e.g. nano4: JEPA_FR_MODEL_DIR=/work/apoman123/models/
@@ -80,11 +81,16 @@ OUT_ROOT = OUT_DIR / "afgbias_firered"
 TRAIN_SEEDS = (20261221, 20261222, 20261223)   # harness seeds (zh)
 N_SWEEP = (0, 100)                              # harness zh N sweep
 ALPHA_GRID = (0.4,)                             # paper value; grid optional
-# Decode repetition_penalty (env-overridable, repo convention). Default 1.0 =
-# HF/library default; 3.0 = official FireRedASR example default, which
-# suppresses the repetition-loop CER explosion from our under-calibrated bias
-# (probe 2026-12-26: seaco afg CER 14.0% -> 3.2% at 3.0, recall unchanged).
-REP_PENALTY = float(os.environ.get("JEPA_REP_PENALTY", "1.0"))
+# Decode repetition_penalty (env-overridable, repo convention). Default 3.0 =
+# official FireRedASR example default -- the ADOPTED ZH-track decode protocol
+# since 2026-12-26 (canonical-basis unification): it suppresses the
+# repetition-loop CER explosion from our under-calibrated bias (probe
+# 2026-12-26: seaco afg CER 14.0% -> 3.2% at 3.0, recall unchanged; the
+# rep1.0 batch>1 loop damage is quantified in bc_probe.json: cer_batch64
+# 0.1608 vs cer_batch1 0.0265). The 1.0-era artifacts
+# (eval_results_rep1_baseline.json, rep1 cache tags) stay on disk for
+# provenance; JEPA_REP_PENALTY=1.0 still reproduces that era exactly.
+REP_PENALTY = float(os.environ.get("JEPA_REP_PENALTY", "3.0"))
 
 
 # --------------------------------------------------------------------------
@@ -675,12 +681,32 @@ def _train_step(module, batch, opt, cfg, device):
 # Stage: eval
 # --------------------------------------------------------------------------
 
-def _metric_block(recalls, f1s, cers, anti_fas, overall_ed, overall_ref):
+def _metric_block(recalls, f1s, cers, anti_fas, overall_ed, overall_ref,
+                  precs: list[float] | None = None,
+                  per_item: dict | None = None) -> dict:
+    """One arm's aggregate metric block (+ optional per-item export).
+
+    ``precs`` (per-item precision from :func:`zh_lang.zh_hotword_recall_f1`)
+    and ``per_item`` (per-item arrays) are ADDITIVE optional exports added
+    by the 2026-12-26 canonical-basis unification: downstream fragments
+    derive macro precision by exact per-item F1 inversion
+    (scripts/final_v23_fill_headline.derive_precision_from_items) and the
+    unified ZH numbers script replays arms from caches on CPU -- neither
+    is possible from aggregates alone. ``overall_ed``/``overall_ref`` must
+    be the REAL pooled edit-distance / reference-length totals (the old
+    call sites passed 0/0, pinning ``overall_cer`` at 0.0 -- a placeholder
+    bug, fixed 2026-12-26).
+    """
     def _m(xs):
         return round(float(np.mean(xs)), 4) if xs else 0.0
-    return {"hotword_recall": _m(recalls), "hotword_f1": _m(f1s),
-            "cer": _m(cers), "anti_false_accept": _m(anti_fas),
-            "overall_cer": round(overall_ed / max(1, overall_ref), 4)}
+    block = {"hotword_recall": _m(recalls), "hotword_f1": _m(f1s),
+             "cer": _m(cers), "anti_false_accept": _m(anti_fas),
+             "overall_cer": round(overall_ed / max(1, overall_ref), 4)}
+    if precs is not None:
+        block["hotword_precision"] = _m(precs)
+    if per_item is not None:
+        block["per_item"] = per_item
+    return block
 
 
 def eval_seaco(args, bb, module, cfg, split: str, alpha: float) -> dict:
@@ -695,7 +721,8 @@ def eval_seaco(args, bb, module, cfg, split: str, alpha: float) -> dict:
         metas, hw_list, wavs = metas[:limit], hw, wavs[:limit]
     res = {"split": split, "n": len(metas)}
     for arm in ("base", "afg"):
-        recalls, f1s, cers = [], [], []
+        recalls, f1s, precs, cers = [], [], [], []
+        overall_ed = overall_ref = 0
         t0 = time.time()
         bs = args.batch
         for i0 in range(0, len(metas), bs):
@@ -739,12 +766,16 @@ def eval_seaco(args, bb, module, cfg, split: str, alpha: float) -> dict:
                 # depressed reported recall). Use the space-stripped tokens.
                 occ = [(w, 0.0, 0.0) for w in hw
                        if zh_lang._count_subseq(ref_toks, list(w)) > 0]
-                r, _p, f1 = zh_lang.zh_hotword_recall_f1(occ, ref_toks,
-                                                         hyp_toks, hw)
+                r, p, f1 = zh_lang.zh_hotword_recall_f1(occ, ref_toks,
+                                                        hyp_toks, hw)
                 recalls.append(r)
+                precs.append(p)
                 f1s.append(f1)
                 cers.append(zh_lang.zh_cer(ref_toks, hyp_toks))
-        res[arm] = _metric_block(recalls, f1s, cers, [], 0, 0)
+                overall_ed += edit_distance(ref_toks, hyp_toks)
+                overall_ref += len(ref_toks)
+        res[arm] = _metric_block(recalls, f1s, cers, [], overall_ed,
+                                 overall_ref, precs=precs)
         res[arm]["wall_s"] = round(time.time() - t0, 1)
         log(f"[eval:{split}:{arm}] {res[arm]}")
     return res
@@ -762,6 +793,67 @@ def _harness_hyp_tokens(texts: list[str]) -> list[list[str]]:
     """
     import zh_lang
     return [zh_lang.tokenize_zh(t) for t in texts]
+
+
+def _harness_metrics(pos_refs: list[list[str]], pos_hyps: list[list[str]],
+                     pos_items: list[dict], bias_pos: list[list[str]],
+                     anti_refs: list[list[str]],
+                     anti_hyps: list[list[str]],
+                     bias_anti: list[list[str]]) -> dict:
+    """Metric block for ONE harness arm at the canonical zh boundary.
+
+    Extracted from the ``eval_harness`` sweep/base loops (2026-12-26
+    canonical-basis unification) so the AFG harness, ``run_v2_zh``
+    and ``run_cbcb_zh`` are provably one metric boundary: same occ
+    construction (``pos_span_s``), same :func:`zh_lang.zh_hotword_recall_f1`
+    (per-item recall/precision/F1 with bias-list false-insert counting),
+    same per-item macro ``zh_cer``, same ``_count_subseq`` anti-FA rule --
+    plus a REAL pooled micro ``overall_cer`` (pos+anti ed/ref; the old
+    inline loops passed 0/0 -> placeholder 0.0) and a per-item export for
+    downstream precision derivation / CPU replay.
+
+    Args:
+        pos_refs: Corrected reference token lists (positive set).
+        pos_hyps: Hypothesis token lists (positive set, tokenize_zh'd).
+        pos_items: Positive-set metas (``word`` / ``pos_span_s``).
+        bias_pos: Per-item bias lists (positive set); ``[]`` entries or an
+            all-empty pool disable false-insert counting for that item.
+        anti_refs: Anti-set reference token lists.
+        anti_hyps: Anti-set hypothesis token lists.
+        bias_anti: Per-item bias lists (anti set); pass ``[]`` per item
+            for a no-bias control arm (FA then 0 by definition).
+
+    Returns:
+        Metric block (``_metric_block`` schema + ``per_item`` arrays).
+    """
+    import zh_lang
+    recalls, precs, f1s, cers = [], [], [], []
+    pos_ed = pos_ref = 0
+    for r, h, it, bl in zip(pos_refs, pos_hyps, pos_items, bias_pos):
+        occ = ([(it["word"], it["pos_span_s"][0], it["pos_span_s"][1])]
+               if it.get("word") else [])
+        rec, p, f1 = zh_lang.zh_hotword_recall_f1(occ, r, h, bl)
+        recalls.append(rec)
+        precs.append(p)
+        f1s.append(f1)
+        cers.append(zh_lang.zh_cer(r, h))
+        pos_ed += edit_distance(r, h)
+        pos_ref += len(r)
+    antis, anti_ed, anti_ref = [], 0, 0
+    for r, h, bl in zip(anti_refs, anti_hyps, bias_anti):
+        if any(zh_lang._count_subseq(h, list(w)) > 0
+               and zh_lang._count_subseq(r, list(w)) == 0 for w in bl):
+            antis.append(1.0)
+        else:
+            antis.append(0.0)
+        anti_ed += edit_distance(r, h)
+        anti_ref += len(r)
+    return _metric_block(recalls, f1s, cers, antis,
+                         pos_ed + anti_ed, pos_ref + anti_ref,
+                         precs=precs,
+                         per_item={"recall": recalls, "precision": precs,
+                                   "f1": f1s, "cer": cers,
+                                   "anti_fa": antis})
 
 
 def eval_harness(args, bb, module, cfg) -> dict:
@@ -814,39 +906,17 @@ def eval_harness(args, bb, module, cfg) -> dict:
                 bb, anti_waves, bias_anti, module,
                 cfg, tix, args.batch, arm + "-anti",
                 alpha=cfg.alpha))
-            recalls, f1s, cers, antis = [], [], [], []
-            for r, s, h, it, bl in zip(pos_refs, pos_spans, pos_hyps,
-                                       pos_items, bias_pos):
-                occ = ([(it["word"], it["pos_span_s"][0], it["pos_span_s"][1])]
-                       if it.get("word") else [])
-                rec, _p, f1 = zh_lang.zh_hotword_recall_f1(occ, r, h, bl)
-                recalls.append(rec)
-                f1s.append(f1)
-                cers.append(zh_lang.zh_cer(r, h))
-            for r, h, bl in zip(anti_refs, anti_hyps, bias_anti):
-                if any(zh_lang._count_subseq(h, list(w)) > 0
-                       and zh_lang._count_subseq(r, list(w)) == 0
-                       for w in bl):
-                    antis.append(1.0)
-                else:
-                    antis.append(0.0)
-            out[arm] = _metric_block(recalls, f1s, cers, antis, 0, 0)
+            out[arm] = _harness_metrics(pos_refs, pos_hyps, pos_items,
+                                        bias_pos, anti_refs, anti_hyps,
+                                        bias_anti)
             log(f"[eval:harness:{arm}] {out[arm]}")
-    # base metrics for reference
-    base_recalls, base_f1s, base_cers = [], [], []
-    for r, h, it in zip(pos_refs, base_pos_hyps, pos_items):
-        bl = [it["word"]] if it.get("word") else []
-        occ = ([(it["word"], it["pos_span_s"][0], it["pos_span_s"][1])]
-               if it.get("word") else [])
-        rec, _p, f1 = zh_lang.zh_hotword_recall_f1(occ, r, h, bl)
-        base_recalls.append(rec)
-        base_f1s.append(f1)
-        base_cers.append(zh_lang.zh_cer(r, h))
-    base_antis = []
-    for r, h in zip(anti_refs, base_anti_hyps):
-        base_antis.append(0.0)  # no bias list -> no FA by definition
-    out["base"] = _metric_block(base_recalls, base_f1s, base_cers,
-                                base_antis, 0, 0)
+    # base metrics for reference (no bias lists -> anti-FA 0 by definition)
+    base_bl_pos = [[it["word"]] if it.get("word") else []
+                   for it in pos_items]
+    base_bl_anti = [[] for _ in anti_items]
+    out["base"] = _harness_metrics(pos_refs, base_pos_hyps, pos_items,
+                                   base_bl_pos, anti_refs, base_anti_hyps,
+                                   base_bl_anti)
     log(f"[eval:harness:base] {out['base']}")
     return out
 
@@ -970,6 +1040,32 @@ def main() -> int:
                 eval_results[f"seaco_{split}"] = eval_seaco(
                     args, bb, module, cfg, split, cfg.alpha)
             eval_results["harness"] = eval_harness(args, bb, module, cfg)
+            # Basis provenance stamp (canonical-basis unification
+            # 2026-12-26): every eval_results.json must identify the decode
+            # basis that produced it -- the four-era ZH split was partly an
+            # unstamped-provenance problem (backbone / rep_penalty / batch
+            # were invisible in the artifacts).
+            try:
+                import subprocess
+                git_head = subprocess.run(
+                    ["git", "-C",
+                     str(Path(__file__).resolve().parents[1]),
+                     "rev-parse", "--short", "HEAD"],
+                    capture_output=True, text=True, timeout=10,
+                ).stdout.strip() or None
+            except Exception:  # noqa: BLE001 -- provenance must never crash eval
+                git_head = None
+            eval_results["meta"] = {
+                "backbone": str(MODEL_DIR),
+                "rep_penalty": REP_PENALTY,
+                "batch": args.batch,
+                "git_head": git_head,
+                "written_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                             time.gmtime()),
+                "protocol": ("inserted_zh e2e_pos/e2e_anti harness; macro "
+                             "zh_lang metrics + per_item export; pooled "
+                             "micro overall_cer"),
+            }
             (OUT_ROOT / "eval_results.json").write_text(
                 json.dumps(eval_results, ensure_ascii=False, indent=1))
         elif st == "analyze":

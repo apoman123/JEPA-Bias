@@ -812,13 +812,15 @@ def evaluate_block_zh(method: str, pos_refs: list[list[str]],
         Metrics dict including per-item arrays (for downstream CIs).
     """
     recalls, f1s, kers, pos_cers, b_cers, u_cers = [], [], [], [], [], []
+    precs = []
     pos_eds, pos_ref_lens = [], []
     for ref, spans, hyp, it, bl in zip(pos_refs, pos_spans, pos_hyps,
                                        pos_items, bias_pos):
         occ = ([(it["word"], it["pos_span_s"][0], it["pos_span_s"][1])]
                if it.get("word") else [])
-        rec, _prec, f1 = zh_lang.zh_hotword_recall_f1(occ, ref, hyp, bl)
+        rec, prec, f1 = zh_lang.zh_hotword_recall_f1(occ, ref, hyp, bl)
         recalls.append(rec)
+        precs.append(prec)
         f1s.append(f1)
         kers.append(zh_lang.zh_occurrence_ker(occ, hyp))
         pos_cers.append(zh_lang.zh_cer(ref, hyp))
@@ -884,6 +886,10 @@ def evaluate_block_zh(method: str, pos_refs: list[list[str]],
         "per_item": {
             "recall": [round(r, 4) for r in recalls],
             "f1": [round(r, 4) for r in f1s],
+            # additive (canonical-basis unification 2026-12-26): per-item
+            # precision export -- same keys as the FireRed runners'
+            # per_item, enabling runner-agnostic precision derivation.
+            "precision": [round(r, 4) for r in precs],
             "b_cer": [round(r, 4) for r in b_cers],
             "u_cer": [round(r, 4) for r in u_cers],
             "pos_cer": [round(r, 4) for r in pos_cers],

@@ -199,7 +199,7 @@ def decode_set_cached(bb, waves: list, tag: str, batch: int,
 # ---------------------------------------------------------------------------
 
 def _metric_block(recalls, f1s, precs, cers, b_cers, u_cers, antis,
-                  overall_ed, overall_ref, det=None) -> dict:
+                  overall_ed, overall_ref, det=None, per_item=None) -> dict:
     def _m(xs):
         return round(float(np.mean(xs)), 4) if xs else 0.0
     block = {
@@ -217,6 +217,11 @@ def _metric_block(recalls, f1s, precs, cers, b_cers, u_cers, antis,
         block["det_items_with_replacement"] = det["items_with_repl"]
         block["det_mean_replacements"] = det["mean_repl"]
         block["det_mean_sn"] = det["mean_sn"]
+    if per_item is not None:
+        # additive per-item export (canonical-basis unification 2026-12-26):
+        # same keys as run_afgbias_firered._harness_metrics per_item, so
+        # downstream precision derivation / CPU replay is runner-agnostic.
+        block["per_item"] = per_item
     return block
 
 
@@ -257,7 +262,10 @@ def _evaluate(hyps_pos, hyps_anti, pos_refs, pos_spans, pos_items,
                else 0.0,
                "mean_sn": round(float(np.mean(sns)), 4) if sns else None}
     return _metric_block(recalls, f1s, precs, cers, b_cers, u_cers, antis,
-                         pos_ed + anti_ed, pos_ref + anti_ref, det)
+                         pos_ed + anti_ed, pos_ref + anti_ref, det,
+                         per_item={"recall": recalls, "precision": precs,
+                                   "f1": f1s, "cer": cers,
+                                   "anti_fa": antis})
 
 
 # ---------------------------------------------------------------------------
@@ -378,6 +386,7 @@ def stage_eval(args) -> int:
                             "model": "FireRedASR-LLM-L (frozen)",
                             "cascade_alpha": args.cascade_alpha,
                             "rep_penalty": REP_PENALTY,
+                            "batch": args.batch,
                             "cv_mode": cfg.cv_mode, "cv_th": cfg.cv_th,
                             "n_sweep": args.n_sweep,
                             "gpu": str(device)},
