@@ -819,3 +819,27 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - **Git**: pull --rebase clean; run-26 commit `f2f565b` was **pushed**
   (HEAD == origin/main). This entry → new local commit for parent push.
   Untracked scratch scripts left alone. No plan checkboxes touched.
+
+## Run 28 — 2026-12-26 22:52 CST (backstop, light touch)
+- **TCPGen EN train** (PID 371715, batch 40 × accum 2): **epoch 24/30
+  done** (14:44 UTC = 22:44 CST), loss **0.4051**; ep25 in progress.
+  Post-run-27 loss path: ep20 0.4083 → ep21 0.4063 → ep22 0.4063 →
+  ep23 0.4048 → ep24 0.4051 (gradual decline, mild oscillation —
+  healthy). Pace ~895 s/ep → 6 eps left ≈ 1.5 h → train done ~**00:15
+  CST Dec 27**, then e2e ×3 seeds (20261221/22/23, fail-fast per
+  chain_tcpogen.sh) → analyze → `TCPGEN_ALL_DONE` (no marker yet).
+  Per-epoch snapshots confirmed on disk (ep20–24, 2.6 MB each).
+  Chain-log **0** Traceback/OOM/CUDA-error matches (the b80 OOM log is
+  the old superseded attempt). GPU1 **84236 MiB / 99%** — unchanged.
+  GPU0 foreign Qwen4 45.6 GB / 0% — untouched.
+- **phase2 chain** (stage-0 poller, PID 386154): still polling for
+  `TCPGEN_ALL_DONE` at 60 s cycles; 10 h cap ~06:03 CST Dec 27 — ample
+  headroom vs train ETA; no action.
+- **`final_v23/`**: unchanged since run 26 — 4 interim files (headline
+  status "interim"); final rebuild gated on TCPGen chain + phase-2 batch
+  (parent handles).
+- **AFG tracks**: both complete, no processes, unchanged since run 22.
+- **Git**: pull --rebase clean; origin still `f2f565b` — run-27 commit
+  `3b1d57a` still unpushed. This entry → local **2 ahead**; parent
+  please `git -C /home/apoman123/JEPA-Bias push origin main`. No plan
+  checkboxes touched; untracked scratch left alone.
