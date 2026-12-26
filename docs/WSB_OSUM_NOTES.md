@@ -72,9 +72,74 @@ table are shared by construction (one calibrated gate). If an arm shows
 no gain over no_gate on OSUM (or the gate transfers poorly), that is
 reported as a **boundary result**, not forced.
 
-## 6. E2E results (appended after the GPU run)
+## 6. E2E results (GPU1, 2026-12-27; landed ~23 min decode + loads)
 
-_pending — no numbers until the run lands (no fabricated placeholders)._
+Source of truth: `outputs/experiments/osum_zh/osum_zh_summary.{md,json}`
+(per-seed `osum_zh_results_s*__osumzh.json` carry the full meta stamp --
+basis_id osum-zh-v1, gen_config, ckpt path, git head, fixes era -- and
+per_item exports; decode caches: 72 files, 72/72 provenance-enforced).
+Seeds 20261221-22-23, mean±std (population), N ∈ {0, 100}, 400 pos /
+300 anti, batch 8, rep 1.0, greedy, max_new_tokens 128.
+
+| N | arm | recall | anti-FA | CER | overall CER (micro) |
+|---|---|---|---|---|---|
+| 0 | no_gate | 0.1350±0.0000 | 0.0000±0.0000 | 0.2553±0.0000 | 0.1482±0.0000 |
+| 0 | always_boost | 0.1825±0.0000 | 0.0000±0.0000 | 0.2500±0.0000 | 0.1452±0.0000 |
+| 0 | car_word_gate | 0.1375±0.0000 | 0.0000±0.0000 | 0.2548±0.0000 | 0.1479±0.0000 |
+| 0 | car_utt_gate | 0.1375±0.0000 | 0.0000±0.0000 | 0.2548±0.0000 | 0.1479±0.0000 |
+| 0 | jepa_utt_gate | 0.1700±0.0020 | 0.0000±0.0000 | 0.2518±0.0002 | 0.1462±0.0002 |
+| 0 | jepa_word_gate | 0.1400±0.0000 | 0.0000±0.0000 | 0.2549±0.0006 | 0.1480±0.0003 |
+| 100 | no_gate | 0.1350±0.0000 | 0.0011±0.0016 | 0.2553±0.0000 | 0.1482±0.0000 |
+| 100 | always_boost | 0.1758±0.0012 | 0.0011±0.0016 | 0.2511±0.0004 | 0.1459±0.0002 |
+| 100 | car_word_gate | 0.1375±0.0000 | 0.0011±0.0016 | 0.2547±0.0001 | 0.1479±0.0000 |
+| 100 | car_utt_gate | 0.1350±0.0000 | 0.0011±0.0016 | 0.2553±0.0000 | 0.1482±0.0000 |
+| 100 | jepa_utt_gate | 0.1692±0.0012 | 0.0011±0.0016 | 0.2510±0.0004 | 0.1460±0.0002 |
+| 100 | jepa_word_gate | 0.1533±0.0042 | 0.0011±0.0016 | 0.2543±0.0009 | 0.1476±0.0006 |
+
+(F1 and precision columns in the summary equal recall on every row --
+see the false-insert finding below.)
+
+### Findings (all traceable to the artifacts above)
+
+* **Baseline**: no_gate 0.1350 on OSUM vs 0.1300 FireRed (canonical)
+  vs 0.3025 Whisper (WS3 secondary basis) -- consistent with the
+  phase-1 root cause (backbone era/quality dominates raw recall; the
+  injection DELTAS are the versatility signal).
+* **Injection transfers to OSUM** (N=100 deltas over no_gate):
+  always_boost +0.0408, jepa_utt_gate +0.0342, jepa_word_gate +0.0183,
+  car_word_gate +0.0025, car_utt_gate +0.0000. The jepa utt gate keeps
+  ~84% of the always_boost gain with anti-FA at 0.0011±0.0016 (the
+  same near-zero FA the boost arms show on this backbone).
+* **Boundary result (reported as-is, not forced)**: car_utt_gate @ N=100
+  == no_gate (0.1350): the cf4e191 rank-fallback threshold (1.0,
+  ceiling tie mass) admits nothing on OSUM's utt scores -- and the car
+  utt gate is chance-level at N=100 in the shared gate report (AUC
+  0.5469, gate_metrics__v2zh.json; 0.6507 at N=0), so its
+  non-transfer to this backbone is consistent, not a runner artifact.
+* **N=0 semantics** (shared track protocol, not an OSUM quirk):
+  `build_bias_lists_zh_local` puts the true word FIRST even at
+  n_bias=0, so N=0 rows for boost/gate arms are true-word-only
+  variants; no_gate @ N=0 is the pure unbiased baseline (injection
+  lists are unconditionally empty). Verified empirically: N=0 decode
+  caches differ across arms (always_boost 28/400 items vs no_gate) and
+  no_gate @ N=0 == no_gate @ N=100 (0.1350, identical decode).
+* **Zero false insertions on OSUM**: precision == recall == F1 on
+  every row -- injected distractors never surface in OSUM's greedy
+  hyps (the backbone resists boost leakage), so the shared boundary's
+  false-insert count is 0 and precision collapses onto recall. On
+  FireRed the same boundary yields precision < recall for boost arms.
+  This is a real backbone-versatility property (cleaner injection),
+  reported as-is.
+* **CER**: injection slightly IMPROVES cer (0.2553 -> 0.2510/0.2511
+  for jepa_utt/always_boost @ N=100; micro overall 0.1482 ->
+  0.1459/0.1460) -- boosted true words stabilize the decode.
+* **Smoke gates** (pre-run, logged): B=1 vs B=8 batch-invariance
+  True; mixed-chunk neutrality True; loop guard True; cf4e191
+  thresholds resolve (utt rank-fallback fires, reported as-is).
+
+Runtime note: the first eval-phase checkpoint load took ~6 min because
+the parallel Kimi download evicted the page cache (disk-bound ~140MB/s);
+steady-state decode ran ~40 s per (arm, N, seed) 700-utt block.
 
 ## 7. Versatility table (B2.5)
 
