@@ -245,7 +245,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       prompt-side 注入到凍結 LLM；per-backbone tokenizer 適配（Qwen2 系 vs Kimi 自有 tokenizer）
 - [ ] **B1.2** AED family（FireRedASR-AED）：動態詞表 / span boosting——复用
       `src/jepa_bias/integration/dyn_vocab.py` 路徑
-- [ ] **B1.3** Whisper：既有 logits fusion（已完成——WS1/WS3 结果即錨點）
+- [x] **B1.3** Whisper：既有 logits fusion（已完成——WS1/WS3 结果即錨點）
 - 闸本体（JEPA encoder ~57M + disc head + calibrator）跨骨幹共享；**校準 split 紀律逐骨幹維持**
   （校準集凍結版本化；骨幹-specific recal 若需→記錄為 deviation＋ablation「transfer vs recal」）
 
@@ -256,7 +256,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 - [ ] **B2.3** **EN 側（v2.3 升格為对称 track，非「JEPA 代打」）**：JEPA gate × Whisper（既有结果）
       ＋可選 FireRedASR-EN（FireRedASR 支援英文）——與 WS-A en track（A5）頭對頭，
       评估在我們的 LibriSpeech rare5k；JEPA-Bias bilingual×multibackbone 矩陣
-- [ ] **B2.4** **Bilingual headline 比較表（v2.3，使用者指示 (1)）**：同一 harness 下
+- [x] **B2.4** **Bilingual headline 比較表（v2.3，使用者指示 (1))**：同一 harness 下
       {faithful AFG-Bias zh track、faithful AFG-Bias en track、JEPA-Bias、controls} ×
       {EN rare5k、ZH AISHELL-1} 两欄併列——「我們的datasets一起比較」的落地形式
 - [ ] **B2.5** Versatility 證據表：cross-backbone × {FPR@95%TPR、AUC、ECE、anti-FA、recall}
