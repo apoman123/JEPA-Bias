@@ -303,6 +303,16 @@ class TestFlashAttnShims:
         sc = q1[0, 0] @ k3[0, :, 0].transpose(-1, -2) * (D ** -0.5)
         ref = torch.softmax(sc, dim=-1) @ v3[0, :, 0]
         assert torch.allclose(o1[0, 0], ref, atol=1e-5)
+        # GQA: q 4 heads, k/v 2 heads == repeat_interleave grouping
+        # (stub layout is (B, T, H, D))
+        qg = torch.randn(1, 3, 4, D)
+        kg = torch.randn(1, 3, 2, D)
+        vg = torch.randn(1, 3, 2, D)
+        og = stub.flash_attn_func(qg, kg, vg, 0.0, None, True)
+        kgr = kg.repeat_interleave(2, dim=2)
+        vgr = vg.repeat_interleave(2, dim=2)
+        o_ref = stub.flash_attn_func(qg, kgr, vgr, 0.0, None, True)
+        assert torch.allclose(og, o_ref, atol=1e-6)
         # varlen: two packed segments == per-segment causal attention
         qa = torch.randn(5, 1, D)   # seg0: 3 tokens, seg1: 2 tokens
         ka = torch.randn(5, 1, D)
@@ -336,6 +346,70 @@ class TestFlashAttnShims:
             stub.flash_attn_with_kvcache()
         # the whisper shim still replaced the vendor method
         assert getattr(fake.WhisperAttention, "_wsb_sdpa_shimmed", False)
+
+    def test_config_rope_compat_shim(self, monkeypatch):
+        pytest.importorskip("transformers")
+        W = _import_runner()
+        from transformers.models.qwen2.configuration_qwen2 import (
+            Qwen2Config)
+        pre = Qwen2Config.__init__
+        monkeypatch.setattr(Qwen2Config, "__init__", pre)
+        monkeypatch.setattr(Qwen2Config, "_wsb_rope_patched", False,
+                            raising=False)
+        W.install_config_compat_shim()
+        # kwargs passthrough re-attaches the v5-dropped legacy attrs
+        c = Qwen2Config(rope_theta=123.0)
+        assert c.rope_theta == 123.0
+        # subclass passthrough exactly like the vendor KimiAudioConfig
+        class Sub(Qwen2Config):
+            def __init__(self, **kw):
+                super().__init__(rope_theta=7.0, rope_scaling=None, **kw)
+
+        assert Sub().rope_theta == 7.0
+        # idempotent install
+        first = Qwen2Config.__init__
+        W.install_config_compat_shim()
+        assert Qwen2Config.__init__ is first
+
+    def test_rope_compat_shim_v4_signature(self, monkeypatch):
+        pytest.importorskip("transformers")
+        W = _import_runner()
+        import transformers.models.qwen2.modeling_qwen2 as q2m
+        orig = q2m.apply_rotary_pos_emb
+        monkeypatch.setattr(q2m, "apply_rotary_pos_emb", orig)
+        monkeypatch.setattr(q2m, "_wsb_rope_fn_patched", False,
+                            raising=False)
+        W.install_rope_compat_shim()
+        import torch
+        B, H, T, D = 1, 2, 3, 4
+        torch.manual_seed(0)
+        q, k = torch.randn(B, H, T, D), torch.randn(B, H, T, D)
+        cos, sin = torch.randn(1, T, D), torch.randn(1, T, D)
+        pos = torch.arange(T).unsqueeze(0)
+
+        def rh(x):
+            return torch.cat((-x[..., x.shape[-1] // 2:],
+                              x[..., :x.shape[-1] // 2]), dim=-1)
+
+        ref_q = q * cos.unsqueeze(1) + rh(q) * sin.unsqueeze(1)
+        ref_k = k * cos.unsqueeze(1) + rh(k) * sin.unsqueeze(1)
+        # v4-style 5th-positional TENSOR (position_ids; caller pre-gathered)
+        qe, ke = q2m.apply_rotary_pos_emb(q, k, cos, sin, pos)
+        assert torch.allclose(qe, ref_q, atol=1e-6)
+        assert torch.allclose(ke, ref_k, atol=1e-6)
+        # v5-style INT 5th positional (unsqueeze_dim) passes through
+        qe2, ke2 = q2m.apply_rotary_pos_emb(q, k, cos, sin, 1)
+        assert torch.allclose(qe2, ref_q, atol=1e-6)
+        assert torch.allclose(ke2, ref_k, atol=1e-6)
+        # keyword unsqueeze_dim=2 layout (B, T, H, D) calls
+        qh = q.transpose(1, 2)
+        qe3, _ = q2m.apply_rotary_pos_emb(qh, k.transpose(1, 2), cos, sin,
+                                          unsqueeze_dim=2)
+        assert qe3.shape == qh.shape
+        # idempotent install
+        first = q2m.apply_rotary_pos_emb
+        W.install_rope_compat_shim()
+        assert q2m.apply_rotary_pos_emb is first
 
     def test_sdpa_shim_matches_exact_softmax_reference(self, monkeypatch):
         import torch
