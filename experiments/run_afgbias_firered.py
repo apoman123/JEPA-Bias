@@ -725,7 +725,13 @@ def eval_seaco(args, bb, module, cfg, split: str, alpha: float) -> dict:
                 ref = metas[i]["ref"]
                 ref_toks = zh_lang.tokenize_zh(ref)
                 hyp_toks = zh_lang.tokenize_zh(t)
-                occ = [(w, 0.0, 0.0) for w in hw if w in ref]
+                # occ detection must match the recall counter: AISHELL refs are
+                # space-segmented (v0.8), so a raw `w in ref` substring check
+                # misses multi-char hotwords spanning segment boundaries
+                # (probe 2026-12-26: 85.4% of hotword occurrences missed, which
+                # depressed reported recall). Use the space-stripped tokens.
+                occ = [(w, 0.0, 0.0) for w in hw
+                       if zh_lang._count_subseq(ref_toks, list(w)) > 0]
                 r, _p, f1 = zh_lang.zh_hotword_recall_f1(occ, ref_toks,
                                                          hyp_toks, hw)
                 recalls.append(r)
