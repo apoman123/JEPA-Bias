@@ -1399,7 +1399,8 @@ def ws2_multisota_html(art: Path) -> str:
 #     "meta": {"seeds": str, "protocol": str, "status": "final"|"interim"},
 #     "main_table": {
 #       "<method>": {                      # method ∈ no_gate, always_boost,
-#                                          # car_style, afg_en, afg_zh, jepa
+#                                          # car_style, afg_en, afg_zh,
+#                                          # cbcb_zh, tcpogen_en, jepa
 #         "en": {"recall": s, "f1": s, "precision": s,
 #                "false_accept": s, "wer": s},
 #         "zh": {"recall": s, "f1": s, "precision": s,
@@ -1429,6 +1430,24 @@ MAIN_TABLE_METHODS = (
      "Original method on FireRedASR-LLM-L native adapter space; "
      "AISHELL-1 TRAIN-only training = deviation #1 (KeSpeech unobtainable). "
      "Runner: experiments/run_afgbias_firered.py (nano4)."),
+    ("cbcb_zh", "CBCB homophone detector (Yang24) — ZH track",
+     "Faithful confidence-CV homophone detection + correction (Alg. 1, "
+     "Eq. 1/4/5, §4.2 hyperparameters) on FireRedASR-LLM-L; trained "
+     "syllable bias model NOT reimplemented (Table-4-bounded, ~5% rel "
+     "B-CER); cascade base = uniform logits boost (WFST-SF analog, "
+     "harness-side alpha). EN: n/a — Mandarin-specific method, no EN arm "
+     "(see experiments/cbcb_arms.py docstring deviation #9). Runner: "
+     "experiments/run_cbcb_zh.py."),
+    ("tcpogen_en", "TCPGen tree-constrained biasing — EN track",
+     "Faithful TCPGen port (arXiv:2306.01942; official BriansIDP/"
+     "WhisperBiasing code): case-doubled hotword trie + pointer-generator "
+     "interpolation (Eq. 1-5) on frozen Whisper-large-v3 final decoder "
+     "hidden states; trained on LibriSpeech train-clean-100 error-based "
+     "lists (train_large.sh recipe; ~0.66M trainable params, Whisper "
+     "frozen per §3.2). GPT-2 rescoring (Eq. 6) excluded (optional "
+     "add-on, repo default; single-pass greedy harness). EN-only — "
+     "ZH: n/a (Whisper-specific tokenizer/embedding space). Runner: "
+     "experiments/run_tcpogen_en.py."),
     ("jepa", "JEPA-Bias (ours)",
      "JEPA-calibrated predictive-verification gate (isotonic/Platt + "
      "target-FPR). Multi-backbone: Whisper anchor (WS1/WS3, real) + "

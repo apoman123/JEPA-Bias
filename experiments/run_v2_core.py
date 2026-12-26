@@ -101,6 +101,17 @@ ARM_DISPLAY_NAMES = {
     # WS2 unified-harness baseline arms (experiments/ws2_arms.py):
     "lm_shallow_fusion": "LM-weighted static hotword boosting (ungated)",
     "ctc_ws_gate": "off-the-shelf CTC spotter-score gate (CTC-WS-inspired)",
+    # DVPA baseline arm (Lin et al., Proc. Interspeech 2025; §2.3
+    # confidence-activated decoding on CTC-spotter evidence -- adaptation,
+    # NOT the trained bias-module system; docs/DVPA_ARM_NOTES.md):
+    "dvpa_conf_gate": ("confidence-activated phrase gate (DVPA, Lin et al. "
+                       "IS 2025), CTC-spotter adaptation"),
+    # TCPGen tree-constrained biasing baseline (Sun et al., arXiv:2306.01942;
+    # official BriansIDP/WhisperBiasing code -- faithful port on frozen
+    # Whisper, EN track only; deviations D1-D10 documented in
+    # experiments/tcpogen_arms.py docstring):
+    "tcpogen_en": ("TCPGen tree-constrained biasing (Sun et al. 2023), "
+                   "faithful port"),
 }
 GATED_ARMS = ("car_word_gate", "car_utt_gate", "jepa_word_gate", "jepa_utt_gate")
 

@@ -23,7 +23,7 @@
 | `occurrence_ker` | EN (S2.3 table column) | Metric (KeyASRBench-style), NOT a baseline | **OK** — implemented, count-aware; ≡ recall on v2 data (honest note exists) | n/a (metric) |
 | CBCB (yang24j) | **not run** | Yang et al., Interspeech 2024 | catalogued only (registry Tier-2) | no claim possible (nothing run) |
 | Trie deep biasing + SF (le21) | **not run** | Le et al., Interspeech 2021 (Meta) | catalogued only | no claim possible |
-| Dyn Vocab (動態詞表激活) | **not run** | attribution UNVERIFIED (see §2.5) | catalogued only | no claim possible |
+| Dyn Vocab (動態詞表激活) | arm WIRED (dvpa_conf_gate, EN); GPU run pending | attribution VERIFIED 2026-12-26 (see §2.5): Lin et al., Proc. Interspeech 2025 (lin25g) | §2.3 activation-rule adaptation (docs/DVPA_ARM_NOTES.md) | scoped claim only; paper numbers NOT comparable |
 | PRISM | **not run** | Mittal et al., EMNLP 2023 | catalogued only | no claim possible |
 | X-LANCE (CTC-Assisted LLM) | **not run** | registry lists it Tier-1 "rerun" | **registry Tier-1 promise unfulfilled** — either implement or demote | — |
 | `no_gate` / `always_boost` | EN + zh | harness controls (not SOTA) | OK as controls — but see §3.3 magnitude-mismatch note | — |
@@ -65,9 +65,14 @@ these arms.
   retrieval space + BCE-trained fusion gate — neither reproduced.
 - **CBCB** (Tier-2, yang24j IS 2024): catalogued, not implemented.
 - **Trie deep biasing + SF** (Tier-2, le21 IS 2021): catalogued, not implemented.
-- **Dyn Vocab / 動態詞表激活** (Tier-2, "P&A 2025"): catalogued, not implemented.
-  Note: `src/jepa_bias/integration/dyn_vocab.py` is JEPA-Bias's OWN CTC span-boost
-  integration path — it is NOT a Dyn-Vocab-baseline reimplementation.
+- **Dyn Vocab / 動態詞表激活** (Tier-2, Lin et al., Proc. Interspeech 2025 —
+  attribution VERIFIED 2026-12-26, see §2.5): arm `dvpa_conf_gate` WIRED on the
+  unified harness (EN track); GPU run pending.
+  Note: `src/jepa_bias/integration/dyn_vocab.py` hosts JEPA-Bias's OWN CTC
+  span-boost integration path (§4.3 path b, unchanged) AND — since 2026-12-26 —
+  the DVPA §2.3 confidence-activation mechanism (`dvpa_*` functions) for the
+  baseline arm; it is still NOT a full Dyn-Vocab reproduction (the trained
+  bias module §2.1-2.2 is out of scope under the frozen-backbone clause).
 - **PRISM** (Tier-2, EMNLP 2023): catalogued, not implemented.
 - **X-LANCE** (registry **Tier-1 "rerun"**): catalogued, not implemented, not run —
   a Tier-1 strategy promise that is unfulfilled. Demote to Tier-2/3 or implement.
@@ -296,6 +301,19 @@ Attribution verification performed for this audit:
   Interspeech 2025 (lin25g; EN/JA phrase-level) and arXiv:2405.13344 (phrase-token
   dynamic vocabulary, EN/JA). **Flag for M1 verification** — do not cite the
   reported numbers until the source paper is confirmed.
+  **RESOLVED (M1, 2026-12-26)**: the source paper IS Lin, Huang, Ren, Yang,
+  Xie, "Contextualized Automatic Speech Recognition with Dynamic Vocabulary
+  Prediction and Activation", *Proc. Interspeech 2025*, pp. 3174-3178,
+  doi:10.21437/Interspeech.2025-1785 (ISCA `lin25g_interspeech`;
+  arXiv:2505.23077) — "P&A" was the method abbreviation (Prediction &
+  Activation), NOT a venue; it is not TASLP. The reported numbers match the
+  abstract VERBATIM (−28.31%/−23.49% rel WER; −72.04%/−75.69% phrase WER).
+  Caveat: the paper's own §1 intro says 28.26%/71.16% — an internal
+  inconsistency; cite the abstract/Tables 2+4 (28.31%/72.04%). arXiv:2405.13344
+  is a related earlier work (static-vocabulary subword-decomposition critique),
+  NOT the source of these numbers. Arm implemented as `dvpa_conf_gate`
+  (§2.3 activation-rule adaptation, EN track; deviations D1-D3 in
+  docs/DVPA_ARM_NOTES.md); registry venue corrected to "Interspeech 2025".
 - **PRISM** = Mittal et al., "Speech-enriched Memory for Inference-time Adaptation
   of ASR Models to Word Dictionaries", EMNLP 2023 (aclanthology.org/
   2023.emnlp-main.916; IBM). Attribution ✅ (inference-time, no training — matches
@@ -417,7 +435,7 @@ inherent to the hand-crafted proxy, which is why it cannot represent AFG-Bias.
 | `lm_shallow_fusion` | EN only | aligned; β selection subset too small (anti_FA degenerate) | aligned (fusion) | zh LM arm; β grid/selection fix; magnitude-match or curves; optional prefix-constrained variant |
 | `ctc_ws_gate` | EN only (base-960h is EN-only) | aligned (same neg pool/FPR); omits paper's greedy-comparison precision step | adapted (gate → Whisper injection; disclosed) | rename; optional faithful-gate variant; zh needs a zh CTC model or explicit EN scope |
 | `car_*_gate` | EN + zh ✅ | aligned | adapted (proxy) | relabel or reimplement (§2.3 A/B/C) |
-| Tier-2 (CBCB/Trie/DynVocab/PRISM) | none run | — | — | implement ≥1 or re-scope claims; fix Dyn Vocab attribution |
+| Tier-2 (CBCB/Trie/DynVocab/PRISM) | CBCB ✅ (2026-12-26); DynVocab arm WIRED (dvpa_conf_gate, EN, GPU pending); Trie/PRISM none run | — | — | Dyn Vocab attribution FIXED (Interspeech 2025, lin25g); run dvpa stages or re-scope claims |
 
 **Backbone caveat to state in the paper**: every original method targets a
 different decoder (CTC-WS: CTC/RNN-T + NeMo; shallow fusion: WFST beam; AFG-Bias:
@@ -457,8 +475,9 @@ same discipline to Tier-1/2 arm *names*).
 7. zh parity for the two WS2 arms (zh LM trivial; zh CTC needs model choice) or
    explicit EN-only scoping of the Tier-1 comparison.
 8. Registry hygiene: fix Le-2021 code-availability note (fbai-speech repo exists);
-   verify Dyn Vocab attribution before citing its numbers; demote or implement
-   X-LANCE; decide second-base-model scope.
+   ~~verify Dyn Vocab attribution before citing its numbers~~ DONE 2026-12-26
+   (Lin et al., Proc. Interspeech 2025, lin25g; numbers match abstract verbatim);
+   demote or implement X-LANCE; decide second-base-model scope.
 
 **P2 — optional:**
 9. Faithful AFG-Bias-style trained retriever + BCE gate (§2.3 option B) if a
@@ -500,12 +519,13 @@ Verified during this audit (2026-12-24):
   Biasing for Plug-and-Play Hotword Customization in LLM-Based ASR." Interspeech
   2026, pp. 4608–4612. https://www.isca-archive.org/interspeech_2026/wu26i.html
   (title/authors/pages confirmed via ISCA archive + citing literature).
-- **Dyn Vocab candidates (attribution UNRESOLVED — verify before citing)**:
-  Lin et al. "Contextualized ASR with Dynamic Vocabulary Prediction and
-  Activation." Interspeech 2025.
+- **Dyn Vocab (attribution RESOLVED 2026-12-26 — citable)**:
+  Lin, Huang, Ren, Yang, Xie. "Contextualized Automatic Speech Recognition
+  with Dynamic Vocabulary Prediction and Activation." *Proc. Interspeech
+  2025*, pp. 3174-3178. doi:10.21437/Interspeech.2025-1785.
   https://www.isca-archive.org/interspeech_2025/lin25g_interspeech.html ・
-  arXiv: https://arxiv.org/abs/2405.13344 (phrase-token dynamic vocabulary) ・
-  arXiv: https://arxiv.org/abs/2505.23077
+  arXiv: https://arxiv.org/abs/2505.23077 ・
+  related (NOT the source): arXiv:2405.13344 (phrase-token dynamic vocabulary)
 
 Taken from the repo's own survey (`docs/RESEARCH_DIRECTION_SURVEY.md`, not
 independently re-verified here): TurboBias arXiv:2508.07014; Harding 2023 (harding23);

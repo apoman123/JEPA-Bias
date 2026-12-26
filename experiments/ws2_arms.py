@@ -33,6 +33,29 @@ Neither arm is the vendor implementation, and neither supports a
   pooled-vs-per-row gap is utterance-level score-scale swamping. Scope:
   EN-only (wav2vec2-base-960h is an English model).
 
+- ``dvpa_conf_gate`` (display: confidence-activated phrase gate (DVPA,
+  Lin et al. IS 2025), CTC-spotter adaptation): implements the paper's
+  §2.3 confidence-activated decoding DECISION RULE -- phrase-level
+  best-path CTC log-confidence with the §2.3 length-scaled threshold
+  (fire iff P(path) > k_i * tau, equivalently logconf - log(k_i) >
+  log(tau)) -- on off-the-shelf wav2vec2-base-960h frame posteriors,
+  gating the SAME injection path at the SAME target FPR / hybrid
+  21-candidate calibration split as ctc_ws_gate. MANDATORY scoping: the
+  paper's TRAINED bias module (§2.1-2.2: context encoder + bias-aware
+  module + extended V+n dynamic-vocabulary output + bias loss, TA
+  labeling; base frozen, module optimized on 960h/1000h per §3.1) is NOT
+  reproducible under the frozen-backbone hard clause -- the arm
+  reproduces the inference-time activation mechanism only, with the
+  bias-token-anchored span search (§2.3, j in [k_i-2, k_i+2]) subsumed
+  by the global best-path maximum (no bias head exists to anchor spans)
+  and tau calibrated at the harness target FPR (the paper tunes it on
+  dev, publishes no value). The paper's reported numbers (-28.31%/-23.49%
+  rel WER, -72.04%/-75.69% phrase WER) are THEIR protocol (trained bias
+  module + their Wenet base + their bias lists) and NOT comparable
+  (registry: the marker). Scope: EN-only (wav2vec2-base-960h is an
+  English model); the ZH track is blocked on a Mandarin CTC posterior
+  source (docs/DVPA_ARM_NOTES.md).
+
 Also provides WS2 analysis helpers: the N=2000 distractor-pool
 extension (rare_extra words, deterministic) and the exact McNemar
 test (S2.5 significance, no scipy dependency).
@@ -60,6 +83,21 @@ WS2_CACHE = WS2_OUT_DIR / "cache"
 ARMS_WS2 = ("lm_shallow_fusion", "ctc_ws_gate")
 LM_BETA_PATH = WS2_OUT_DIR / "lm_beta.json"
 CTC_HYB_PATH = WS2_OUT_DIR / "ctc_hybrid.json"
+
+# DVPA arm (Dynamic Vocabulary Prediction & Activation; Lin, Huang, Ren,
+# Yang, Xie, "Contextualized Automatic Speech Recognition with Dynamic
+# Vocabulary Prediction and Activation", Proc. Interspeech 2025, pp.
+# 3174-3178, doi:10.21437/Interspeech.2025-1785; arXiv:2505.23077):
+# confidence-activated phrase gate implementing the paper's §2.3 decision
+# rule (src/jepa_bias/integration/dyn_vocab.py::dvpa_*). Kept SEPARATE
+# from ARMS_WS2 (the two frozen Tier-1 arm keys) so existing result
+# artifacts/tables are untouched; ws2_build_tables merges both lists.
+# MANDATORY scoping: the paper's TRAINED bias module (§2.1-2.2) is not
+# reproducible under the frozen-backbone clause -- the arm reproduces the
+# inference-time ACTIVATION mechanism on off-the-shelf CTC evidence;
+# deviations D1-D3 documented in dyn_vocab.py + docs/DVPA_ARM_NOTES.md.
+ARMS_DVPA = ("dvpa_conf_gate",)
+DVPA_HYB_PATH = WS2_OUT_DIR / "dvpa_hybrid.json"
 
 # CTC spotter model (pretrained English CTC ASR; Tier-1-style spotter
 # signal, NOT the harness base model -- transcription stays frozen

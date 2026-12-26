@@ -50,19 +50,17 @@ profiles:
       - "hotword F1 threshold conventions"
 
   dyn_vocab:
-    source: "Dyn Vocab P&A 2025; survey v3"
+    source: "Lin et al., \"Contextualized Automatic Speech Recognition with Dynamic Vocabulary Prediction and Activation\", Proc. Interspeech 2025, pp. 3174-3178, doi:10.21437/Interspeech.2025-1785 (ISCA lin25g; arXiv:2505.23077); survey v3"
     datasets: [librispeech_rare5k, wenespeech_subset]
-    base_models: []                  # paper-internal bases; align via cbias bases where possible
-    freeze_base_model: true
+    base_models: []                  # paper-internal bases (Wenet CTC/AED Conformer, §3.1); harness aligns via frozen Whisper + off-the-shelf CTC spotter evidence (DECLARED deviation D1, docs/DVPA_ARM_NOTES.md)
+    freeze_base_model: true          # §3.1: paper also freezes base ASR, optimizes only the bias module; harness freezes everything (no training)
     vocab_protocol: "phrase-level bias lists per corpus"
-    metrics: [wer, phrase_wer]
+    metrics: [wer, phrase_wer]       # §3.1: B-WER/U-WER split; insertions attributed by bias-list membership
     decoding_modes: [greedy, beam]
-    distractor_sweep: [0, 500, 1000, 2000, 5000]
+    distractor_sweep: [0, 500, 1000, 2000, 5000]   # paper: N in {100, 500, 1000} (LS lists from [20]); harness sweep {0,100,500,1000(,2000)} = declared extension/overlap
     seeds_min: 3
     anti_context_required: true
-    pending_verification:
-      - "exact splits and vocab sizes"
-      - "phrase WER definition details"
+    pending_verification: []         # M1 resolved 2026-12-26: splits = LS test-clean/other + WenetSpeech test person/place/organization; LS bias lists 100/500/1000 (distractors = full-corpus rare vocab); WS 298 HanLP entities (freq 5-700); phrase-WER = B-WER/U-WER with insertion attribution (§3.1-3.2)
 
   cbcb:
     source: "CBCB (IS 2024, isca-archive yang24j); survey v3"

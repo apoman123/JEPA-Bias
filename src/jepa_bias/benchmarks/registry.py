@@ -155,7 +155,7 @@ DATASETS: dict[str, DatasetSpec] = {
             name="WenetSpeech（DEV+TEST cuts 子集）",
             lang="zh",
             role="大詞表",
-            vocab_protocol="短語級 bias 列表（對齊 Dyn Vocab P&A）",
+            vocab_protocol="短語級 bias 列表（對齊 Dyn Vocab, Lin et al. IS 2025）",
             notes="只下載 DEV+TEST cuts——絕不碰全庫 354 GB",
             url="https://www.openslr.org/121/",
             hf_id="wenet-e2e/wenetspeech",
@@ -273,17 +273,35 @@ BASELINES: tuple[BaselineSpec, ...] = (
     _b("CBCB", "Interspeech 2024", 2024, "mandarin_homophone_detection", 2, "open_paper",
       url="https://www.isca-archive.org/interspeech_2024/yang24j.html",
       reported="國語 CER -31.2%、B-CER -52% ⚠ 不可比",
-      notes="ISCA OA；confidence 變異係數檢測＋級聯 SF spec 明確"),
+      notes="ISCA OA；confidence 變異係數檢測＋級聯 SF spec 明確。忠實複現已落地"
+            "（2026-12-26）：experiments/cbcb_arms.py + run_cbcb_zh.py（ZH track，"
+            "FireRedASR-LLM-L/AISHELL-1）；演算法 1/Eq.1/4/5/§4.2 超參逐项對紙本；"
+            "syllable bias model 未重現（Table 4 ablation 界定其貢獻 ~5% rel B-CER）；"
+            "EN 不適用（國語特定，WS7：EN 真同音詞稀少 0-3/word）"),
     _b("Trie deep biasing + SF", "Interspeech 2021 (Meta)", 2021, "trie_deep_biasing", 2,
       "open_paper",
       url="https://www.isca-archive.org/interspeech_2021/le21_interspeech.html",
       notes="Meta 未公開碼；ISCA OA spec；串流設計（link 来自 survey v3，M1 複驗）"),
-    _b("動態詞表激活 (Dyn Vocab)", "P&A 2025", 2025, "dynamic_vocab", 2, "open_paper",
-      reported="相對 WER -28.31% (LibriSpeech) / -23.49% (WenetSpeech)、短語 WER -72.04%/-75.69% ⚠ 他們的協议",
-      notes="phrase-token 激活 spec；M1 確認 venue 精確出處"),
+    _b("動態詞表激活 (Dyn Vocab)", "Interspeech 2025", 2025, "dynamic_vocab", 2, "open_paper",
+      url="https://www.isca-archive.org/interspeech_2025/lin25g_interspeech.html",
+      reported="相對 WER -28.31% (LibriSpeech) / -23.49% (WenetSpeech)、短語 WER -72.04%/-75.69% ⚠ 他們的協議（與摘要逐字吻合；§1 內文作 28.26%/71.16%，以摘要/表2為準）",
+      notes="M1 venue 已確認 (2026-12-26)：Lin/Huang/Ren/Yang/Xie, \"Contextualized Automatic "
+            "Speech Recognition with Dynamic Vocabulary Prediction and Activation\", Proc. "
+            "Interspeech 2025, pp. 3174-3178, doi:10.21437/Interspeech.2025-1785（ISCA lin25g；"
+            "arXiv:2505.23077）。統一 harness 臂 dvpa_conf_gate 實作 §2.3 confidence-activated "
+            "decoding（EN track；frozen-backbone 適配——§2.1-2.2 trained bias module 不可在凍結"
+            "骨幹下重現，偏差 D1-D3 見 src/jepa_bias/integration/dyn_vocab.py + "
+            "docs/DVPA_ARM_NOTES.md）；ZH track 阻塞於中文 CTC posteriors 資產（FireRedASR-LLM/"
+            "Whisper 無 CTC head）"),
     _b("PRISM", "EMNLP 2023", 2023, "inference_time_adaptation", 2, "open_paper",
-      reported="免重訓、實體錯誤 -36% ⚠ 不可比",
-      notes="ACL Anthology OA；M1 確認精確 link"),
+      url="https://aclanthology.org/2023.emnlp-main.916/",
+      reported="免重訓、實體錯誤最多相對 -36%（RNN-T track；Whisper track ≤19.3%）⚠ 不可比",
+      notes="M1 已驗證 (2026-12-26)：Mittal et al., EMNLP 2023 main pp.14820-14835, "
+            "DOI 10.18653/v1/2023.emnlp-main.916；GitHub AshishMittal/PRISM 僅含 "
+            "Entity-Rich 資料集（無實作碼）。可行性評估：docs/PRISM_FEASIBILITY_VERDICT.md"
+            " — EN 需自建 beam search（演算法 1 的 s/s_θ backoff 無法經 LogitsProcessor"
+            "表達）且 large-v3 1280-d 門檻值不相容；ZH FireRedASR-LLM 無 cross-attention"
+            " decoder states → 按表不忠實。維持 cite-only；tier 降級與否留給 parent 決定。"),
     # ---- Tier 3: cite-only (closed / pending verification) ----------------
     _b("NAM+", "ICASSP 2023", 2023, "neural_biasing", 3, "closed",
       reported="in-domain -12.6% 但 OOD +20%（域外代價）⚠ 不可比",

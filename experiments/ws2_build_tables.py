@@ -11,6 +11,8 @@ Inputs (all seed-scoped, produced by run_v2_core.py / run_ws2_sota.py):
 - ``outputs/experiments/v2_core/gate_metrics__v2.json`` -- v2 gate-level
   precision metrics (AUC / FPR@95TPR / ECE) for S2.3.
 - ``outputs/experiments/ws2/ctc_hybrid.json`` -- CTC gate-level metrics.
+- ``outputs/experiments/ws2/dvpa_hybrid.json`` -- DVPA (dvpa_conf_gate)
+  gate-level metrics (Lin et al., Proc. Interspeech 2025, §2.3 arm).
 
 Outputs (written under ``outputs/experiments/ws2/``):
 
@@ -60,6 +62,8 @@ WS2_CONTRASTS = (
     ("jepa_utt_gate", "lm_shallow_fusion"),
     ("ctc_ws_gate", "car_word_gate"),
     ("lm_shallow_fusion", "always_boost"),
+    ("jepa_utt_gate", "dvpa_conf_gate"),
+    ("dvpa_conf_gate", "ctc_ws_gate"),
 )
 
 # Per-item metric series used for paired bootstrap + McNemar.
@@ -198,7 +202,7 @@ def main(args: argparse.Namespace) -> int:
             for n, arms in per_n.items():
                 merged[s].setdefault(n, {}).update(arms)
 
-    all_arms = list(v2.ARMS) + list(ws2.ARMS_WS2)
+    all_arms = list(v2.ARMS) + list(ws2.ARMS_WS2) + list(ws2.ARMS_DVPA)
     gate_metrics = {}
     gm_path = V2_DIR / f"gate_metrics__{args.tag}.json"
     if gm_path.exists():
@@ -206,12 +210,16 @@ def main(args: argparse.Namespace) -> int:
     ctc_metrics = {}
     if ws2.CTC_HYB_PATH.exists():
         ctc_metrics = v2.load_json(ws2.CTC_HYB_PATH).get("metrics", {})
+    dvpa_metrics = {}
+    if ws2.DVPA_HYB_PATH.exists():
+        dvpa_metrics = v2.load_json(ws2.DVPA_HYB_PATH).get("metrics", {})
 
     # ---- S2.1 Tier-1 table --------------------------------------------
     rows: list[list] = []
     for n in ns:
         for arm in ("no_gate", "always_boost", "lm_shallow_fusion",
-                    "ctc_ws_gate", "car_word_gate", "jepa_utt_gate"):
+                    "ctc_ws_gate", "dvpa_conf_gate", "car_word_gate",
+                    "jepa_utt_gate"):
             agg = _aggregate(merged, n, arm)
             if agg is None:
                 rows.append([n, arm, "GAP", "", "", "", "", ""])
@@ -255,6 +263,11 @@ def main(args: argparse.Namespace) -> int:
                           ctc_metrics.get("fpr_at_95tpr"),
                           ctc_metrics.get("ece_iso_cv5"),
                           ctc_metrics.get("ece_platt_cv5")])
+    if dvpa_metrics:
+        gate_rows.append(["dvpa (hybrid)", dvpa_metrics.get("auc"),
+                          dvpa_metrics.get("fpr_at_95tpr"),
+                          dvpa_metrics.get("ece_iso_cv5"),
+                          dvpa_metrics.get("ece_platt_cv5")])
     gate_md = _md_table(["gate", "AUC", "FPR@95TPR", "ECE(iso)",
                          "ECE(platt)"], gate_rows) if gate_rows else "_(no gate metrics yet)_"
     (WS2_DIR / "ws2_s23_metrics_suite.md").write_text(

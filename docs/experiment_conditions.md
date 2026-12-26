@@ -59,7 +59,7 @@ assert not violations, violations                               # CI 同此邏�
 |---|---|
 | cbias_unified | exact beam widths；Earnings-22 split 慣例；Rare5k tie-breaking 細節 |
 | afg_bias | 網域集（finance/medical，如 OSUM）不公開 → Earnings-22 當公開代理（**宣告偏差**）；hotword F1 threshold 慣例 |
-| dyn_vocab | exact splits/vocab sizes；phrase WER 定義細節 |
+| dyn_vocab | ~~exact splits/vocab sizes；phrase WER 定義細節~~ M1 resolved 2026-12-26：Lin et al., Proc. Interspeech 2025 (lin25g; arXiv:2505.23077)；§3.1-3.2 已核實（LS test-clean/other，N∈{100,500,1000}，B-WER/U-WER insertion attribution）|
 | cbcb | 級聯 shallow-fusion 強度設定；exact test split |
 | sap2 | SlideSpeech 語言組成（OpenSLR 說英文；SAP²/LLM-HB 用法暗示可能 zh/CS）；long-context 段長 |
 | keyasrbench | 資料發布狀態（interim：occurrence-KER 在 Earnings-22＋自建集實作） |
