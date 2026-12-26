@@ -642,3 +642,21 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   probes) left alone; `pull --rebase` skipped (in sync anyway).
 - `final_v23/` still absent. This log entry committed alone → parent please
   `git push origin main`. No plan checkboxes touched.
+
+### Run 19 — 2026-12-26 13:43 CST (backstop, light touch)
+- No `run_afgbias` processes; GPU1 idle (2 MiB, 0%). GPU0 (foreign Qwen4)
+  65.9 GB / 80% — untouched. Both tracks complete, nothing to restart.
+- Logs UNCHANGED since run 18: zh log mtime 12-26 12:27 CST (rep3.0 re-run
+  output identical — recall 0.14–0.1775 vs base 0.1375, SeACo CER 3.2–3.9%);
+  en log unchanged since 12-25 15:56 (105-row comparison intact). No new
+  Tracebacks.
+- Parent activity since run 18: 3 new commits, **all pushed** (local ==
+  origin == `f06cec8`, verified): `265814f` (Multi-SOTA pivot plan),
+  `cf4e191` (**ZH utt-gate fix landed** — ceiling-aware deploy threshold,
+  rank fallback; ws3-zh track — note: zh WS-A log shows no re-run after
+  this fix), `f06cec8` (Multi-SOTA Tier-2 baselines: CBCB ZH / TCPGen EN /
+  DVPA EN + PRISM cite-only verdict).
+- `final_v23/` still absent; no `comparison_zh*` artifact yet.
+- This log entry committed alone → 1 ahead of origin; parent please
+  `git push origin main`. No plan checkboxes touched; untracked parent
+  scratch (`experiments/_afgb_diag.py`) left alone.
