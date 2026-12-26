@@ -111,3 +111,38 @@ def test_track_tables_render():
     # the filled EN recall cell renders; everything else degrades to pending
     assert "0.3042±0.0024" in en_part
     assert "⟨pending⟩" in html_out
+
+
+def test_zh_fragment_ingestion():
+    """Pending markers drop; jepa_utt remaps to the schema 'jepa' row."""
+    import json as _json
+    import tempfile
+    frag = {"main_table": {
+        "no_gate": {"zh": {
+            "recall": "0.1300±0.0000", "f1": "0.1300±0.0000",
+            "precision": "0.1300±0.0000", "false_accept": "0.0033±0.0000",
+            "cer": "0.2663±0.0000"}},
+        "afg_zh": {"zh": {"recall": "0.1742±0.0031",
+                          "precision": "pending: per-item arrays missing"}},
+        "jepa_utt": {"zh": {"recall": "pending: WS-B glue + GPU decode"}},
+        "cbcb_zh_cascade": {"zh": {"recall": "0.1617±0.0024"}},
+    }}
+    with tempfile.TemporaryDirectory() as td:
+        frag_dir = Path(td) / "final_v23"
+        frag_dir.mkdir()
+        (frag_dir / "zh_unified__v23.json").write_text(_json.dumps(frag))
+        out = fill.zh_blocks_from_fragment(Path(td))
+    # real cells survive; pending cells drop to nothing (renderer pending)
+    assert out["no_gate"]["zh"]["recall"] == "0.1300±0.0000"
+    assert out["afg_zh"]["zh"] == {"recall": "0.1742±0.0031"}
+    # an all-pending fragment method produces no block at all
+    assert "jepa" not in out
+    # unknown fragment keys stay out of the main table
+    assert "cbcb_zh_cascade" not in out
+
+
+def test_zh_fragment_absent():
+    """A missing fragment degrades to {} (all ZH cells render pending)."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        assert fill.zh_blocks_from_fragment(Path(td)) == {}

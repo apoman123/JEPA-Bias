@@ -9,11 +9,13 @@ precision is obtained by EXACT per-item inversion of the harness F1
 definition (see :func:`derive_precision_from_items`) — the runners store
 per-item recall/f1 but never exported precision.
 
-ZH-track cells stay pending until every ZH arm is re-measured on ONE
-canonical basis (audit 2026-12-26: the Dec-23-era bilingual hyp caches and
-the Dec-26 AFG/CBCB runs sit on different decode bases; ws6 rule "never
-mix protocols in one cell"). TCPGen cells stay pending until its training
-chain lands. No number is hand-transcribed.
+ZH-track cells are ingested from the canonical-basis fragment
+(final_v23/zh_unified__v23.json, basis firered-zh-v1 — see docs/
+ZH_CANONICAL_BASIS.md; the audit resolved the Dec-23-vs-Dec-26 split as a
+different-frozen-backbone artifact: the WS3 bilingual suite ran
+Whisper-large-v3 on the ZH audio while AFG/CBCB run FireRedASR-LLM-L).
+Pending fragment markers degrade to ⟨pending⟩. TCPGen cells stay pending
+until its training chain lands. No number is hand-transcribed.
 
 Usage:
     python3 scripts/final_v23_fill_headline.py \
@@ -211,8 +213,83 @@ def en_cell(art: Path, source: str, arm: str):
     return per_metric, cells
 
 
+# ZH canonical-basis fragment (docs/ZH_CANONICAL_BASIS.md, basis_id
+# firered-zh-v1), produced by scripts/unify_zh_numbers.py on the server.
+ZH_FRAGMENT = Path("final_v23") / "zh_unified__v23.json"
+
+# Fragment method key -> ws6 schema method key (the ZH-track JEPA row is
+# the utterance-level gate — the same primary-config convention as EN).
+FRAG_TO_METHOD = {
+    "no_gate": "no_gate",
+    "always_boost": "always_boost",
+    "car_style": "car_style",
+    "afg_zh": "afg_zh",
+    "cbcb_zh": "cbcb_zh",
+    "jepa_utt": "jepa",
+}
+
+# Flip to "final" when no pending cells remain (phase-2/3 completion).
+HEADLINE_STATUS = "interim"
+
+
+def _clean_cell(value):
+    """Normalize one fragment cell to a schema cell string or None.
+
+    Args:
+        value: Raw cell value from the ZH fragment.
+
+    Returns:
+        The cell string when it is a real value; None when missing, empty,
+        or a pending marker (the ws6 renderer degrades None to ⟨pending⟩).
+    """
+    if value is None:
+        return None
+    s = str(value).strip()
+    if not s or s.lower().startswith("pending"):
+        return None
+    return s
+
+
+def zh_blocks_from_fragment(art: Path) -> dict:
+    """Load the canonical-basis ZH fragment into schema main_table blocks.
+
+    Args:
+        art: Artifacts directory.
+
+    Returns:
+        Dict schema-method -> {"zh": {metric: cell}}: pending cells
+        dropped, fragment keys remapped (jepa_utt -> jepa). Unknown
+        fragment keys (cbcb_zh_cascade, car_utt_gate, jepa_word) are
+        ignored for the main table — they stay documented in the fragment
+        and §7. Empty dict when the fragment is absent.
+    """
+    p = art / ZH_FRAGMENT
+    if not p.exists():
+        return {}
+    frag = json.loads(p.read_text(encoding="utf-8"))
+    out: dict = {}
+    for frag_key, block in (frag.get("main_table") or {}).items():
+        method = FRAG_TO_METHOD.get(frag_key)
+        if method is None:
+            continue
+        zh = {k: v for k, v in
+              ((k, _clean_cell(v))
+               for k, v in (block.get("zh") or {}).items()) if v}
+        if zh:
+            out.setdefault(method, {})["zh"] = zh
+    return out
+
+
 def build(art: Path) -> dict:
-    """Build the full headline artifact dict (EN filled; ZH/TCPGen pending).
+    """Build the full headline artifact dict.
+
+    EN-track cells are parsed from the per-seed result JSONs; ZH-track
+    cells come from the canonical-basis fragment
+    (final_v23/zh_unified__v23.json, basis firered-zh-v1 — see
+    docs/ZH_CANONICAL_BASIS.md) with pending markers dropped so the
+    renderer degrades them to ⟨pending⟩. TCPGen cells stay pending until
+    its chain lands. The ZH head-to-head fills automatically once both
+    sides exist on the canonical basis.
 
     Args:
         art: Artifacts directory.
@@ -230,19 +307,40 @@ def build(art: Path) -> dict:
         main_table[method] = {"en": cells}
         en_numeric[method] = numerics
 
+    for method, blocks in zh_blocks_from_fragment(art).items():
+        main_table.setdefault(method, {}).update(blocks)
+
     h2h_en = {}
     for metric in ("precision", "recall", "false_accept"):
         j = statistics.fmean(en_numeric["jepa"][metric])
         a = statistics.fmean(en_numeric["afg_en"][metric])
         delta = j - a
         h2h_en[metric] = {
-            "jepa": main_table["jepa"]["en"][
-                "false_accept" if metric == "false_accept" else metric],
-            "afg": main_table["afg_en"]["en"][
-                "false_accept" if metric == "false_accept" else metric],
+            "jepa": main_table["jepa"]["en"][metric],
+            "afg": main_table["afg_en"]["en"][metric],
             "delta": f"{delta:+.4f}",
             "verdict": h2h_verdict(metric, delta),
         }
+    h2h: dict = {"en": h2h_en}
+
+    # ZH head-to-head: fills automatically once BOTH sides exist on the
+    # canonical FireRed basis (phase-2 batch). Cells are mean±std strings;
+    # delta/verdict come from the means.
+    jepa_zh = main_table.get("jepa", {}).get("zh") or {}
+    afg_zh = main_table.get("afg_zh", {}).get("zh") or {}
+    h2h_zh = {}
+    for metric in ("precision", "recall", "false_accept"):
+        if metric in jepa_zh and metric in afg_zh:
+            j = float(jepa_zh[metric].split("±")[0])
+            a = float(afg_zh[metric].split("±")[0])
+            delta = j - a
+            h2h_zh[metric] = {
+                "jepa": jepa_zh[metric], "afg": afg_zh[metric],
+                "delta": f"{delta:+.4f}",
+                "verdict": h2h_verdict(metric, delta),
+            }
+    if h2h_zh:
+        h2h["zh"] = h2h_zh
 
     meta = {
         "seeds": "20261221-22-23 (3 protocol seeds)",
@@ -253,19 +351,30 @@ def build(art: Path) -> dict:
         "operating_point": ("N=100 distractors (full N-sweep in §7; EN "
                             "N=1000 rows carry the known gate-sentinel "
                             "caveat and stay out of §F scope)"),
-        "status": "interim",
-        "pending": ("ZH track cells await canonical-basis unification "
-                    "(decode-path/rep-era audit 2026-12-26); tcpogen_en "
-                    "cells await the training chain (est. 2026-12-27 "
-                    "~03:00 CST)"),
+        "status": HEADLINE_STATUS,
+        "pending": ("phase-2 GPU batch queued after the TCPGen chain: ZH "
+                    "WS-B/FireRed glue decodes (car_style, jepa_utt, "
+                    "jepa_word) + afg_zh precision re-eval + always_boost "
+                    "true-alpha sweep (est. 2026-12-27 ~04:00-05:00 CST); "
+                    "tcpogen_en cells await the training chain (est. "
+                    "~03:00-04:00 CST). always_boost ZH = labeled "
+                    "alpha=1.0 proxy until the sweep lands"),
         "notes": ("car_style = word-level CAR gate (WS2 Tier-1 arm); utt "
                   "variant in §7.6. jepa = utterance-level calibrated "
-                  "gate (primary config). precision derived by exact "
-                  "per-item inversion of the harness F1 definition "
-                  "(round-trip unit-tested); no macro-level derivation."),
+                  "gate (primary config). EN precision derived by exact "
+                  "per-item inversion of the harness F1 (round-trip "
+                  "unit-tested). ZH track = canonical FireRed basis "
+                  "firered-zh-v1 (docs/ZH_CANONICAL_BASIS.md; parent "
+                  "sign-off 2026-12-26): frozen FireRedASR-LLM-L + "
+                  "rep_penalty 3.0 + batch 8 pinned + post-fix code + "
+                  "full 400/300 subsets; the Whisper-Ws3 bilingual "
+                  "numbers (no_gate 0.3025 / jepa_utt 0.4492 etc.) are a "
+                  "SECONDARY basis kept in §7.7, never mixed into F.1b. "
+                  "cbcb_zh row = the paper-faithful detector arm; the "
+                  "cascade variant (recall 0.1617±0.0024) is documented "
+                  "in the fragment and §7."),
     }
-    return {"meta": meta, "main_table": main_table,
-            "head_to_head": {"en": h2h_en}}
+    return {"meta": meta, "main_table": main_table, "head_to_head": h2h}
 
 
 def main() -> int:
