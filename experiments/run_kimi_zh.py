@@ -1,15 +1,18 @@
 """WS-B ZH runner: JEPA/CAR gate arms + always_boost + no_gate on the
 Kimi-Audio-7B frozen backbone (basis ``kimi-zh-v1``).
 
-BOUNDARY RESULT (2026-12-27): the BASE-7B checkpoint cannot transcribe
-with the official ASR prompt family (degenerate output, never emits
-EOS; teacher-forced + alternative-prompt evidence in
-docs/WSB_KIMI_NOTES.md §10). The full e2e was NOT run on it (mission:
-document + report, do not silently switch models, do not force). Every
-layer below is built, unit-tested, smoke-verified on the real weights,
-and CPU dry-run verified end-to-end -- the runner is ready to execute
-unchanged against an ASR-capable checkpoint (e.g. the Instruct
-variant) via ``KIMI_MODEL_DIR``.
+BOUNDARY RESULT (2026-12-27, superseded by the parent-approved Instruct
+follow-up): the BASE-7B checkpoint cannot transcribe with the official
+ASR prompt family (degenerate output, never emits EOS; teacher-forced +
+alternative-prompt evidence in docs/WSB_KIMI_NOTES.md §10). The BASE
+full e2e was NOT run (mission: document + report, do not silently
+switch models, do not force). MODEL_DIR/BASIS_ID are env-driven
+(``KIMI_MODEL_DIR``/``KIMI_BASIS_ID``; the variant is derived from the
+checkpoint dir name and stamped into GEN_CONFIG + caches + results meta,
+so caches of one variant can never mix with the other) -- the Instruct
+run (basis ``kimi-instruct-zh-v1``) executes this same code unchanged.
+Every layer below is built, unit-tested, smoke-verified on real weights,
+and CPU dry-run verified end-to-end.
 
 Second frozen backbone of the WS-B versatility claim ("One calibrated
 gate, N frozen backbones") after FireRedASR-LLM (basis ``firered-zh-v1``,
@@ -146,11 +149,19 @@ ALPHA_DEFAULT = 1.0     # primary boost magnitude (bare arm key). The alpha
                         # run for the ZH track).
 BATCH_DEFAULT = 1       # CANONICAL pin -- the upstream loop is
                         # single-stream; batch is part of the cache tag.
-BASIS_ID = "kimi-zh-v1"
-REV = "rev1"
 MODEL_DIR = Path(os.environ.get(
     "KIMI_MODEL_DIR",
     str(Path.home() / "models_hf" / "moonshotai--Kimi-Audio-7B")))
+# Model variant derived from the checkpoint directory name -- stamped into
+# GEN_CONFIG (decode-cache enforcement) + results meta + basis_id default.
+# The BASE run (basis kimi-zh-v1) hit the transcription boundary (docs
+# §10); the parent-approved Instruct run stamps kimi-instruct-zh-v1.
+MODEL_VARIANT = ("Instruct" if MODEL_DIR.name.endswith("-Instruct")
+                 else "BASE")
+BASIS_ID = os.environ.get(
+    "KIMI_BASIS_ID",
+    "kimi-instruct-zh-v1" if MODEL_VARIANT == "Instruct" else "kimi-zh-v1")
+REV = "rev1"
 KIMI_REPO = Path(os.environ.get("KIMI_REPO",
                                 str(Path.home() / "Kimi-Audio")))
 GLM4_DIR = Path(os.environ.get(
@@ -163,7 +174,9 @@ FIXES_ERA = ("2026-12-27: kimi adapter v1 -- sampler-boost hook (no HF "
              "4000-token generation cap (upstream 4096 buffer overflow "
              "guard)")
 # Pinned generation config -- stamped into every decode cache + results
-# meta; the cache loader enforces equality (provenance).
+# meta; the cache loader enforces equality (provenance). The backbone
+# string carries the model VARIANT: caches written under one variant must
+# never be reused by the other (the loader's gen_config check catches it).
 GEN_CONFIG = {
     "text_temperature": 0.0,          # greedy (official infer.py ASR value)
     "text_top_k": 5,                  # inert under greedy
@@ -175,7 +188,8 @@ GEN_CONFIG = {
     "instruction": ASR_INSTRUCTION,
     "max_new_tokens_cap": 4000,       # deviation: upstream 7500-prompt_len
     "dtype": "bfloat16",
-    "backbone": "moonshotai/Kimi-Audio-7B (BASE, frozen)",
+    "backbone": (f"moonshotai/Kimi-Audio-7B-{MODEL_VARIANT} "
+                 f"(frozen; basis {BASIS_ID})"),
 }
 MAX_NEW_TOKENS_CAP = GEN_CONFIG["max_new_tokens_cap"]
 
@@ -1380,8 +1394,8 @@ def stage_analyze(args) -> int:
         log("[analyze] no results to aggregate")
         return 1
     summary = {}
-    lines = ["# WS-B ZH (Kimi-Audio-7B basis kimi-zh-v1) summary "
-             "(mean+-std over seeds)", ""]
+    lines = [f"# WS-B ZH (Kimi-Audio-7B-{MODEL_VARIANT} basis {BASIS_ID}) "
+             "summary (mean+-std over seeds)", ""]
     header = ("| N | arm | recall | F1 | precision | anti-FA | CER | "
               "overall CER |")
     lines += [header, "|---|---|---|---|---|---|---|---|"]
@@ -1406,7 +1420,8 @@ def stage_analyze(args) -> int:
             f"{_cell(means['hotword_precision'])} | "
             f"{_cell(means['anti_false_accept'])} | {_cell(means['cer'])} | "
             f"{_cell(means['overall_cer'])} |")
-    lines += ["", f"Basis: {BASIS_ID} -- Kimi-Audio-7B BASE frozen, "
+    lines += ["", f"Basis: {BASIS_ID} -- Kimi-Audio-7B-{MODEL_VARIANT} "
+              "frozen, "
               "greedy text decode (temp 0.0, rep 1.0), batch pinned 1 "
               "(upstream single-stream loop), gate protocol = run_v2_zh "
               "verbatim (backbone-agnostic disc/CAR scores), injection = "

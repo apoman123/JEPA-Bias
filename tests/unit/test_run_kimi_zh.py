@@ -26,6 +26,7 @@ and is exercised by the GPU smoke stage, not here.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -214,6 +215,23 @@ class TestTokenizerAdaptation:
         ids = W.kimi_word_ids(bb.text_tokenizer, WORD)
         assert vec is not None and vec.shape == (bb.vocab_text,)
         assert all(float(vec[i]) == 1.0 for i in ids)
+
+
+    def test_variant_and_basis_derivation(self):
+        """Env-driven provenance: variant from the checkpoint dir name;
+        basis + GEN_CONFIG backbone stamp what actually ran (caches of
+        one variant can never mix with the other -- loader enforces
+        gen_config equality)."""
+        W = _import_runner()
+        assert W.MODEL_VARIANT in ("BASE", "Instruct")
+        assert W.MODEL_DIR.name.endswith("-Instruct") == \
+            (W.MODEL_VARIANT == "Instruct")
+        expected = ("kimi-instruct-zh-v1" if W.MODEL_VARIANT == "Instruct"
+                    else "kimi-zh-v1")
+        assert W.BASIS_ID == (os.environ.get("KIMI_BASIS_ID", expected))
+        assert W.GEN_CONFIG["backbone"].endswith(
+            f"(frozen; basis {W.BASIS_ID})")
+        assert f"Kimi-Audio-7B-{W.MODEL_VARIANT}" in W.GEN_CONFIG["backbone"]
 
 
 # ---------------------------------------------------------------------------
