@@ -862,3 +862,33 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   `3b1d57a` (run 27) + `c696a49` (run 28) unpushed. This entry → local
   **3 ahead**; parent please `git -C /home/apoman123/JEPA-Bias push
   origin main`. No plan checkboxes touched; untracked scratch left alone.
+
+## Run 30 — 2026-12-27 00:54 CST (backstop, light touch)
+- **TCPGen EN chain: DONE.** `TCPGEN_ALL_DONE` written 16:21:47 UTC
+  (00:21 CST Dec 27): train 30/30 epochs, e2e ×3 seeds, analyze wrote
+  `comparison_tcpogen_en.md/.csv` (150 rows) under
+  `outputs/experiments/tcpogen_en/`. Final-seed e2e (chain log):
+  s20261223 n1000 recall=0.147 fa=0.000 (wer 0.140); n2000
+  recall=0.120 fa=0.000 (wer 0.115). Artifacts: `tcpogen_module.pt`,
+  3× results JSON, `train_log.json`, snapshots ep1–30, cache. GPU1
+  idle (2 MiB) after chain exit; GPU0 foreign Qwen4 untouched.
+- **Phase-2 chain: stage 1 failed → root-caused → restarted (policy:
+  obvious cause + resume-safe).** Stage-0 poller saw the marker
+  16:22:22 UTC; stage 1 (AFG rep3.0 batch-8 re-eval) died 2 s in with
+  `ModuleNotFoundError: No module named 'fireredasr'`. Cause:
+  `afgbias_firered.py` sys.path-hints `/tmp/FireRedASR` (since cleaned
+  up) and `chain_phase2_zh.sh` sets no `PYTHONPATH`. Fix: restarted
+  the idempotent chain with `PYTHONPATH=/data/apoman/FireRedASR`
+  (16:55 UTC / 00:55 CST, PID 390971). Verified past import: stage-1
+  eval running on GPU1 (18.3 GB / 79%, PID 390991); pre-batch8
+  `eval_results.json` backup already in place, guard skipped
+  re-backup. Stages 2–5 (WS-B glue decode, alpha sweep, unify, report
+  rebuild) queued; success marker `logs/phase2_zh.done`.
+- **`final_v23/`**: unchanged — phase-2 stage 5 rebuilds the headline
+  + report automatically; no parent action needed unless chain fails.
+- **AFG tracks**: both complete, unchanged since run 22.
+- **Git**: pull --rebase clean; origin still `f2f565b` — run-27/28/29
+  commits (`3b1d57a`, `c696a49`, `e4a6499`) unpushed. This entry →
+  local **4 ahead**; parent please `git -C /home/apoman123/JEPA-Bias
+  push origin main`. No plan checkboxes touched; untracked scratch
+  left alone.
