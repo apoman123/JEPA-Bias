@@ -579,3 +579,16 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   not pushed yet) → parent please
   `git -C /home/apoman123/JEPA-Bias push origin main`. No plan
   checkboxes touched.
+
+## Run 15 — 2026-12-26 09:38 CST (backstop, light touch)
+
+- No `run_afgbias` processes; GPU1 idle (2 MiB, 0%). GPU0 (foreign Qwen4,
+  72 GB) untouched. Nothing to restart — both tracks already complete.
+- ZH: complete; numbers still anomalous (afg CER 115–134%, recall ~4% vs
+  paper ~76–88%). Diagnosis still pending (parent/Edith). Still no
+  `comparison_zh*` artifact; `final_v23/` absent. EN: complete; artifacts
+  intact (105 rows).
+- Git: `pull --rebase` clean; this log entry committed; local main now 8
+  ahead of origin → parent please push. No plan checkboxes touched.
+- Note: untracked scratch files grew (`experiments/_investigate_e2e.py`
+  appeared) — likely parent's zh-anomaly diagnosis; not committed.
