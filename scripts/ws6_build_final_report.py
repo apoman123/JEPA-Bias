@@ -1400,7 +1400,8 @@ def ws2_multisota_html(art: Path) -> str:
 #     "main_table": {
 #       "<method>": {                      # method ∈ no_gate, always_boost,
 #                                          # car_style, afg_en, afg_zh,
-#                                          # cbcb_zh, tcpogen_en, jepa
+#                                          # cbcb_zh, dvpa_en, tcpogen_en,
+#                                          # jepa
 #         "en": {"recall": s, "f1": s, "precision": s,
 #                "false_accept": s, "wer": s},
 #         "zh": {"recall": s, "f1": s, "precision": s,
@@ -1438,6 +1439,14 @@ MAIN_TABLE_METHODS = (
      "harness-side alpha). EN: n/a — Mandarin-specific method, no EN arm "
      "(see experiments/cbcb_arms.py docstring deviation #9). Runner: "
      "experiments/run_cbcb_zh.py."),
+    ("dvpa_en",
+     "DVPA confidence gate (Dyn-Vocab P&A, Interspeech 2025) — EN track",
+     "Faithful reimplementation of the dynamic-vocabulary Prediction & "
+     "Activation confidence gate (dvpa_conf_gate): frozen Whisper-large-v3 "
+     "+ wav2vec2-base CTC spotter, calibration-split FPR-controlled "
+     "activation (docs/DVPA_ARM_NOTES.md). ZH: n/a — needs Chinese CTC "
+     "frame posteriors (resource limitation, documented). Runner: "
+     "experiments/run_ws2_sota.py --stage dvpa."),
     ("tcpogen_en", "TCPGen tree-constrained biasing — EN track",
      "Faithful TCPGen port (arXiv:2306.01942; official BriansIDP/"
      "WhisperBiasing code): case-doubled hotword trie + pointer-generator "
@@ -1453,6 +1462,22 @@ MAIN_TABLE_METHODS = (
      "target-FPR). Multi-backbone: Whisper anchor (WS1/WS3, real) + "
      "FireRedASR/OSUM/Kimi (WS-B, pending)."),
 )
+
+# Track membership for the track-grouped main tables (user directive
+# 2026-12-26: zh/en tracks — every method competes on its own track's
+# same-backbone, same-data, same-protocol starting line; a method absent
+# from a track simply does not appear in that track's table).
+TRACK_MEMBERSHIP = {
+    "no_gate": ("en", "zh"),
+    "always_boost": ("en", "zh"),
+    "car_style": ("en", "zh"),
+    "afg_en": ("en",),
+    "afg_zh": ("zh",),
+    "cbcb_zh": ("zh",),
+    "dvpa_en": ("en",),
+    "tcpogen_en": ("en",),
+    "jepa": ("en", "zh"),
+}
 
 H2H_METRICS = ("precision", "recall", "false_accept")
 _H2H_LABEL = {
@@ -1500,41 +1525,60 @@ def _hcell(block, key: str) -> str:
     return html.escape(str(val))
 
 
+_TRACK_META = {
+    "en": ("F.1a EN track — frozen Whisper-large-v3 + LibriSpeech rare5k "
+           "(WER family)", "WER", "wer"),
+    "zh": ("F.1b ZH track — frozen FireRedASR-LLM-L + AISHELL-1 (CER family)",
+           "CER", "cer"),
+}
+
+
+def _track_table_html(data, track: str) -> str:
+    """Render one track's main-results table.
+
+    Args:
+        data: Parsed headline artifact dict (may be None).
+        track: "en" or "zh" — selects the track's title, error column, and
+            (via TRACK_MEMBERSHIP) the competing method rows.
+
+    Returns:
+        HTML table: rows = methods competing on that track only (same
+        backbone, same data, same protocol = the same starting line, per
+        the 2026-12-26 track-grouping directive); ours row highlighted;
+        cells missing from the artifact degrade to ⟨pending⟩ individually.
+    """
+    title, err_label, err_key = _TRACK_META[track]
+    mt = (data or {}).get("main_table", {})
+    head = (
+        f"<h3>{html.escape(title)}</h3>"
+        "<div class='tblwrap'><table>"
+        "<tr><th>method</th><th>recall</th><th>F1</th><th>precision</th>"
+        f"<th>false-accept</th><th>overall {err_label}</th></tr>"
+    )
+    body = ""
+    for key, label, _note in MAIN_TABLE_METHODS:
+        if track not in TRACK_MEMBERSHIP.get(key, ()):
+            continue
+        cls = " class='ours-row'" if key == "jepa" else ""
+        block = (mt.get(key) or {}).get(track)
+        cells = "".join(_hcell(block, m) for m in
+                        ("recall", "f1", "precision", "false_accept", err_key))
+        body += f"<tr{cls}><td>{html.escape(label)}</td>{cells}</tr>"
+    return head + body + "</table></div>"
+
+
 def final_main_table_html(data) -> str:
-    """Render the bilingual main results table (ONE table, EN + ZH groups).
+    """Render the two track-grouped main results tables (EN track + ZH track).
 
     Args:
         data: Parsed headline artifact dict, or None for the placeholder
             template.
 
     Returns:
-        HTML table: rows = methods (controls, baselines, ours last/highlighted);
-        column groups = EN (LibriSpeech rare5k, WER) and ZH (AISHELL-1, CER).
+        HTML: EN track table followed by the ZH track table (see
+        :func:`_track_table_html`).
     """
-    mt = (data or {}).get("main_table", {})
-    metric_head = (
-        "<th>recall</th><th>F1</th><th>precision</th>"
-        "<th>false-accept</th><th>{err}</th>"
-    )
-    head = (
-        "<div class='tblwrap'><table>"
-        "<tr><th rowspan='2'>method</th>"
-        "<th colspan='5'>EN — LibriSpeech rare5k</th>"
-        "<th colspan='5'>ZH — AISHELL-1</th></tr>"
-        "<tr>" + metric_head.format(err="WER") + metric_head.format(err="CER")
-        + "</tr>"
-    )
-    body = ""
-    for key, label, _note in MAIN_TABLE_METHODS:
-        cls = " class='ours-row'" if key == "jepa" else ""
-        row = mt.get(key, {})
-        en, zh = row.get("en"), row.get("zh")
-        cells = "".join(_hcell(en, m) for m in
-                        ("recall", "f1", "precision", "false_accept", "wer"))
-        cells += "".join(_hcell(zh, m) for m in
-                         ("recall", "f1", "precision", "false_accept", "cer"))
-        body += f"<tr{cls}><td>{html.escape(label)}</td>{cells}</tr>"
-    return head + body + "</table></div>"
+    return "\n".join(_track_table_html(data, t) for t in ("en", "zh"))
 
 
 def final_headtohead_html(data) -> str:
@@ -1600,53 +1644,80 @@ def final_headline_html(art: Path) -> str:
             bits.append(f"seeds: {html.escape(str(meta['seeds']))}")
         if meta.get("protocol"):
             bits.append(f"protocol: {html.escape(str(meta['protocol']))}")
-        banner = (
-            "<div class='go'><b>Headline tables FILLED</b> — source artifact "
-            f"<code>{html.escape(str(src))}</code>"
-            + ("； " + "； ".join(bits) if bits else "")
-            + ". Every cell parsed from the artifact — no hand transcription, "
-            "no fabricated numbers.</div>"
-        )
+        if meta.get("operating_point"):
+            bits.append("operating point: "
+                        + html.escape(str(meta["operating_point"])))
+        if str(meta.get("status", "final")).lower() == "interim":
+            banner = (
+                "<div class='banner'><b>Headline tables INTERIM</b> — "
+                "filled cells parsed from artifacts "
+                f"<code>{html.escape(str(src))}</code>"
+                + ("； " + "； ".join(bits) if bits else "")
+                + "; ⟨pending⟩ cells are explicitly not yet available (ZH "
+                "basis unification / TCPGen training in flight). No hand "
+                "transcription, no fabricated numbers.</div>"
+            )
+        else:
+            banner = (
+                "<div class='go'><b>Headline tables FILLED</b> — source "
+                "artifact "
+                f"<code>{html.escape(str(src))}</code>"
+                + ("； " + "； ".join(bits) if bits else "")
+                + ". Every cell parsed from the artifact — no hand "
+                "transcription, no fabricated numbers.</div>"
+            )
     else:
         banner = (
-            "<div class='banner'><b>&#9888; PENDING — the v2.3 pivot "
-            "experiments have NOT run yet</b> (overnight 2026-12-24; nano4 "
-            "login requires the user's OTP). The two tables below are "
-            "READY-TO-FILL templates with the correct rows/columns/metrics. "
-            "NO numbers are invented: every quantitative cell shows "
-            "⟨pending⟩ until the nano4 artifacts land. Existing real anchor "
-            "results (JEPA-Bias on Whisper: EN WS1 §3, ZH WS3 §7.7) stay in "
-            "their own sections under their own protocol labels and are NOT "
-            "copied into this table (same-harness rule, plan A4.4/B2.4)."
-            "</div>"
+            "<div class='banner'><b>&#9888; PENDING — the v2.3 headline "
+            "artifact has not been built yet</b> (run "
+            "<code>scripts/final_v23_fill_headline.py</code> against the "
+            "artifacts dir). The tables below are READY-TO-FILL templates "
+            "with the correct rows/columns/metrics. NO numbers are invented: "
+            "every quantitative cell shows ⟨pending⟩ until the artifacts "
+            "land. Existing real anchor results (JEPA-Bias on Whisper: EN "
+            "WS1 §3, ZH WS3 §7.7) stay in their own sections under their own "
+            "protocol labels and are NOT copied into this table "
+            "(same-harness rule, plan A4.4/B2.4).</div>"
         )
     return "\n".join([
         "<h2>F. FINAL headline tables (user requirement 2026-12-24) — "
-        "bilingual main results + AFG-Bias head-to-head</h2>",
+        "track-grouped main results + AFG-Bias head-to-head</h2>",
         banner,
-        "<h3>F.1 Main results — JEPA-Bias (ours) vs unified-harness baselines "
-        "(faithful AFG-Bias rows fill after WS-A), EN + ZH in ONE table</h3>",
-        "<p class='small'>Datasets: EN = LibriSpeech rare5k held-out (WER "
-        "family); ZH = AISHELL-1 held-out (CER family). Metrics per language: "
-        "hotword recall / F1 / precision / false-accept + overall WER (EN) / "
-        "CER (ZH). Protocol (plan A4.1/A4.2): same bias lists, seeds "
-        "20261221-22-23, deploy target FPR 1%, 3 seeds mean±std, "
-        "N-distractor sweep + anti-FA. Row order: controls, relabeled "
-        "CAR-style baseline, faithful AFG-Bias bilingual reproduction "
-        "(en/zh tracks), ours (JEPA-Bias, green highlight).</p>",
+        "<h3>F.1 Main results — JEPA-Bias (ours) vs faithful Multi-SOTA "
+        "baselines, TWO track tables (zh/en tracks: every method competes "
+        "on its own track's same-backbone, same-data, same-protocol "
+        "starting line; track-specific methods appear only on their track)"
+        "</h3>",
+        "<p class='small'>Datasets: EN track = frozen Whisper-large-v3 + "
+        "LibriSpeech rare5k held-out (WER family); ZH track = frozen "
+        "FireRedASR-LLM-L + AISHELL-1 held-out (CER family). Metrics per "
+        "track: hotword recall / F1 / precision / false-accept + overall "
+        "WER (EN) / CER (ZH). Operating point: N=100 distractors (full "
+        "N-sweep in §7). Protocol (plan A4.1/A4.2): same bias lists, seeds "
+        "20261221-22-23, deploy target FPR 1%, 3 seeds mean±std, anti-FA. "
+        "Row order: controls, relabeled CAR-style baseline (word-level gate "
+        "= the WS2 Tier-1 arm; utt variant in §7.6), faithful baselines, "
+        "ours (JEPA-Bias utt-level calibrated gate = primary config, green "
+        "highlight; word variant in §7).</p>",
         final_main_table_html(data),
-        "<p class='small'><b>Row sources</b> — no_gate / always_boost / "
-        "car_style: local WS1 (EN) §3 and WS3 (ZH) §7.7 runs, or the nano4 "
-        "same-harness rerun; <code>afg_en</code>: "
-        "<code>outputs/experiments/afgbias_en/</code> "
-        "(<code>experiments/run_afgbias_en.py</code>); <code>afg_zh</code>: "
-        "<code>outputs/experiments/afgbias_firered/</code> "
-        "(<code>experiments/run_afgbias_firered.py</code>); <code>jepa</code>: "
-        "WS1/WS3 anchors + WS-B multi-backbone runs. Faithful-AFG caveats: "
-        "zh track trains on AISHELL-1 TRAIN only (~150h ≈ 9% of the paper's "
-        "~1720h) = deviation #1 (KeSpeech unobtainable); the paper's "
-        "self-reported numbers (−51.0%/−74.1%) are NEVER entered into this "
-        "table (Tier-3 discipline).</p>",
+        "<p class='small'><b>Row sources</b> — EN track: "
+        "<code>v2_core</code> (no_gate / always_boost / car_style / jepa), "
+        "<code>ws2</code> (dvpa_en), <code>afgbias_en</code> (afg_en), "
+        "<code>tcpogen_en</code> (training — cells ⟨pending⟩ until the run "
+        "lands); ZH track: <code>v2_ws3_bilingual</code>, "
+        "<code>afgbias_firered</code> (afg_zh), <code>cbcb_zh</code> "
+        "(cbcb_zh). <b>ZH basis note (interim)</b>: ZH cells stay "
+        "⟨pending⟩ until every ZH arm is re-measured on ONE canonical "
+        "basis (decode path + rep_penalty 3.0 + post-fix code + same "
+        "subset) — the Dec-23-era bilingual hyp caches and the Dec-26 "
+        "AFG/CBCB runs currently sit on different bases (audit "
+        "2026-12-26); no cross-basis numbers go into one cell. EN precision "
+        "cells: exact per-item inversion of the harness F1 "
+        "(scripts/final_v23_fill_headline.py, round-trip unit-tested). "
+        "Faithful-AFG caveats: zh track trains on AISHELL-1 TRAIN only "
+        "(~150h ≈ 9% of the paper's ~1720h) = deviation #1 (KeSpeech "
+        "unobtainable); the paper's self-reported numbers (−51.0%/−74.1%) "
+        "are NEVER entered into this table (Tier-3 discipline).</p>",
         "<h3>F.2 AFG-Bias head-to-head — are we BETTER on precision, recall, "
         "false-accept?</h3>",
         "<p><b>The question (user, 2026-12-24):</b> vs the faithful AFG-Bias "
