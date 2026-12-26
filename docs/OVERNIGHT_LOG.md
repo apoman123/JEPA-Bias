@@ -592,3 +592,19 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   ahead of origin → parent please push. No plan checkboxes touched.
 - Note: untracked scratch files grew (`experiments/_investigate_e2e.py`
   appeared) — likely parent's zh-anomaly diagnosis; not committed.
+
+## Run 16 — 2026-12-26 10:39 CST (backstop, light touch)
+
+- No `run_afgbias` processes; GPU1 idle (2 MiB, 0%). GPU0 (foreign Qwen4,
+  72 GB) untouched. Nothing to restart — both tracks complete, unchanged
+  since run 15.
+- ZH: complete; tail still shows anomalous table (SeACo afg CER 115–134%
+  vs paper ~1.6–1.9%; harness JSON shows hotword_recall 0.0 across
+  afg_n0/n100 variants). Diagnosis appears in progress by parent (new
+  untracked scratch: `experiments/_afgb_diag.py`, `_test_modea.py`,
+  `_test_prealloc_fill.py`, `_test_gpu_post.py`,
+  `scripts/_ws3_zh_probe.py`). No `comparison_zh*` artifact; `final_v23/`
+  absent. EN: complete; 105-row comparison intact.
+- Git: `pull --rebase` clean; this log entry committed; local main still 9
+  ahead of origin after this commit → parent please push. No plan
+  checkboxes touched.
