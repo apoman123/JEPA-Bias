@@ -36,6 +36,19 @@ speech tokenizer initialized). Model dir: `~/models_hf/moonshotai--Kimi-Audio-7B
   `encode(s, bos=False, eos=False)` API) — NOT the Qwen2/HF convention the
   FireRed runner uses. This is the B1.1 "Qwen2 系 vs Kimi 自有 tokenizer"
   adaptation.
+* **Heads & widths.** Both output heads (`lm_head`, `mimo_output`) are
+  `config.vocab_size`-wide (168448); `kimia_text_output_vocab` 152064 /
+  `kimia_audio_output_vocab` 16896 are the semantic split (text BPE space
+  vs audio-code space at the 152064 offset), not head widths. The boost
+  is BUILT at the text-vocab width (hotword ids < 151643 < 152064) and
+  `apply_text_boost` zero-pads to the runtime logits width. The vendor
+  loop feeds back UNFILTERED sampled ids; `KimiAudio.generate` drops
+  ids >= offset before detokenizing — `decode_prompt` replicates that
+  filter exactly. The vendor tuple order `(text_logits, audio_logits,
+  cache)` vs `_generate_loop`'s `(audio, text, cache)` unpacking is
+  upstream's shipped combination and is used VERBATIM (never "fixed"):
+  transcription tokens are whatever `sample_text_logits` receives, and
+  the boost hook sits on exactly that call.
 
 ## 2. Gate protocol: reuse, verbatim (backbone-agnostic)
 

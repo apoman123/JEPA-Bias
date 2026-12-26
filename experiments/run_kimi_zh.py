@@ -648,6 +648,15 @@ class KimiZhBackbone:
                 continous_feature=feats,
                 output_type="text",
             )
+        # replicate KimiAudio.generate()'s text-token filter EXACTLY: the
+        # vendor loop feeds back unfiltered sampled ids, and generate()
+        # drops ids >= kimia_token_offset (audio-code space) before
+        # detokenizing. (The vendor tuple order (text_logits,
+        # audio_logits, cache) vs the caller's (audio, text, cache)
+        # unpacking is upstream's shipped combination -- used VERBATIM,
+        # never "fixed": transcription tokens are whatever
+        # sample_text_logits receives.)
+        text_tokens = [t for t in text_tokens if t < self.kimia_token_offset]
         return ka.detokenize_text(text_tokens)
 
 
@@ -930,8 +939,13 @@ def _results_path(seed: int) -> Path:
 def stage_smoke(args) -> int:
     import torch
     bb = KimiZhBackbone()
+    lm_head = bb.ka.alm.lm_head
+    mimo = bb.ka.alm.mimo_output
     log(f"[smoke] vocab_text={bb.vocab_text} offset={bb.kimia_token_offset} "
-        f"n_words={int(bb.text_tokenizer.n_words)} repo={bb.repo_dir}")
+        f"n_words={int(bb.text_tokenizer.n_words)} repo={bb.repo_dir} "
+        f"head_widths: lm_head={lm_head.out_features} "
+        f"mimo_output={mimo.out_features} config.vocab="
+        f"{bb.ka.alm.config.vocab_size}")
     # B1.1 tokenizer adaptation: round-trip on a pool sample
     vocab = json.loads((DATA_DIR / "vocab" / "vocab_zh_nm.json"
                         ).read_text(encoding="utf-8"))
