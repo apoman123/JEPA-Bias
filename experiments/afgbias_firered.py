@@ -480,6 +480,34 @@ def span_token_positions(offsets: list[tuple[int, int]],
 # Backbone wrapper (frozen FireRedASR-LLM)
 # --------------------------------------------------------------------------
 
+def _zero_speech_padding(speech: torch.Tensor,
+                         speech_lens: torch.Tensor) -> torch.Tensor:
+    """Zero adapter output beyond each row's valid adapter-frame count (in place).
+
+    The released ``FireRedAsrLlm._merge_input_ids_with_speech_features``
+    hardcodes ``speech_lens = None`` (fireredasr_llm.py:160), discarding the
+    per-row valid lengths. At batch>1 with variable-length utterances the
+    padding adapter frames -- which the released ``Adapter`` does NOT mask
+    (it runs Linear->ReLU->Linear over encoder-zeroed pad frames, emitting a
+    bias-driven constant vector) -- are therefore spliced into the LLM input
+    AND marked attended (``final_attention_mask |= speech_to_overwrite``),
+    corrupting free-running decoding. The defect is latent at the released
+    default ``batch_size=1`` (no padding exists) but fires in our batched eval
+    (SeACo/AISHELL lengths 2.1-14.7 s; probe 2026-12-26 confirmed pad slots
+    ``[k+len_i, k+S_max)`` attended with garbage embeddings). Zeroing the pad
+    frames makes their (still-attended) contribution negligible against real
+    keys. The EN/Whisper track is unaffected: HF ``generate`` masks padding.
+
+    No-op when every row is already full length (batch==1 / equal lengths).
+    """
+    s_max = speech.shape[1]
+    for i in range(speech.shape[0]):
+        n = int(speech_lens[i].item())
+        if n < s_max:
+            speech[i, n:] = 0.0
+    return speech
+
+
 class FireRedBackbone:
     """Frozen FireRedASR-LLM backbone + frozen feature extractor.
 
@@ -651,6 +679,10 @@ class FireRedBackbone:
         lengths = lengths.to(self.device)
         enc_outs, enc_lengths, _ = m.encoder(feats, lengths)
         speech, speech_lens = m.encoder_projector(enc_outs, enc_lengths)
+        # The released merge ignores speech_lens (hardcoded None) and attends
+        # to pad speech frames at batch>1; zero them so they carry no spurious
+        # signal (see _zero_speech_padding). No-op at batch==1 / equal lengths.
+        _zero_speech_padding(speech, speech_lens)
         input_ids = torch.tensor([self.prompt_ids] * feats.shape[0],
                                  device=self.device)
         attention_mask = torch.ones_like(input_ids)

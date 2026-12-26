@@ -743,6 +743,20 @@ def eval_seaco(args, bb, module, cfg, split: str, alpha: float) -> dict:
     return res
 
 
+def _harness_hyp_tokens(texts: list[str]) -> list[list[str]]:
+    """Tokenize raw decoded harness hypotheses for the zh metrics.
+
+    ``_decode_harness`` returns RAW decoded strings, but ``zh_hotword_recall_f1``
+    / ``_count_subseq`` / ``zh_cer`` expect token LISTS (``tokenize_zh`` output).
+    Passing a raw string made ``_count_subseq`` compare a ``str`` slice against a
+    list of chars -- always False -- pinning recall & anti_false_accept at 0.0
+    and inflating CER with unstripped punctuation/spaces. Tokenize at the metric
+    boundary. (fix 2026-12-26, zh track harness arm)
+    """
+    import zh_lang
+    return [zh_lang.tokenize_zh(t) for t in texts]
+
+
 def eval_harness(args, bb, module, cfg) -> dict:
     """Our zh dataset: inserted_zh e2e pos/anti, N sweep, anti-FA."""
     import zh_lang
@@ -762,9 +776,10 @@ def eval_harness(args, bb, module, cfg) -> dict:
     tix = QwenTextIndex(bb.model.llm.get_input_embeddings(),
                         bb.tokenizer, device)
     out = {"n_pos": len(pos_items), "n_anti": len(anti_items)}
-    # base arm (no bias) -- shared across N/seeds
-    base_pos_hyps = _decode_harness(bb, pos_waves, None, None, cfg, tix,
-                                    args.batch, "base")
+    # base arm (no bias) -- shared across N/seeds. _decode_harness returns RAW
+    # strings; _harness_hyp_tokens tokenizes them for the zh metric boundary.
+    base_pos_hyps = _harness_hyp_tokens(_decode_harness(
+        bb, pos_waves, None, None, cfg, tix, args.batch, "base"))
     base_anti_hyps = _decode_harness(bb, anti_waves, None, None, cfg, tix,
                                      args.batch, "base-anti")
     pos_refs, pos_spans = [], []
@@ -785,11 +800,13 @@ def eval_harness(args, bb, module, cfg) -> dict:
                                            seed=seed)
             bias_anti = build_bias_lists_zh_local(anti_items, vocab, n_bias,
                                             seed=seed + 7919)
-            pos_hyps = _decode_harness(bb, pos_waves, bias_pos, module, cfg,
-                                       tix, args.batch, arm, alpha=cfg.alpha)
-            anti_hyps = _decode_harness(bb, anti_waves, bias_anti, module,
-                                        cfg, tix, args.batch, arm + "-anti",
-                                        alpha=cfg.alpha)
+            pos_hyps = _harness_hyp_tokens(_decode_harness(
+                bb, pos_waves, bias_pos, module, cfg,
+                tix, args.batch, arm, alpha=cfg.alpha))
+            anti_hyps = _harness_hyp_tokens(_decode_harness(
+                bb, anti_waves, bias_anti, module,
+                cfg, tix, args.batch, arm + "-anti",
+                alpha=cfg.alpha))
             recalls, f1s, cers, antis = [], [], [], []
             for r, s, h, it, bl in zip(pos_refs, pos_spans, pos_hyps,
                                        pos_items, bias_pos):
