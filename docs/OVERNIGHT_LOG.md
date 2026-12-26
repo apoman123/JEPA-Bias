@@ -985,6 +985,18 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - **Git**: server checkout in sync with origin (0/0). Local **1 ahead**
   — run 34's own entry `d9a4b6e` was committed after its 0-ahead check
   and is still unpushed; parent please
-  `git -C /home/apoman123/JEPA-Bias push origin main` (this entry adds
-  one more commit on top). Untracked parent scratch
+  `git -C /home/apoman123/JEPA-Bias push origin main` (this entry adds one
+  more commit on top). Untracked parent scratch
   (`experiments/_afgb_diag.py`, `_investigate_e2e.py`) left alone.
+
+## Run 36 — 2026-12-27 07:04 CST (monitoring backstop)
+- **All healthy, unchanged since run 35.** Zero run processes on server;
+  GPU1 idle (2 MiB), GPU0 foreign serve untouched (63 GiB, 0%). Latest
+  server activity remains `kimi_zh_grounding.log` (04:33 CST) — "七"-loop
+  degeneration quantified (mean_char_acc 0.006 over 10 utts), consistent
+  with the documented Kimi FINAL boundary. AFG zh/en + osum_zh final;
+  artifacts and REPORT_V2_FINAL.html in place. No intervention needed.
+- **Git**: server checkout in sync with origin. Local **2 ahead** —
+  `d9a4b6e` (run 34) + `54a0753` (run 35), still unpushed; parent please
+  `git -C /home/apoman123/JEPA-Bias push origin main` (this entry adds one
+  more on top). Untracked parent scratch left alone.
