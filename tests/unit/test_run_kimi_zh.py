@@ -257,25 +257,84 @@ class TestFlashAttnShims:
                             ".modeling_whisper", fake)
         return fake, WhisperAttention
 
-    def test_stub_does_not_flip_transformers_flash_detection(self,
-                                                             monkeypatch):
+    def test_stub_flash_equivalents_and_detection_contract(self,
+                                                           monkeypatch):
         W = _import_runner()
         fake, _cls = self._fake_vendor_module(monkeypatch)
         W.install_flash_attn_shims()
         stub = sys.modules["flash_attn"]
-        # valid spec (find_spec probes must not crash) ...
-        assert stub.__spec__ is not None
-        # ... but no __version__/__file__ -> transformers' namespace-package
-        # heuristic reports UNAVAILABLE (eager paths preserved everywhere)
-        assert not hasattr(stub, "__version__")
-        assert not hasattr(stub, "__file__")
         pytest.importorskip("transformers")
         from transformers.utils import is_flash_attn_2_available
-        assert is_flash_attn_2_available() is False
-        # stub functions raise if ever reached (shim not installed guard)
+        if hasattr(is_flash_attn_2_available, "cache_clear"):
+            is_flash_attn_2_available.cache_clear()
+        # detection contract (CUDA-gated: v5 also requires a CUDA device;
+        # the declared stub dist-info must be in the deps target --
+        # runbook §9): __version__ set -> flash reported AVAILABLE so the
+        # vendor remote code imports the WORKING stub, no __file__ (never
+        # mistaken for a real install by path probes)
+        assert stub.__version__
+        assert not hasattr(stub, "__file__")
+        import torch
+        if torch.cuda.is_available():
+            assert is_flash_attn_2_available() is True
+        # bert_padding submodule binds for `from flash_attn.bert_padding
+        # import ...`
+        assert sys.modules["flash_attn.bert_padding"].pad_input
+
+        # flash_attn_func: square causal == exact lower-triangular softmax
+        torch.manual_seed(0)
+        B, T, H, D = 2, 4, 2, 3
+        q, k, v = (torch.randn(B, T, H, D) for _ in range(3))
+        out = stub.flash_attn_func(q, k, v, 0.0, None, True)
+        assert out.shape == q.shape
+        for b in range(B):
+            for h in range(H):
+                sc = q[b, :, h] @ k[b, :, h].transpose(-1, -2) * (D ** -0.5)
+                mask = torch.tril(torch.ones(T, T, dtype=torch.bool))
+                ref = torch.softmax(sc.masked_fill(~mask, float("-inf")),
+                                    dim=-1) @ v[b, :, h]
+                assert torch.allclose(out[b, :, h], ref, atol=1e-5)
+        # decode shape (q_len=1, kv_len=T): bottom-right causal -> attends
+        # to ALL kv positions (flash >= 2.1 semantics)
+        q1 = torch.randn(1, 1, 1, D)
+        k3 = torch.randn(1, 3, 1, D)
+        v3 = torch.randn(1, 3, 1, D)
+        o1 = stub.flash_attn_func(q1, k3, v3, 0.0, None, True)
+        sc = q1[0, 0] @ k3[0, :, 0].transpose(-1, -2) * (D ** -0.5)
+        ref = torch.softmax(sc, dim=-1) @ v3[0, :, 0]
+        assert torch.allclose(o1[0, 0], ref, atol=1e-5)
+        # varlen: two packed segments == per-segment causal attention
+        qa = torch.randn(5, 1, D)   # seg0: 3 tokens, seg1: 2 tokens
+        ka = torch.randn(5, 1, D)
+        va = torch.randn(5, 1, D)
+        cu = torch.tensor([0, 3, 5], dtype=torch.int32)
+        ov = stub.flash_attn_varlen_func(qa, ka, va, cu, cu, 3, 3, 0.0,
+                                         None, True)
+        assert ov.shape == qa.shape
+        for s, (i0, i1) in enumerate([(0, 3), (3, 5)]):
+            n = i1 - i0
+            sc = qa[i0:i1, 0] @ ka[i0:i1, 0].transpose(-1, -2) * (D ** -0.5)
+            mask = torch.tril(torch.ones(n, n, dtype=torch.bool))
+            ref = torch.softmax(sc.masked_fill(~mask, float("-inf")),
+                                dim=-1) @ va[i0:i1, 0]
+            assert torch.allclose(ov[i0:i1, 0], ref, atol=1e-5)
+        # bert_padding helpers: gather/scatter round-trip
+        mat = torch.randn(6, 4)
+        idx = torch.tensor([0, 2, 5], dtype=torch.int32)
+        gathered = stub.bert_padding.index_first_axis(mat, idx)
+        assert torch.equal(gathered, mat[idx.long()])
+        padded = stub.bert_padding.pad_input(gathered, idx, 2, 3)
+        assert padded.shape == (2, 3, 4)   # (batch, seqlen, ...) contract
+        flat = padded.reshape(6, 4)
+        assert torch.equal(flat[idx.long()], gathered)
+        assert torch.equal(flat[torch.tensor([1, 3, 4])],
+                           torch.zeros(3, 4))
+        # unused kernels raise loudly (never on our code paths)
         with pytest.raises(RuntimeError, match="stubbed"):
-            stub.flash_attn_func()
-        # the shim replaced the vendor method
+            stub.flash_attn_qkvpacked_func()
+        with pytest.raises(RuntimeError, match="stubbed"):
+            stub.flash_attn_with_kvcache()
+        # the whisper shim still replaced the vendor method
         assert getattr(fake.WhisperAttention, "_wsb_sdpa_shimmed", False)
 
     def test_sdpa_shim_matches_exact_softmax_reference(self, monkeypatch):

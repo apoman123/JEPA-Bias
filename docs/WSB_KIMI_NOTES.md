@@ -144,18 +144,27 @@ durations + wav-length fallback), anti-FA via `_count_subseq`.
    (IndexError mid-run). The cap converts a crash into a visible
    truncation (CER-penalized). ASR text for ≤30 s clips never approaches
    it in practice.
-3. **flash_attn unavailable → kernel-level shims.** No torch-2.11 wheel
-   exists and the shared `.venv-gpu` must not be touched; the vendored
-   whisper_Lv3 encoder hard-imports flash_attn. `install_flash_attn_shims`:
-   (a) stub module (valid `__spec__`, no `__version__`/`__file__` →
-   transformers 5.27's namespace-package heuristic reports it
-   UNAVAILABLE, so every flash DETECTION stays eager — verified);
-   (b) `WhisperAttention.forward_flash_attn` → exact-softmax SDPA
-   (dense path asserted; unit-tested against a manual softmax
-   reference). Mathematically identical attention, FP accumulation
-   order differs. The glm4 audio tokenizer runs its DESIGNED eager
-   fallback (guarded import); the 7B model runs stock transformers
-   Qwen2 attention — both unshimmed.
+3. **flash_attn unavailable → working SDPA-equivalent stub + declared
+   dist-info.** No torch-2.11 wheel exists and the shared `.venv-gpu`
+   must not be touched; the vendored stack hard-requires flash_attn in
+   THREE places (whisper_Lv3 continuous-feature encoder, the model
+   remote code's `MoonshotAttention` varlen path, glm4's guarded flash
+   import). `install_flash_attn_shims` provides: (a) a `flash_attn`
+   stub whose `flash_attn_func`/`flash_attn_varlen_func` are exact
+   softmax SDPA equivalents (bottom-right causal alignment == flash
+   >= 2.1 semantics) + a pure-torch `flash_attn.bert_padding` submodule
+   + `__version__`; (b) a declared stub dist-info
+   (`~/wsb_kimi_deps/flash_attn-2.8.3.dist-info`, runbook §9) so v5's
+   `is_flash_attn_2_available()` (distribution-mapping + version + CUDA
+   gated, lru_cache'd) reports AVAILABLE and the vendor remote code
+   binds the WORKING stub instead of raising; (c) the whisper_Lv3
+   encoder's `forward_flash_attn` replaced by the same math (its layer
+   contract returns an (out, attn_probs) tuple). Mathematically
+   identical attention to the flash kernels; FP accumulation order
+   differs -- kernel-level deviation. glm4 runs its sdpa/eager default
+   (verified: audio codes identical across the detection flip);
+   transformers-internal attention paths are stock sdpa/eager,
+   unshimmed. Unused stub kernels raise loudly.
 4. **α = 1.0 on Kimi text logits** — harness-side hyperparameter; no
    per-backbone grid was run for the ZH track (same documented deviation
    class as the FireRed/CBCB runners; v2's alpha_gate=4.0 is
@@ -215,6 +224,15 @@ first: proceed unless used memory > 80 GB; GPU0 is foreign, never touch)
 ~/JEPA-Bias/.venv-gpu/bin/python -m pip install --target ~/wsb_kimi_deps \
   --no-deps torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
 # (PyPI torchaudio 2.11.1's libtorchaudio.so fails against torch 2.11.0+cu128)
+
+# declared stub dist-info: v5's is_flash_attn_2_available() requires the
+# distribution mapping (packages_distributions) to know flash_attn ->
+# flash-attn, so the working stub in install_flash_attn_shims is seen
+# as a real 2.8.3 install (NOT the real kernels -- see deviation #3)
+D=~/wsb_kimi_deps/flash_attn-2.8.3.dist-info; mkdir -p $D
+printf 'Metadata-Version: 2.1\nName: flash-attn\nVersion: 2.8.3\nSummary: SDPA-equivalent stub for the Kimi-Audio vendor stack; NOT the real flash-attn kernels.\n' > $D/METADATA
+printf 'flash_attn\n' > $D/top_level.txt
+printf 'METADATA,,\ntop_level.txt,,\nRECORD,,\n' > $D/RECORD
 
 export PYTHONPATH=$HOME/wsb_kimi_deps
 cd ~/JEPA-Bias

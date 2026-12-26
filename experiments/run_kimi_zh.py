@@ -379,29 +379,132 @@ def install_tokenizer_compat_shim() -> None:
 # exists in Kimi's custom decode loop)
 # ---------------------------------------------------------------------------
 
+def _bottom_right_causal_mask(tq: int, tk: int, device):
+    """(Tq, Tk) bool attend-mask, bottom-right aligned (flash-attn >= 2.1
+    causal semantics for q_len != kv_len; == the standard lower-triangular
+    mask when tq == tk). True = attend."""
+    import torch
+    i = torch.arange(tq, device=device).unsqueeze(1)
+    j = torch.arange(tk, device=device).unsqueeze(0)
+    return j <= i + (tk - tq)
+
+
+def _stub_flash_attn_func(q, k, v, dropout_p=0.0, softmax_scale=None,
+                          causal=False, **kw):
+    """SDPA equivalent of ``flash_attn.flash_attn_func``: (B, T, H, D)
+    layout, exact softmax, bottom-right causal alignment."""
+    import torch.nn.functional as F
+    mask = (_bottom_right_causal_mask(q.shape[1], k.shape[1], q.device)
+            if causal else None)
+    out = F.scaled_dot_product_attention(
+        q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
+        dropout_p=float(dropout_p or 0.0), scale=softmax_scale,
+        attn_mask=mask)
+    return out.transpose(1, 2)
+
+
+def _stub_flash_attn_varlen_func(q, k, v, cu_seqlens_q=None,
+                                 cu_seqlens_k=None, max_seqlen_q=None,
+                                 max_seqlen_k=None, dropout_p=0.0,
+                                 softmax_scale=None, causal=False, **kw):
+    """SDPA equivalent of ``flash_attn.flash_attn_varlen_func``: packed
+    (total, H, D) layout, per-segment exact-softmax causal attention."""
+    import torch
+    import torch.nn.functional as F
+    cu_q = [int(x) for x in cu_seqlens_q.tolist()]
+    cu_k = ([int(x) for x in cu_seqlens_k.tolist()]
+            if cu_seqlens_k is not None else cu_q)
+    outs = []
+    for i in range(len(cu_q) - 1):
+        qi = q[cu_q[i]:cu_q[i + 1]].transpose(0, 1).unsqueeze(0)
+        ki = k[cu_k[i]:cu_k[i + 1]].transpose(0, 1).unsqueeze(0)
+        vi = v[cu_k[i]:cu_k[i + 1]].transpose(0, 1).unsqueeze(0)
+        tq = cu_q[i + 1] - cu_q[i]
+        tk = cu_k[i + 1] - cu_k[i]
+        mask = (_bottom_right_causal_mask(tq, tk, qi.device)
+                if causal else None)
+        o = F.scaled_dot_product_attention(
+            qi, ki, vi, dropout_p=float(dropout_p or 0.0),
+            scale=softmax_scale, attn_mask=mask)
+        outs.append(o.squeeze(0).transpose(0, 1))
+    return torch.cat(outs, dim=0) if outs else q
+
+
+def _stub_index_first_axis(input_matrix, indices):
+    """flash_attn.bert_padding.index_first_axis equivalent (pure torch)."""
+    import torch
+    return input_matrix.index_select(0, torch.as_tensor(indices).long())
+
+
+def _stub_pad_input(hidden_states, indices, batch, seqlen):
+    """flash_attn.bert_padding.pad_input equivalent: scatter packed rows
+    back to their original positions, zeros elsewhere (pure torch)."""
+    import torch
+    out = torch.zeros(batch * seqlen, *hidden_states.shape[1:],
+                      dtype=hidden_states.dtype,
+                      device=hidden_states.device)
+    out.index_copy_(0, torch.as_tensor(indices).long(), hidden_states)
+    return out.view(batch, seqlen, *hidden_states.shape[1:])
+
+
+def _stub_unpad_input(hidden_states, attention_mask):
+    """flash_attn.bert_padding.unpad_input equivalent (pure torch; the
+    vendor file defines its own _get_unpad_data and does not call this --
+    provided for import completeness)."""
+    import torch
+    import torch.nn.functional as F
+    seqlens = attention_mask.sum(dim=-1, dtype=torch.int32)
+    indices = torch.nonzero(attention_mask.flatten(), as_tuple=False).flatten()
+    max_seqlen = int(seqlens.max().item()) if seqlens.numel() else 0
+    cu_seqlens = F.pad(torch.cumsum(seqlens, dim=0, dtype=torch.int32),
+                       (1, 0))
+    return (_stub_index_first_axis(hidden_states.flatten(0, 1), indices),
+            indices, cu_seqlens, max_seqlen)
+
+
+def _stub_unavailable(name):
+    def _fn(*args, **kwargs):
+        raise RuntimeError(
+            f"flash_attn.{name} is stubbed by run_kimi_zh (no torch-2.11 "
+            "wheel exists); reaching it means an unshimmed code path -- "
+            "report, do not guess")
+    return _fn
+
+
+# Detection contract: the stub carries __version__ so transformers'
+# _is_package_available last-resort branch (import module -> __version__,
+# no __file__ needed once a version is present) reports flash_attn
+# AVAILABLE -- the vendor remote code (modeling_moonshot_kimia.py) then
+# imports the WORKING stub functions instead of raising
+# "flash attention must be installed". glm4's speech tokenizer imports
+# _flash_attention_forward (v5: lazy flash import -- safe) but runs its
+# sdpa/eager default (config._attn_implementation never selects flash
+# here); verified: glm4 audio codes identical before/after the flip.
+_FLASH_STUB_VERSION = "2.8.3"
+
+
 def install_flash_attn_shims() -> None:
-    """Make the vendored whisper_Lv3 encoder importable+runnable WITHOUT
+    """Make the vendored Kimi-Audio stack importable+runnable WITHOUT
     flash_attn (no torch-2.11 wheel exists; a source build is out of
     mission scope; the shared venv must not be touched).
 
-    (a) A bare ``flash_attn`` module stub so the vendor hard-import binds
-        (``whisper_Lv3/modeling_whisper.py`` line 30; the detokenizer's
-        dit_block.py line 9 too -- never loaded for ASR). The stub has a
-        valid ``__spec__`` but NO ``__version__``/``__file__``, so
-        transformers 5.27's ``_is_package_available`` namespace-package
-        heuristic reports flash_attn UNAVAILABLE -> every flash DETECTION
-        (glm4 speech tokenizer guard, transformers attn-implementation
-        selection) stays on the eager/SDPA path (verified against
-        transformers/utils/import_utils.py). Stub functions raise if ever
-        called -- after (b) they never are.
-    (b) ``WhisperAttention.forward_flash_attn`` replaced with an exact
-        softmax SDPA implementation (dense path; the encoder call site
-        passes no cu_seqlens -- asserted loudly). Mathematically
-        identical attention to the flash kernels; FP accumulation order
-        differs -- documented kernel-level deviation (deviation #3 in
-        docs/WSB_KIMI_NOTES.md). The 7B model itself (remote code ->
-        transformers Qwen2 components) and the glm4 audio tokenizer run
-        stock attention paths, unshimmed.
+    (a) A working ``flash_attn`` stub module: ``flash_attn_func`` /
+        ``flash_attn_varlen_func`` as exact-softmax SDPA equivalents
+        (bottom-right causal alignment == flash-attn >= 2.1 semantics),
+        a ``flash_attn.bert_padding`` submodule with pure-torch
+        index_first_axis / pad_input / unpad_input, and ``__version__``
+        set (detection flips AVAILABLE so the vendor remote code imports
+        the stub instead of raising). Unused kernels raise loudly.
+    (b) ``WhisperAttention.forward_flash_attn`` (vendored whisper_Lv3
+        encoder) replaced with the same exact-softmax SDPA math (its
+        layer contract returns an (out, attn_probs) tuple; unit-tested
+        against a manual softmax reference).
+
+    Mathematically identical attention to the flash kernels; FP
+    accumulation order differs -- documented kernel-level deviation
+    (deviation #3 in docs/WSB_KIMI_NOTES.md). The glm4 audio tokenizer
+    and every transformers-internal attention path run stock
+    sdpa/eager, unshimmed.
     """
     import importlib.machinery
     import sys
@@ -410,47 +513,68 @@ def install_flash_attn_shims() -> None:
         stub = types.ModuleType("flash_attn")
         stub.__spec__ = importlib.machinery.ModuleSpec("flash_attn",
                                                        loader=None)
-
-        def _unavailable(*args, **kwargs):
-            raise RuntimeError(
-                "flash_attn is stubbed by run_kimi_zh.install_flash_attn_"
-                "shims (no torch-2.11 wheel exists); the whisper_Lv3 "
-                "encoder must run the SDPA shim -- a stub call means the "
-                "shim was not installed")
-
-        for _name in ("flash_attn_qkvpacked_func", "flash_attn_func",
-                      "flash_attn_varlen_func",
-                      "flash_attn_varlen_qkvpacked_func"):
-            setattr(stub, _name, _unavailable)
+        stub.__version__ = _FLASH_STUB_VERSION
+        stub.flash_attn_func = _stub_flash_attn_func
+        stub.flash_attn_varlen_func = _stub_flash_attn_varlen_func
+        stub.flash_attn_qkvpacked_func = _stub_unavailable(
+            "flash_attn_qkvpacked_func")
+        stub.flash_attn_varlen_qkvpacked_func = _stub_unavailable(
+            "flash_attn_varlen_qkvpacked_func")
+        stub.flash_attn_with_kvcache = _stub_unavailable(
+            "flash_attn_with_kvcache")
+        bp = types.ModuleType("flash_attn.bert_padding")
+        bp.index_first_axis = _stub_index_first_axis
+        bp.pad_input = _stub_pad_input
+        bp.unpad_input = _stub_unpad_input
+        stub.bert_padding = bp
         sys.modules["flash_attn"] = stub
+        sys.modules["flash_attn.bert_padding"] = bp
+        # fail fast: transformers' detection is lru_cache'd -- clear any
+        # stale pre-stub verdict and probe once, so a detection failure
+        # surfaces HERE instead of deep inside from_pretrained's remote
+        # code exec. (Detection also requires CUDA availability + the
+        # declared stub dist-info in ~/wsb_kimi_deps -- runbook §9.)
+        try:
+            import torch
+            from transformers.utils import is_flash_attn_2_available
+            if hasattr(is_flash_attn_2_available, "cache_clear"):
+                is_flash_attn_2_available.cache_clear()
+            if torch.cuda.is_available() and not is_flash_attn_2_available():
+                raise RuntimeError(
+                    "flash_attn stub did not flip transformers detection "
+                    f"(stub.__version__={stub.__version__}; is the stub "
+                    "dist-info installed in ~/wsb_kimi_deps?)")
+        except ImportError:
+            pass
     from kimia_infer.models.tokenizer.whisper_Lv3 import (
         modeling_whisper as mw)
     if getattr(mw.WhisperAttention, "_wsb_sdpa_shimmed", False):
         return
 
+    # (b) -- the whisper encoder's dense path, via the same stub math
     def _sdpa_forward_flash_attn(self, hidden_states, cu_seqlens_q=None,
                                  cu_seqlens_kv=None, max_seqlen_q=None,
                                  max_seqlen_kv=None,
                                  output_attentions=False):
-        import torch.nn.functional as F
         if cu_seqlens_q is not None:
             raise RuntimeError(
                 "whisper SDPA shim covers the dense path only (the "
                 "encoder call site passes no cu_seqlens)")
+        import torch.nn.functional as F
         bsz, tgt_len, _ = hidden_states.size()
 
         def _qkv(proj):
             return proj(hidden_states).view(
-                bsz, tgt_len, self.num_heads, self.head_dim).transpose(1, 2)
+                bsz, tgt_len, self.num_heads,
+                self.head_dim).transpose(1, 2)
 
         q, k, v = _qkv(self.q_proj), _qkv(self.k_proj), _qkv(self.v_proj)
-        dropout = self.dropout if self.training else 0.0
-        # NB: this environment's torch builds accept ``is_causal=`` but
-        # reject ``causal=`` (verified empirically on both the server
-        # torch 2.11.0+cu128 and the dev mirror torch 2.16.0+cpu).
-        out = F.scaled_dot_product_attention(q, k, v, dropout_p=dropout,
-                                             scale=self.scaling,
-                                             is_causal=self.is_decoder)
+        mask = (_bottom_right_causal_mask(tgt_len, tgt_len,
+                                          hidden_states.device)
+                if self.is_decoder else None)
+        out = F.scaled_dot_product_attention(
+            q, k, v, dropout_p=(self.dropout if self.training else 0.0),
+            scale=self.scaling, attn_mask=mask)
         out = out.transpose(1, 2).reshape(bsz, tgt_len, self.embed_dim)
         return out, None
 
