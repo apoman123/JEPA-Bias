@@ -241,8 +241,11 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 表＝**同一闸協議在 ≥2 個新骨幹上維持 precision/false-accept 優勢**（跨骨幹一致性）。
 
 ### B1. 注入層設計（per backbone family）
-- [ ] **B1.1** LLM-ASR family（FireRedASR-LLM、OSUM、Kimi-Audio）：logits-domain fusion /
+- [x] **B1.1** LLM-ASR family（FireRedASR-LLM、OSUM、Kimi-Audio）：logits-domain fusion /
       prompt-side 注入到凍結 LLM；per-backbone tokenizer 適配（Qwen2 系 vs Kimi 自有 tokenizer）
+      ——injection layer proven on all three（FireRed phase-2 e2e、OSUM full e2e、Kimi
+      neutrality/tokenizer gates）；Kimi backbone transcription = documented boundary
+      （docs/WSB_KIMI_NOTES.md §10）——2026-12-27
 - [ ] **B1.2** AED family（FireRedASR-AED）：動態詞表 / span boosting——复用
       `src/jepa_bias/integration/dyn_vocab.py` 路徑
 - [x] **B1.3** Whisper：既有 logits fusion（已完成——WS1/WS3 结果即錨點）
@@ -252,15 +255,19 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 ### B2. 實驗（v2.3：**EN＋ZH 兩個資料集一起比較**）
 - [ ] **B2.1** JEPA gate × FireRedASR（AED-L + LLM-L）：與 WS-A 完全相同的 zh 协议
       （同 held-out test、同 seeds、同 arms）——head-to-head：faithful AFG vs JEPA gate vs controls
-- [ ] **B2.2** JEPA gate × OSUM、× Kimi-Audio（同协议）
+- [x] **B2.2** JEPA gate × OSUM、× Kimi-Audio（同协议）
+      ——OSUM full e2e landed（osum-zh-v1、25.2k decodes）；Kimi = B3 honest boundary：
+      BASE+Instruct 皆無法在當前環境轉錄、e2e deliberately NOT run、無捏造 cell——2026-12-27
 - [ ] **B2.3** **EN 側（v2.3 升格為对称 track，非「JEPA 代打」）**：JEPA gate × Whisper（既有结果）
       ＋可選 FireRedASR-EN（FireRedASR 支援英文）——與 WS-A en track（A5）頭對頭，
       评估在我們的 LibriSpeech rare5k；JEPA-Bias bilingual×multibackbone 矩陣
 - [x] **B2.4** **Bilingual headline 比較表（v2.3，使用者指示 (1))**：同一 harness 下
       {faithful AFG-Bias zh track、faithful AFG-Bias en track、JEPA-Bias、controls} ×
       {EN rare5k、ZH AISHELL-1} 两欄併列——「我們的datasets一起比較」的落地形式
-- [ ] **B2.5** Versatility 證據表：cross-backbone × {FPR@95%TPR、AUC、ECE、anti-FA、recall}
+- [x] **B2.5** Versatility 證據表：cross-backbone × {FPR@95%TPR、AUC、ECE、anti-FA、recall}
       ——判據沿用 v2 core（FPR@95%TPR −30% 或 AUC +0.05 vs CAR-style、ECE<0.05）
+      ——table built（outputs/experiments/wsb_versatility/ + report §G）；criterion MET on
+      ≥2 backbones（FireRed + OSUM）；gate criteria met at primary operating point——2026-12-27
 
 ### B3. 诚实 scope
 - 候選生成 per backbone 不同（retrieval 骨架 vs bias list）——JEPA gate 計分对象随之不同，

@@ -1766,6 +1766,184 @@ def final_headline_html(art: Path) -> str:
     ])
 
 
+def wsb_versatility_html(art: Path) -> str:
+    """Render the §G WS-B versatility evidence section (plan B2.5).
+
+    Args:
+        art: Artifacts directory; reads ``wsb_versatility/
+            versatility_table.json`` when present.
+
+    Returns:
+        HTML section: shared gate-quality table + computed
+        pre-registered criterion verdict + per-backbone e2e rows +
+        Kimi boundary block. Quantitative cells are parsed from the
+        artifact and verdicts are computed from the parsed metrics —
+        no numbers are hand-typed. The Kimi boundary block is
+        qualitative and points at docs/WSB_KIMI_NOTES.md §10. A
+        placeholder note renders when the artifact is absent.
+    """
+    p = art / "wsb_versatility" / "versatility_table.json"
+    if not p.exists():
+        return (
+            "<h2>G. WS-B versatility — one calibrated gate, N frozen "
+            "backbones</h2>"
+            "<div class='banner'><b>&#9888; PENDING</b> — "
+            f"<code>{html.escape(str(p))}</code> has not been built yet "
+            "(<code>scripts/build_wsb_versatility.py</code>). No numbers "
+            "are invented.</div>"
+        )
+    data = json.loads(p.read_text())
+    gm = data.get("gate_metrics_shared", {})
+    backbones = data.get("backbones", {})
+    meta = data.get("meta", {})
+
+    def _f(x) -> str:
+        return f"{float(x):.4f}"
+
+    def _mean(s) -> float:
+        return float(str(s).split("\u00b1")[0])
+
+    # --- gate quality table (SHARED by construction) -------------------
+    order = ["car_utt_n0", "car_utt_n100", "car_word",
+             "jepa_utt_n0", "jepa_utt_n100", "jepa_word"]
+    gates = [g for g in order if g in gm] + [g for g in gm if g not in order]
+    rows = []
+    for g in gates:
+        m = gm[g]
+        ours = " class='ours-row'" if g.startswith("jepa") else ""
+        rows.append(
+            f"<tr{ours}><td>{html.escape(g)}</td><td>{_f(m['auc'])}</td>"
+            f"<td>{_f(m['fpr_at_95tpr'])}</td><td>{_f(m['ece_iso_cv5'])}</td>"
+            f"<td>{_f(m['ece_platt_cv5'])}</td></tr>"
+        )
+    gate_table = (
+        "<table><tr><th>gate</th><th>AUC</th><th>FPR@95%TPR</th>"
+        "<th>ECE (iso cv5)</th><th>ECE (platt cv5)</th></tr>"
+        + "".join(rows) + "</table>"
+    )
+
+    # --- criterion verdict (computed; primary operating point first) ---
+    def _delta(je: str, ca: str):
+        j, c = gm.get(je), gm.get(ca)
+        if not j or not c:
+            return None
+        return (j["auc"] - c["auc"],
+                (j["fpr_at_95tpr"] - c["fpr_at_95tpr"]) / c["fpr_at_95tpr"]
+                * 100.0,
+                j["ece_iso_cv5"], j["ece_platt_cv5"])
+
+    verdict_bits = []
+    d = _delta("jepa_utt_n100", "car_utt_n100")
+    if d:
+        verdict_bits.append(
+            f"<li><b>utt gate @ N=100 (primary config)</b> vs CAR-style: "
+            f"AUC &#916; {d[0]:+.4f} (criterion &#8805; +0.05) "
+            f"{'MET' if d[0] >= 0.05 else 'NOT MET'}; FPR@95%TPR &#916; "
+            f"{d[1]:+.1f}% (criterion &#8804; &#8722;30%) "
+            f"{'MET' if d[1] <= -30.0 else 'NOT MET'}; ECE(iso) {d[2]:.4f} "
+            f"(criterion &lt; 0.05) {'MET' if d[2] < 0.05 else 'NOT MET'}; "
+            f"ECE(platt) {d[3]:.4f} reported as-is (isotonic is the "
+            f"deployed calibration).</li>"
+        )
+    d = _delta("jepa_word", "car_word")
+    if d:
+        verdict_bits.append(
+            f"<li><b>word gate</b> vs CAR-style: AUC &#916; {d[0]:+.4f} "
+            f"({'MET' if d[0] >= 0.05 else 'NOT MET'} vs +0.05); FPR@95%TPR "
+            f"&#916; {d[1]:+.1f}% ({'MET' if d[1] <= -30.0 else 'NOT MET'} "
+            f"vs &#8722;30%); ECE(iso) {d[2]:.4f} / ECE(platt) "
+            f"{d[3]:.4f}.</li>"
+        )
+
+    # --- per-backbone e2e rows (filled backbones only) ------------------
+    bb_rows, note_bits, new_filled = [], [], []
+    for name, bb in backbones.items():
+        if bb.get("status") != "filled":
+            continue
+        if "whisper" not in name.lower():
+            new_filled.append(name)
+        arms = bb.get("arms", {})
+        ng = arms.get("no_gate", {}).get("100", {})
+        je = arms.get("jepa_utt", {}).get("100", {})
+        if bb.get("note"):
+            note_bits.append(
+                f"<li><b>{html.escape(name)}</b>: "
+                f"{html.escape(str(bb['note']))}</li>"
+            )
+        if not ng or not je:
+            continue
+        lift = _mean(je["recall"]) - _mean(ng["recall"])
+        bb_rows.append(
+            f"<tr><td>{html.escape(name)}</td>"
+            f"<td><code>{html.escape(str(bb.get('basis_id', '')))}</code></td>"
+            f"<td>{html.escape(str(ng['recall']))}</td>"
+            f"<td>{html.escape(str(ng['false_accept']))}</td>"
+            f"<td>{html.escape(str(ng['cer']))}</td>"
+            f"<td>{html.escape(str(je['recall']))}</td>"
+            f"<td>{html.escape(str(je['false_accept']))}</td>"
+            f"<td>{html.escape(str(je['cer']))}</td>"
+            f"<td>{lift:+.4f}</td></tr>"
+        )
+
+    # --- Kimi boundary block (qualitative; no fabricated cells) ---------
+    kimi_note = ""
+    for name, bb in backbones.items():
+        if "imi" in name and bb.get("status") != "filled":
+            kimi_note = (
+                "<div class='banner'><b>Kimi-Audio = documented BOUNDARY "
+                "(B3 honest scope; the &#8805;2-backbone criterion does not "
+                "depend on it)</b> &#8212; neither the BASE nor the "
+                "Instruct variant transcribes the ZH harness audio in this "
+                "environment under any official protocol. Evidence "
+                "ladder, rope-repair discovery, and residual hypotheses: "
+                "<code>docs/WSB_KIMI_NOTES.md</code> &#167;10. The "
+                "injection layer is proven on Kimi weights (neutrality "
+                "bit-identical; tokenizer round-trip and weight-integrity "
+                "gates passed &#8212; same doc); the full e2e was "
+                "deliberately NOT run rather than fabricate recall&#8776;0 / "
+                "CER&#8776;1 cells. The runner stays portable "
+                "(<code>KIMI_MODEL_DIR</code>/<code>KIMI_BASIS_ID</code> "
+                "env-driven) for a future environment where Kimi is "
+                "viable.</div>"
+            )
+
+    crit_met = len(new_filled) >= 2
+    banner = (
+        f"<div class='{'go' if crit_met else 'banner'}'><b>WS-B "
+        f"versatility criterion {'MET' if crit_met else 'NOT MET'}</b> "
+        f"&#8212; &#8805;2 new frozen backbones beyond the Whisper anchor: "
+        f"{html.escape(', '.join(new_filled)) if new_filled else '(none)'}. "
+        f"Gate verdicts below are computed from the artifact; identical "
+        f"gate rows across backbones are expected, not a coincidence "
+        f"(one calibrated gate, N frozen backbones).</div>"
+    )
+    return "\n".join([
+        "<h2>G. WS-B versatility evidence &#8212; one calibrated gate, "
+        "N frozen backbones (plan B2.5; landed 2026-12-27)</h2>",
+        banner,
+        "<p class='small'>"
+        + html.escape(str(meta.get("gate_shared_note", ""))) + "</p>",
+        gate_table,
+        "<div class='pending'><b>Pre-registered criterion verdict "
+        "(computed from the artifact):</b><ul>" + "".join(verdict_bits)
+        + "</ul></div>",
+        "<h3>G.1 End-to-end by backbone (N=100, 3 seeds mean&#177;std)</h3>",
+        "<table><tr><th>backbone</th><th>basis</th><th>no_gate "
+        "recall</th><th>no_gate FA</th><th>no_gate CER</th><th>jepa_utt "
+        "recall</th><th>jepa_utt FA</th><th>jepa_utt CER</th>"
+        "<th>&#916;recall lift</th></tr>" + "".join(bb_rows) + "</table>",
+        ("<ul class='small'>" + "".join(note_bits) + "</ul>") if note_bits
+        else "",
+        kimi_note,
+        "<p class='small'><b>B3 honest scope</b>: "
+        + html.escape(str(meta.get("b3_scope_note", ""))) + " "
+        + html.escape(str(meta.get("f1b_note", ""))) + " Design/deviation "
+        "details: <code>docs/WSB_OSUM_NOTES.md</code>, "
+        "<code>docs/WSB_KIMI_NOTES.md</code>, "
+        "<code>docs/ZH_CANONICAL_BASIS.md</code>.</p>",
+    ])
+
+
 def build_html(art: Path, generated: str) -> str:
     """Assemble the full final HTML report from the artifact directory.
 
@@ -1946,6 +2124,8 @@ def build_html(art: Path, generated: str) -> str:
         "绿色 highlight 列）置於最下方</b>。</p>",
 
         final_headline_html(art),
+
+        wsb_versatility_html(art),
 
         "<h2>0. 設置</h2>",
         f"<p class='small'>seeds: {html.escape(meta_seeds)}；N sweep: [0, 100, 500, 1000]；"

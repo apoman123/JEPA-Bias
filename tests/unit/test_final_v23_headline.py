@@ -171,3 +171,123 @@ def test_headline_status_dynamic():
     assert fill._headline_status(partial, h2h) == "interim"
     # a missing zh head-to-head block -> interim
     assert fill._headline_status(data, {"en": h2h["en"]}) == "interim"
+
+
+def _versatility_fixture():
+    """Minimal realistic versatility artifact for the §G renderer tests."""
+    return {
+        "meta": {
+            "gate_shared_note": "SHARED BY CONSTRUCTION: one gate.",
+            "b3_scope_note": "bias lists are text/g2p-based.",
+            "f1b_note": "F.1b stays firered-canonical.",
+        },
+        "gate_metrics_shared": {
+            "car_utt_n100": {"auc": 0.5469, "fpr_at_95tpr": 0.89,
+                             "ece_iso_cv5": 0.0519, "ece_platt_cv5": 0.055},
+            "car_word": {"auc": 0.6622, "fpr_at_95tpr": 0.7741,
+                         "ece_iso_cv5": 0.0027, "ece_platt_cv5": 0.0024},
+            "jepa_utt_n100": {"auc": 0.9749, "fpr_at_95tpr": 0.1125,
+                              "ece_iso_cv5": 0.0466, "ece_platt_cv5": 0.0719},
+            "jepa_word": {"auc": 0.7572, "fpr_at_95tpr": 0.5082,
+                          "ece_iso_cv5": 0.0133, "ece_platt_cv5": 0.0027},
+        },
+        "backbones": {
+            "whisper-large-v3": {
+                "basis_id": "whisper-ws3-bilingual-v1",
+                "note": "SECONDARY decode basis.",
+                "status": "filled",
+                "arms": {
+                    "no_gate": {"100": {"recall": "0.3025±0.0000",
+                                        "false_accept": "0.0011±0.0016",
+                                        "cer": "0.5628±0.0000"}},
+                    "jepa_utt": {"100": {"recall": "0.4492±0.0096",
+                                         "false_accept": "0.0000±0.0000",
+                                         "cer": "0.7880±0.0077"}}},
+            },
+            "FireRedASR-LLM-L": {
+                "basis_id": "firered-zh-v1", "note": "", "status": "filled",
+                "arms": {
+                    "no_gate": {"100": {"recall": "0.1300±0.0000",
+                                        "false_accept": "0.0033±0.0000",
+                                        "cer": "0.2663±0.0000"}},
+                    "jepa_utt": {"100": {"recall": "0.1567±0.0024",
+                                         "false_accept": "0.0033±0.0000",
+                                         "cer": "0.2635±0.0018"}}},
+            },
+            "OSUM": {
+                "basis_id": "osum-zh-v1", "note": "", "status": "filled",
+                "arms": {
+                    "no_gate": {"100": {"recall": "0.1350±0.0000",
+                                        "false_accept": "0.0011±0.0016",
+                                        "cer": "0.2553±0.0000"}},
+                    "jepa_utt": {"100": {"recall": "0.1692±0.0012",
+                                         "false_accept": "0.0011±0.0016",
+                                         "cer": "0.2510±0.0004"}}},
+            },
+            "Kimi-Audio-7B": {
+                "basis_id": "kimi-zh-v1", "note": "", "status": "pending",
+                "arms": {},
+            },
+        },
+    }
+
+
+def test_wsb_versatility_renders_criterion_met():
+    """§G: MET banner + computed verdicts/lifts + Kimi boundary block."""
+    import json as _json
+    import tempfile
+    ws6 = _load_ws6()
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td) / "wsb_versatility"
+        d.mkdir()
+        (d / "versatility_table.json").write_text(
+            _json.dumps(_versatility_fixture()))
+        html_out = ws6.wsb_versatility_html(Path(td))
+    # criterion banner: 2 filled non-whisper backbones -> MET
+    assert "criterion MET" in html_out
+    assert "FireRedASR-LLM-L" in html_out and "OSUM" in html_out
+    # gate verdicts computed from the fixture (not hand-typed)
+    assert "+0.4280" in html_out       # AUC delta jepa_utt_n100 vs car_utt_n100
+    assert "-87.4%" in html_out        # FPR@95%TPR delta percent
+    assert "+0.0950" in html_out       # word-gate AUC delta
+    assert "NOT MET" not in html_out   # every criterion met on this fixture
+    # gate + e2e cells rendered verbatim from the artifact
+    assert "0.9749" in html_out
+    assert "0.4492±0.0096" in html_out
+    assert "+0.1467" in html_out       # whisper lift 0.4492-0.3025
+    assert "+0.0342" in html_out       # OSUM lift 0.1692-0.1350
+    # Kimi pending -> qualitative boundary block, no fabricated cells
+    assert "documented BOUNDARY" in html_out
+    assert "SHARED BY CONSTRUCTION" in html_out
+
+
+def test_wsb_versatility_verdict_computed_not_hardcoded():
+    """Inverting the gate metrics must flip verdicts to NOT MET."""
+    import json as _json
+    import tempfile
+    ws6 = _load_ws6()
+    fix = _versatility_fixture()
+    fix["gate_metrics_shared"]["jepa_utt_n100"] = {
+        "auc": 0.50, "fpr_at_95tpr": 0.95,
+        "ece_iso_cv5": 0.09, "ece_platt_cv5": 0.12}
+    fix["gate_metrics_shared"]["jepa_word"] = {
+        "auc": 0.60, "fpr_at_95tpr": 0.80,
+        "ece_iso_cv5": 0.08, "ece_platt_cv5": 0.09}
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td) / "wsb_versatility"
+        d.mkdir()
+        (d / "versatility_table.json").write_text(_json.dumps(fix))
+        html_out = ws6.wsb_versatility_html(Path(td))
+    assert "NOT MET" in html_out
+    # the >=2-backbone criterion is independent of gate metrics: still MET
+    assert "criterion MET" in html_out
+
+
+def test_wsb_versatility_placeholder_when_absent():
+    """No artifact -> graceful PENDING placeholder; nothing invented."""
+    import tempfile
+    ws6 = _load_ws6()
+    with tempfile.TemporaryDirectory() as td:
+        html_out = ws6.wsb_versatility_html(Path(td))
+    assert "PENDING" in html_out
+    assert "build_wsb_versatility.py" in html_out
