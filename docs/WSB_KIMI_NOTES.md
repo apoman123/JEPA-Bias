@@ -1,0 +1,233 @@
+# WS-B Kimi-Audio ZH track — design, deviations, runbook (basis `kimi-zh-v1`)
+
+Mission: WS-B §4 B1.1 (injection layer / per-backbone tokenizer adaptation)
++ B2.2 (same-protocol e2e) for the second new frozen backbone of the
+versatility claim ("One calibrated gate, N frozen backbones"):
+**Kimi-Audio-7B (BASE, moonshotai/Kimi-Audio-7B, arXiv:2504.18425)**,
+alongside the Whisper anchor, FireRedASR-LLM-L (`firered-zh-v1`,
+`run_wsb_zh_firered.py`) and the OSUM runner (parallel agent).
+
+Runner: `experiments/run_kimi_zh.py` (mirrors `run_wsb_zh_firered.py`).
+Tests: `tests/unit/test_run_kimi_zh.py` (mirrors
+`tests/unit/test_wsb_zh_firered.py`). Vendor repo: `~/Kimi-Audio`
+(official MoonshotAI/Kimi-Audio clone, submodule `glm4` = THUDM/GLM-4-Voice
+speech tokenizer initialized). Model dir: `~/models_hf/moonshotai--Kimi-Audio-7B`
+(parent-managed curl-resume download; directory-style load, NOT hub ids).
+
+## 1. Architecture facts that shaped the design (verified against the vendor code)
+
+* **Dual-stream decode.** Kimi-Audio is one 7B LLM (Qwen2-shaped, 28 layers,
+  hidden 3584) emitting BOTH `audio_logits` and `text_logits` per step
+  (remote code `modeling_moonshot_kimia.py`: text head =
+  `kimia_text_output_vocab` 152064, audio head = `kimia_audio_output_vocab`
+  16896 at `kimia_token_offset` 152064). ASR = the text stream; audio
+  tokens are blanked for `output_type="text"` (upstream `infer.py` flow).
+* **No HF `generate`.** Decoding runs through a hand-rolled single-stream
+  loop `KimiAudio._generate_loop` + `KimiASampler` (`.item()` sampling,
+  4096-token generation buffers). There is NO `logits_processor` hook in
+  the decode path — hence the sampler-level injection hook (§3).
+* **Input path per utterance** (all arm-independent): GLM-4-Voice
+  semantic audio codes (~12.5 Hz; preflight measured 12.6 Hz on e2e_pos
+  item 0) + bundled whisper-large-v3 CONTINUOUS features
+  (`kimia_adaptor_input_dim` 5120) + the chat-template prompt
+  (instruction + audio + assistant-start, `KimiAPromptManager.get_prompt`).
+* **Text tokenizer is Kimi's own BPE** (`TikTokenTokenizer` remote code:
+  `tiktoken.model`, 151643 base + 421 special = 152064 ids;
+  `encode(s, bos=False, eos=False)` API) — NOT the Qwen2/HF convention the
+  FireRed runner uses. This is the B1.1 "Qwen2 系 vs Kimi 自有 tokenizer"
+  adaptation.
+
+## 2. Gate protocol: reuse, verbatim (backbone-agnostic)
+
+Identical to the FireRed WSB runner (phase-2 audited): disc/CAR gate
+scores are hypothesis-free (waveform + bias list + frozen verifier +
+TTS CAR templates + g2p), so the runner REUSES
+
+* the Dec-23 score caches `v2_ws3_bilingual/cache/e2e_scores_zh_s*_n*__v2zh_*.json`
+  (fails loudly when missing — never rescores silently), and
+* `run_v2_zh.compute_gate_thresholds_zh` (cf4e191 rank-fallback rule),
+* `run_v2_core.injection_lists` for ALL SIX arms (`no_gate` included:
+  empty lists at every N),
+* `build_bias_lists_zh_local` bias lists (text/g2p-based).
+
+The gate decides WHICH words to inject from acoustics+text only; the
+Kimi backbone appears solely at the injection/decode step. Parity
+unit-tested (threshold delegation + injection delegation identity).
+
+## 3. Injection layer (B1.1): Kimi tokenizer adaptation + sampler hook
+
+* **Hotword → Kimi ids**: `kimi_word_ids(tok, word)` = bare
+  `tok.encode(word, bos=False, eos=False)` (cached per process).
+  Adaptation correctness = decode(encode(word)) == word round-trip
+  (smoke gate: 100-word pool sample; CPU test: stub tokenizer).
+* **Boost vector**: `kimi_build_boost` — dense (B, 152064) float32,
+  `alpha` on the UNION of each item's hotword ids (same union discipline
+  as `cbcb_arms.build_boost_matrix`; out-of-range ids dropped).
+* **Hook**: `install_sampler_boost_hook` monkey-patches
+  `KimiASampler.sample_text_logits` so the ACTIVE boost vector (module
+  slot set by the `text_boost()` context manager around each
+  `_generate_loop` call) is added to the text logits immediately before
+  the native sampler body (before its rep-penalty/log_softmax/argmax).
+  Semantics == `HotwordBoostProcessor` (uniform logits-domain boost).
+* **Neutrality**: no active boost → the native method receives the
+  EXACT logits object (bit-identical, unit-tested with a fake sampler);
+  all-zero vector → exact float no-op (`x + 0.0 == x`, and the native
+  sampler log_softmax-es in float32 anyway); empty injection list →
+  NO vector for that utterance (native decode). Smoke additionally
+  verifies zero-boost decode == first-pass decode end-to-end.
+* Width mismatches zero-pad/trim (739de45 padded-vocab discipline;
+  unit-tested, incl. 1D-broadcast vs 2D row-specific semantics).
+
+## 4. Generation config (pinned; stamped in every cache + results meta)
+
+`GEN_CONFIG` in the runner: text_temperature 0.0 (greedy — official
+`infer.py` ASR values), text_repetition_penalty 1.0, text_top_k 5 (inert
+under greedy), audio_temperature 0.0 (inert: audio tokens blanked for
+text output), output_type "text", instruction "请将音频内容转换为文字。"
+(official repo ASR prompt), max_new_tokens cap 4000, bf16, batch **1**.
+The decode-cache loader enforces `gen_config` equality (provenance).
+
+## 5. Caches & provenance (wsb_zh convention)
+
+* **Prompt disk cache** (`cache/prompt_cache_zh_{pos,anti}.pt`, built
+  once by `--stage prompts`): native upstream `get_prompt` output per
+  utterance (audio/text ids, continuous mask, whisper features) + wav
+  files under `wavs/{set}_{idx}.wav`. Meta-stamped
+  {set, n_items, instruction, output_type, basis_id, rev}; loader
+  enforces; arm-independent → shared by all decode workers.
+* **Decode caches** (`cache/dec_kimi_{arm}_a{alpha}_s{seed}_n{n_tag}_b1_{set}_rev1_n{rows}.json`):
+  tag carries arm/alpha/seed/N/batch/set/rev/rows; blob carries
+  gen_config/basis_id; loader enforces alpha/batch/gen_config/rows.
+  `no_gate` decodes are N-invariant (empty injection) → cached once per
+  (seed, set) under the canonical `n0` tag (`n_tag_for`).
+* **Results**: `outputs/experiments/kimi_zh/kimi_zh_results_s{seed}__kimizh.json`
+  (per-seed, merge-safe, EXACTLY the wsb_zh schema: meta +
+  seed_results{N}{arm_key} blocks with hotword_recall/f1/precision,
+  anti_false_accept, cer, overall_cer, per_item) +
+  `kimi_zh_summary.{json,md}` (mean±std over seeds).
+  `WSB_METHOD_MAP` identical to the FireRed runner for
+  `scripts/unify_zh_numbers.py` / the cross-backbone versatility builder.
+* Meta stamp: basis_id `kimi-zh-v1`, model dir, gen_config, batch, git
+  head (JEPA-Bias + vendor repo), fixes era, gate-protocol description.
+
+## 6. Metric boundary (shared)
+
+`evaluate_blocks` == `run_afgbias_firered._harness_metrics` (via
+`_harness_hyp_tokens` tokenization) == `run_v2_zh.evaluate_block_zh`
+aggregates — parity unit-tested 3 ways + punctuation-strip guard +
+per_item export schema. inserted_zh e2e_pos(400)/e2e_anti(300) full
+subsets, refs via `zh_lang.build_spoken_reference_zh` (segment
+durations + wav-length fallback), anti-FA via `_count_subseq`.
+
+## 7. Deviations (honest list)
+
+1. **Batch pinned 1** — the upstream loop is single-stream by
+   construction; the FireRed batch-composition sensitivity class does
+   not exist here. Throughput parallelism = worker PROCESSES
+   (`--shard/--workers`, disjoint config partitions, one writer per
+   cache file).
+2. **max_new_tokens capped at 4000** — upstream `7500 - prompt_len`
+   overflows its own 4096-token generation buffers if a decode rambles
+   (IndexError mid-run). The cap converts a crash into a visible
+   truncation (CER-penalized). ASR text for ≤30 s clips never approaches
+   it in practice.
+3. **flash_attn unavailable → kernel-level shims.** No torch-2.11 wheel
+   exists and the shared `.venv-gpu` must not be touched; the vendored
+   whisper_Lv3 encoder hard-imports flash_attn. `install_flash_attn_shims`:
+   (a) stub module (valid `__spec__`, no `__version__`/`__file__` →
+   transformers 5.27's namespace-package heuristic reports it
+   UNAVAILABLE, so every flash DETECTION stays eager — verified);
+   (b) `WhisperAttention.forward_flash_attn` → exact-softmax SDPA
+   (dense path asserted; unit-tested against a manual softmax
+   reference). Mathematically identical attention, FP accumulation
+   order differs. The glm4 audio tokenizer runs its DESIGNED eager
+   fallback (guarded import); the 7B model runs stock transformers
+   Qwen2 attention — both unshimmed.
+4. **α = 1.0 on Kimi text logits** — harness-side hyperparameter; no
+   per-backbone grid was run for the ZH track (same documented deviation
+   class as the FireRed/CBCB runners; v2's alpha_gate=4.0 is
+   Whisper-side and does not transfer).
+5. **BASE 7B (not Instruct)** per mission constraint. If the base
+   model's ASR output proves unusable for transcription, that is a
+   documented boundary result — NO silent model switch.
+6. **audio_detokenizer/vocoder NOT loaded** (19 GB + 1 GB TTS stack;
+   ASR text output never touches them; `load_detokenizer=False`).
+7. **glm4 local-dir shim** — upstream hardcodes the
+   `THUDM/glm-4-voice-tokenizer` hub id; the runner redirects it to
+   `~/models_hf/THUDM--glm-4-voice-tokenizer` (parent infra:
+   directory-style loads; no hub re-download at runtime).
+8. **tqdm bars suppressed** (23k decodes of log spam; cosmetics only).
+9. **SDPA kwarg**: this environment's torch builds accept `is_causal=`
+   but reject `causal=` (verified empirically on both servers).
+
+## 8. B3 honest scope: per-backbone candidate-source statement
+
+The bias lists are built from TEXT + g2p only
+(`build_bias_lists_zh_local`: vocab_zh_nm pool minus words present in
+the utterance text, seeded distractors; true word first). The gate
+scores (disc/CAR) are computed from waveforms + those same lists with
+the frozen verifier + TTS templates. Therefore **the candidate sets and
+the gate decisions are IDENTICAL across backbones** (FireRed, Kimi,
+OSUM consume the same per-(seed,N,item) injection lists from the same
+caches). What differs per backbone is ONLY the injection path
+(tokenizer ids + logits domain) and the decoder itself. Whether an
+injected word HELPS is a property of the method per backbone — that is
+the versatility claim's object of measurement, not a basis deviation.
+AFG-Bias paper (arXiv:2512.21828) self-reported Kimi numbers never
+enter our tables (Tier-3 discipline).
+
+## 9. Runbook (server; GPU1 only — check nvidia-smi vs the OSUM agent
+first: proceed unless used memory > 80 GB; GPU0 is foreign, never touch)
+
+```bash
+# one-time deps (NEVER pip-install into .venv-gpu)
+~/JEPA-Bias/.venv-gpu/bin/python -m pip install --target ~/wsb_kimi_deps \
+  --no-deps librosa audioread numba llvmlite scipy soxr msgpack decorator \
+  joblib lazy_loader platformdirs pooch scikit-learn threadpoolctl \
+  requests urllib3 charset_normalizer cachetools cloudpickle narwhals \
+  loguru tiktoken
+~/JEPA-Bias/.venv-gpu/bin/python -m pip install --target ~/wsb_kimi_deps \
+  --no-deps torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+# (PyPI torchaudio 2.11.1's libtorchaudio.so fails against torch 2.11.0+cu128)
+
+export PYTHONPATH=$HOME/wsb_kimi_deps
+cd ~/JEPA-Bias
+
+# 0. CPU tests (no GPU needed)
+.venv-gpu/bin/python -m pytest tests/unit/test_run_kimi_zh.py -q
+
+# 1. preflight (vendor stack + glm4 tokenization, no main weights)
+CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python experiments/_kimi_preflight.py
+
+# 2. smoke (needs config/tokenizer/shards/whisper-large-v3 landed)
+CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python experiments/run_kimi_zh.py --stage smoke
+
+# 3. one-time prompt preprocessing (GPU, single process)
+CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python experiments/run_kimi_zh.py --stage prompts
+
+# 4. decode (shard across workers AFTER nvidia-smi check; ~20 GB/worker)
+for k in 0 1 2; do
+  CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python experiments/run_kimi_zh.py \
+    --stage decode --shard $k --workers 3 &
+done; wait
+
+# 5. eval + analyze (CPU-only)
+.venv-gpu/bin/python experiments/run_kimi_zh.py --stage eval
+.venv-gpu/bin/python experiments/run_kimi_zh.py --stage analyze
+```
+
+Artifacts: `outputs/experiments/kimi_zh/` (gitignored) — decode/prompt
+caches under `cache/`, wavs under `wavs/`, per-seed results
+`kimi_zh_results_s*__kimizh.json`, `kimi_zh_summary.{json,md}`,
+`preflight.json`. Logs: `~/JEPA-Bias/logs/kimi_zh_*.log`.
+
+## 10. Preflight evidence (2026-12-27, GPU1, before main-weight landing)
+
+* vendor imports OK under PYTHONPATH=~/wsb_kimi_deps with the flash
+  stub+SDPA shim; `is_flash_attn_2_available()` == False (detection-safe).
+* glm4 audio tokenizer from the local mirror dir: e2e_pos item 0
+  (5.33 s) → 67 codes = 12.6 Hz (paper: 12.5 Hz), ids ∈ [241, 15890]
+  (raw codes below the 152064 offset, as designed).
+* CPU tests: 20/20 on the server venv (incl. transformers flash
+  detection + SDPA-vs-softmax reference); 19/20 + 1 skip on the dev
+  mirror (no transformers locally).
