@@ -1015,3 +1015,8 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
 - Check: no `run_afgbias*` processes; GPU1 idle (2 MiB); GPU0 foreign serve untouched (63 GiB, 0%).
 - Both AFG tracks remain FINAL (zh deviation summary tail; en `analyze: wrote comparison_en_scale.md/.csv (105 rows)`). No intervention.
 - Git: still **5 ahead** of origin (d9a4b6e, 54a0753, 11ac580, 02e8fb9, 4a366e1) + this entry pending parent push.
+
+## 2026-12-27 11:08 CST — monitoring backstop run 40 (jarvis)
+- Check: no `run_afgbias*` processes; GPU1 idle (2 MiB, 0%); GPU0 foreign serve untouched (63 GiB, 0%).
+- Both AFG tracks remain FINAL (zh deviation summary + harness numbers in log tail; en `analyze: wrote comparison_en_scale.md/.csv (105 rows)`). Artifacts in place. No intervention.
+- Git: still **6 ahead** of origin (d9a4b6e, 54a0753, 11ac580, 02e8fb9, 4a366e1, f0a6a39) + this entry pending parent push — push still blocked by cron policy.
