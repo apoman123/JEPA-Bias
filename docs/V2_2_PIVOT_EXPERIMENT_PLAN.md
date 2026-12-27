@@ -390,7 +390,13 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       A16 model.* → VerifierConfig 接通；unit tests
 - [ ] D1.3 Data-fixed 協議：EN 固定 3000/1800 items、ZH 固定 inserted_zh train/gate（所有 level
       同 items）；seeds ≥3（Gate 4/A18：20261221-22-23）；steps 固定 4000（生產值）＋early stop
-      val_fpr_at_95tpr；**init 軸**：random vs 我們自己的 116h pretrain（--pretrained-encoder）
+      val_fpr_at_95tpr；**init 軸（使用者指示 2026-12-28：用 960h 確保資料充足）**：random vs
+      我們自己的 **960h** pretrain（encoder_pretrain_960h 已存在且完整：28k steps/batch 1024/
+      258.3min/anchor entropy 4.06-4.09 健康；S-size；M/L 需 size-matched 960h pretrain——
+      D1.7）；**VRAM 效率（standing 使用者指示）**：各級 batch 調到飽和 VRAM（~85-95GB/96GB；
+      960h S pretrain batch 1024 即此精神），公平性約束＝data-fixed 協議不變＋batch/steps/
+      exposure 語意逐級記錄在 provenance（建議：固定總 sample 預算——S 級对照生產 4000×8=32k
+      ——batch＝VRAM-optimal、steps＝預算/batch；選擇預註冊在 notes）
 - [ ] D1.4 評估協議：(a) gate2 三類（residual＋disc＋contrast AUC/sep/ECE/target-FPR/cross-TTS
       ——现有 harness）；(b) D1 probe（diagnose_modeb.py）；(c) harness gate 重打分（run_v2_zh/
       run_v2_core → disc scores → AUC/FPR@95T/ECE——0.9749 家族）；(d) e2e spot（anchor track
@@ -399,13 +405,22 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       ≥+0.005 OR D1 probe ed-2 AUC ≥+0.03，且 ECE iso <0.05 且 ModeA 無回退；plateau＝所有 Δ
       在 3-seed CI 內；negative＝退化。誠實 scope：ModeB ed-1 聲學全等＝資訊論邊界（scaling
       不能修）；ceiling effect（0.9749 已高）如實面對
-- [ ] D1.6 ws4_gate_960h_s* 盤點＋960h crash 診斷（logs/pretrain_960h_v2.log）——決定 960h
-      pretrain-init 軸可行性（或先用 116h）
+- [ ] D1.6 960h 資產盤點：ws4_gate_960h_s20261221-22-23＝**既有的 3-seed verifier runs with
+      960h pretrain init**（meta config 核對→若合協議即為 init 軸現成數據點、直接复用）；
+      segments_960h 位置定位（pretrain_encoder.py docstring：LibriSpeech rare5k clean segments；
+      成功 run 在舊路徑 /home/apoman/PreVer-Bias 執行——查 ~/PreVer-Bias/experiments/data/ 或
+      兩 repo 的 common.DATA_DIR）；encoder_pretrain_960h sanity check（load/shape/anchor
+      entropy）。crashed_step499 目錄＝舊嘗試、已被 v2 成功取代（pretrain_960h_v2.log：
+      258.3min done）——**無需 crash 診斷**
+- [ ] D1.7 M/L size-matched 960h pretrain：pretrain_encoder.py 以 M/L encoder 尺寸重跑
+      （compute-matched 預算 vs S 的 28k steps——先估成本、預註冊；VRAM 飽和 batch）；若 L
+      造價過高→文件化 boundary＋init 軸 scope 到 S（＋M 若便宜），primary size ladder
+      （random init）不受影響
 
 ### D2. Scaling 執行（GPU1）
 - [ ] D2.1 S 級基線重跑（3 seeds、現行 config——新協議基線；現有 p1 為單 seed 診斷）
-- [ ] D2.2 M 級（384/6、3 seeds × {random, 116h pretrain}）
-- [ ] D2.3 L 級（768/12＋predictor 固定、3 seeds × {random, pretrain}；VRAM/time 先估——bf16；
+- [ ] D2.2 M 級（384/6、3 seeds × {random, 960h pretrain——size-matched、D1.7}）
+- [ ] D2.3 L 級（768/12＋predictor 固定、3 seeds × {random, pretrain；VRAM/time 先估——bf16；
       **cost-first scoping**：各 run 時間估算後決定完整 grid vs 縮小 grid，縮小決定預註冊在 notes）
 - [ ] D2.4 各級全評估（D1.4）→ scaling curves（size × {gate2 disc AUC、harness AUC、D1 probe
       AUC、ECE、cost}）
