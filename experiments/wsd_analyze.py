@@ -1,0 +1,244 @@
+"""WS-D D2.4/D2.6: aggregate the scaling-ladder runs into curves + verdict.
+
+Scans ``outputs/experiments/verifier_scale_*/`` (gate2_results.json +
+history.json), groups by (lineage, size, init, track), reports mean±std over
+seeds for the gate2 metric family and the training-cost family, writes
+``wsd_scaling_curves.{json,md}``, and applies the pre-registered D1.5
+criteria to the primary comparison (ZH L vs ZH S, random-init, Track A).
+
+Also folds in the reused ws4_gate_960h_s* EN init-axis runs (D1.6 inventory).
+
+Usage (server):
+    .venv-gpu/bin/python experiments/wsd_analyze.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import common
+from common import OUT_DIR, log
+
+# run-dir name -> (lineage, size, init, track/axis)
+PAT = re.compile(
+    r"verifier_scale_(?:en_|zh_)?(?P<size>[sml])__(?P<init>random|pre960h)"
+    r"(?:__(?P<axis>[A-Za-z0-9_]+))?__s(?P<seed>\d+)$"
+)
+WS4 = {  # reused EN 960h-init S runs (D1.6 inventory)
+    20261221: "ws4_gate_960h_s20261221",
+    20261222: "ws4_gate_960h_s20261222",
+    20261223: "ws4_gate_960h_s20261223",
+}
+
+METRICS_GATE = [
+    ("disc_pvr", lambda g: g["modeb"]["present_vs_rest_disc_logit"]),
+    ("disc_pvn", lambda g: g["modeb"]["present_vs_nearmiss_disc_logit"]),
+    ("s_pvr", lambda g: g["modeb"]["present_vs_rest_s"]),
+    ("s_pvn", lambda g: g["modeb"]["present_vs_nearmiss_s"]),
+    ("s_contrast_pvr", lambda g: g["modeb"].get("present_vs_rest_s_contrast")),
+    ("auc_s", lambda g: g["verifier"]["auc"]),
+    ("fpr95", lambda g: g["verifier"].get("fpr_at_95tpr")),
+    ("sep", lambda g: g["verifier"].get("separation")),
+    ("ece_iso", lambda g: g["calibration"].get("ece_isotonic")),
+    ("ece_platt", lambda g: g["calibration"].get("ece_platt")),
+    ("car_auc", lambda g: g["car_baseline"]["auc"]),
+]
+METRICS_COST = [
+    ("train_seconds", lambda h: h.get("train_seconds")),
+    ("peak_vram_mb", lambda h: h.get("peak_vram_mb")),
+    ("steps_to_best_val", lambda h: h.get("steps_to_best_val_auc")),
+    ("n_params_M", lambda h: h.get("n_params", 0) / 1e6),
+]
+
+
+def mean_std(vals: list) -> dict:
+    """Mean ± std of a list of floats (None-safe).
+
+    Args:
+        vals: Numeric values (None entries skipped).
+
+    Returns:
+        {"mean":, "std":, "n":} dict (std = sample std, 0.0 for n=1).
+    """
+    x = np.asarray([v for v in vals if v is not None], dtype=float)
+    if len(x) == 0:
+        return {"mean": None, "std": None, "n": 0}
+    return {"mean": round(float(x.mean()), 4),
+            "std": round(float(x.std(ddof=1)) if len(x) > 1 else 0.0, 4),
+            "n": int(len(x))}
+
+
+def collect() -> dict:
+    """Scan run dirs and group metrics by (lineage, size, init, axis).
+
+    Returns:
+        Nested dict group -> {metric: mean_std} + seeds list.
+    """
+    groups: dict = {}
+    for d in sorted(OUT_DIR.glob("verifier_scale_*")):
+        m = PAT.match(d.name)
+        if not m:
+            continue
+        lineage = "en" if "_en_" in d.name or d.name.startswith("verifier_scale_en_") else "zh"
+        key = (lineage, m.group("size"), m.group("init"),
+               m.group("axis") or "trackA")
+        g = json.loads((d / "gate2_results.json").read_text())
+        h = json.loads((d / "history.json").read_text()) if (d / "history.json").exists() else {}
+        row = groups.setdefault(key, {"metrics": {}, "cost": {}, "seeds": [],
+                                      "dirs": []})
+        row["seeds"].append(m.group("seed"))
+        row["dirs"].append(str(d))
+        for name, fn in METRICS_GATE:
+            try:
+                v = fn(g)
+            except (KeyError, TypeError):
+                v = None
+            row["metrics"].setdefault(name, []).append(v)
+        for name, fn in METRICS_COST:
+            row["cost"].setdefault(name, []).append(fn(h))
+    # reused ws4 EN 960h-init runs
+    for seed, dirname in WS4.items():
+        d = OUT_DIR / dirname
+        if not (d / "gate2_results.json").exists():
+            continue
+        key = ("en", "s", "pre960h", "ws4-reuse")
+        g = json.loads((d / "gate2_results.json").read_text())
+        h = json.loads((d / "history.json").read_text()) if (d / "history.json").exists() else {}
+        row = groups.setdefault(key, {"metrics": {}, "cost": {}, "seeds": [],
+                                      "dirs": []})
+        row["seeds"].append(str(seed))
+        row["dirs"].append(str(d))
+        for name, fn in METRICS_GATE:
+            try:
+                v = fn(g)
+            except (KeyError, TypeError):
+                v = None
+            row["metrics"].setdefault(name, []).append(v)
+        for name, fn in METRICS_COST:
+            row["cost"].setdefault(name, []).append(fn(h))
+    out = {}
+    for key, row in groups.items():
+        lineage, size, init, axis = key
+        out["|".join(key)] = {
+            "lineage": lineage, "size": size, "init": init, "axis": axis,
+            "seeds": sorted(row["seeds"]),
+            "metrics": {n: mean_std(v) for n, v in row["metrics"].items()},
+            "cost": {n: mean_std(v) for n, v in row["cost"].items()},
+        }
+    return out
+
+
+def delta(a: dict | None, b: dict | None) -> dict | None:
+    """Mean delta b - a with per-seed-pair fallback summary.
+
+    Args:
+        a: mean_std dict for the baseline group metric.
+        b: mean_std dict for the comparison group metric.
+
+    Returns:
+        {"delta_mean":, "ci_overlap":} or None if inputs missing.
+    """
+    if not a or not b or a["mean"] is None or b["mean"] is None:
+        return None
+    d = b["mean"] - a["mean"]
+    # plateau heuristic: |delta| within the pooled mean±std bands (3-seed CI
+    # approximation: mean ± std/sqrt(n) would be tighter; std bands are the
+    # conservative read registered in notes §5)
+    overlap = abs(d) <= (a["std"] + b["std"])
+    return {"delta_mean": round(d, 4), "within_3seed_bands": bool(overlap)}
+
+
+def verdict(groups: dict) -> dict:
+    """Apply the pre-registered D1.5 criteria to ZH L vs ZH S (Track A).
+
+    Args:
+        groups: Output of :func:`collect`.
+
+    Returns:
+        Verdict dict (criterion deltas + holds/plateau/negative call).
+    """
+    s = groups.get("zh|s|random|trackA")
+    l = groups.get("zh|l|random|trackA")
+    if not s or not l:
+        return {"error": "zh S or L Track-A group missing"}
+    d_disc = delta(s["metrics"].get("disc_pvr"), l["metrics"].get("disc_pvr"))
+    d_s = delta(s["metrics"].get("s_pvr"), l["metrics"].get("s_pvr"))
+    ece_l = l["metrics"].get("ece_iso", {}).get("mean")
+    calls = {}
+    calls["disc_pvr_delta"] = d_disc
+    calls["disc_pvr_criterion_>=+0.01"] = bool(
+        d_disc and d_disc["delta_mean"] >= 0.01)
+    calls["s_pvr_delta"] = d_s
+    calls["ece_iso_L_lt_0.05"] = bool(ece_l is not None and ece_l < 0.05)
+    # harness AUC / D1-probe deltas are filled by the parent analysis when
+    # those evaluations exist (None => criterion not evaluable here).
+    holds = bool(calls["disc_pvr_criterion_>=+0.01"] and calls["ece_iso_L_lt_0.05"])
+    all_within = all(
+        d and d["within_3seed_bands"] for d in (d_disc, d_s) if d)
+    if holds:
+        call = "HOLDS"
+    elif all_within and d_disc and d_s:
+        call = "PLATEAU"
+    elif d_disc and d_disc["delta_mean"] < -0.01:
+        call = "NEGATIVE"
+    else:
+        call = "PLATEAU (pending harness/probe criteria)"
+    return {"comparison": "zh L vs zh S, random-init, Track A (batch8x4000)",
+            "criteria": calls, "call_partial": call,
+            "note": "full verdict combines disc/harness/D1-probe criteria + "
+                    "ModeA-regression check (see WSB_SCALING_NOTES.md §6.5)"}
+
+
+def main() -> int:
+    """Collect, aggregate, write curves + verdict."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-json", type=str,
+                        default=str(OUT_DIR / "wsd_scaling_curves.json"))
+    parser.add_argument("--output-md", type=str,
+                        default=str(OUT_DIR / "wsd_scaling_curves.md"))
+    args = parser.parse_args()
+
+    groups = collect()
+    v = verdict(groups)
+    payload = {"groups": groups, "verdict_partial": v}
+    common.write_json(args.output_json, payload)
+
+    lines = ["# WS-D scaling curves (auto-generated by experiments/wsd_analyze.py)", ""]
+    lines.append("| group | seeds | disc_pvr | disc_pvn | s_pvr | s_pvn | ece_iso | sep | fpr95 | "
+                 "train_s | vram_MB | params_M |")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for key in sorted(groups):
+        g = groups[key]
+        def fmt(name, table):
+            ms = table.get(name, {})
+            if ms.get("mean") is None:
+                return "-"
+            return f"{ms['mean']:.4f}±{ms['std']:.4f}" if ms.get("std") else f"{ms['mean']:.4f}"
+        lines.append(
+            f"| {key} | {','.join(g['seeds'])} | {fmt('disc_pvr', g['metrics'])} "
+            f"| {fmt('disc_pvn', g['metrics'])} | {fmt('s_pvr', g['metrics'])} "
+            f"| {fmt('s_pvn', g['metrics'])} | {fmt('ece_iso', g['metrics'])} "
+            f"| {fmt('sep', g['metrics'])} | {fmt('fpr95', g['metrics'])} "
+            f"| {fmt('train_seconds', g['cost'])} | {fmt('peak_vram_mb', g['cost'])} "
+            f"| {fmt('n_params_M', g['cost'])} |")
+    lines.append("")
+    lines.append("## Partial verdict (D1.5, disc criterion + ECE gate)")
+    lines.append("```json")
+    lines.append(json.dumps(v, indent=2, ensure_ascii=False))
+    lines.append("```")
+    Path(args.output_md).write_text("\n".join(lines), encoding="utf-8")
+    log(f"curves -> {args.output_json}\nmd -> {args.output_md}")
+    print(json.dumps(v, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

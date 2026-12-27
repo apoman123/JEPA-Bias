@@ -136,3 +136,106 @@ class Timer:
     def __exit__(self, *exc: object) -> None:
         """Stop the timer and store elapsed seconds."""
         self.elapsed = time.time() - self._t0
+
+
+# --------------------------------------------------------------------------
+# WS-D scaling ladder wiring (D1.2): model-size CLI args shared by
+# train_verifier_exp.py / train_verifier_zh.py. Overrides land in the
+# A16-style flat ``model`` section of the config dict, which
+# VerifierConfig.from_dict maps onto d_model/n_layers/n_heads/ffn_mult/
+# patch_frames/pred_n_layers (wins over encoder/predictor sections).
+# --------------------------------------------------------------------------
+
+SIZE_FLAG_KEYS = {
+    "d_model": "d_model",
+    "n_layers": "n_layers",
+    "n_heads": "n_heads",
+    "pred_n_layers": "pred_n_layers",
+    "mask_pred_n_layers": "mask_pred_n_layers",
+    "patch_frames": "patch_frames",
+    "ffn_mult": "ffn_mult",
+}
+
+
+def add_size_args(parser) -> None:
+    """Register the model-size flags on an argparse parser.
+
+    Args:
+        parser: The argparse parser to extend.
+    """
+    parser.add_argument("--d-model", type=int, default=None,
+                        help="Encoder/predictor width d_model (ladder: 192/384/768)")
+    parser.add_argument("--n-layers", type=int, default=None,
+                        help="Encoder depth n_layers (ladder: 4/6/12)")
+    parser.add_argument("--n-heads", type=int, default=None,
+                        help="Attention head count (ladder: 6/8/12)")
+    parser.add_argument("--pred-n-layers", type=int, default=None,
+                        help="Predictor depth (PIN to 4 on the scaling ladder "
+                         "to keep total params in the ~50-100M budget)")
+    parser.add_argument("--mask-pred-n-layers", type=int, default=None,
+                        help="Pretrain-only masked-predictor depth (PIN to 4 "
+                         "on the scaling ladder; unused during verifier training)")
+    parser.add_argument("--patch-frames", type=int, default=None,
+                        help="Encoder patch width in frames (odd; RC1 axis: 3->1)")
+    parser.add_argument("--ffn-mult", type=int, default=None,
+                        help="FFN expansion multiplier (default 2)")
+    parser.add_argument("--config-override", type=str, default=None,
+                        help="JSON dict deep-merged into the config (any "
+                         "VerifierConfig.from_dict section, e.g. "
+                         "'{\"model\": {\"d_model\": 384}}' or "
+                         "'{\"training\": {\"steps\": 100}}')")
+
+
+def _deep_merge(base: dict, over: dict) -> dict:
+    """Recursively merge ``over`` into ``base`` (returns a new dict).
+
+    Args:
+        base: Base mapping.
+        over: Mapping whose values win; nested dicts are merged.
+
+    Returns:
+        The merged dict.
+    """
+    out = dict(base)
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def apply_size_args(cfg: dict, args) -> dict:
+    """Apply model-size CLI flags + JSON overrides onto a config dict in place.
+
+    Flag values and the ``--config-override`` JSON are merged into
+    ``cfg["model"]`` (A16-style flat section); an override dict may also
+    carry other top-level sections (encoder/training/...), which are
+    deep-merged directly.
+
+    Args:
+        cfg: Config dict (mutated in place; also returned).
+        args: Parsed argparse namespace carrying the size flags.
+
+    Returns:
+        The mutated config dict.
+    """
+    model_over: dict = {}
+    for flag, key in SIZE_FLAG_KEYS.items():
+        val = getattr(args, flag.replace("-", "_"), None)
+        if val is not None:
+            model_over[key] = val
+    raw = getattr(args, "config_override", None)
+    if raw:
+        override = json.loads(raw)
+        if not isinstance(override, dict):
+            raise ValueError("--config-override must be a JSON object")
+        model_part = override.pop("model", None)
+        if isinstance(model_part, dict):
+            model_over.update(model_part)
+        merged = _deep_merge(cfg, override)
+        cfg.clear()
+        cfg.update(merged)
+    if model_over:
+        cfg["model"] = _deep_merge(cfg.get("model", {}) or {}, model_over)
+    return cfg

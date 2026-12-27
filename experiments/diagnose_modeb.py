@@ -154,6 +154,18 @@ def main() -> int:
     log(f"gate items={len(gate_items)}")
 
     cfg = dict(EXP_CONFIG)
+    # WS-D D1.4b: for scaling-ladder checkpoints (M/L sizes), rebuild the
+    # model from the training-run config recorded next to the checkpoint --
+    # EXP_CONFIG is S-sized and would fail to load larger state dicts.
+    hist_path = Path(args.checkpoint).parent / "history.json"
+    cfg_source = "EXP_CONFIG (S-sized default)"
+    if hist_path.exists():
+        try:
+            cfg = common.read_json(hist_path)["config"]
+            cfg_source = str(hist_path)
+        except (KeyError, TypeError, ValueError):
+            log(f"WARN: could not read config from {hist_path}; using EXP_CONFIG")
+    log(f"model config source: {cfg_source}")
     vcfg = VerifierConfig.from_dict(cfg)
     vcfg.n_phonemes = len(phoneme_vocab)
     vcfg.n_chars = len(char_vocab)

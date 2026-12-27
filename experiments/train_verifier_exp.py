@@ -280,6 +280,7 @@ def main() -> int:
         help="Insertion train-set name under experiments/data/inserted/ "
              "(default 'train'; experiment B uses 'train_nm' / 'train_nm_abs')",
     )
+    common.add_size_args(parser)
     args = parser.parse_args()
 
     global VERIFIER_DIR
@@ -311,6 +312,7 @@ def main() -> int:
         cfg["training"]["lam_disc"] = 1.0  # head needs a weight to train at all
     if args.residual_mode is not None:
         cfg["training"]["residual_mode"] = args.residual_mode
+    common.apply_size_args(cfg, args)
     common.set_seed(int(cfg["seed"]))
 
     vocab = common.read_json(common.DATA_DIR / "vocab" / "vocab.json")
@@ -385,6 +387,9 @@ def main() -> int:
             return {
                 "val_auc": float(roc_auc(v["s"], v["labels"])),
                 "val_sep": float(score_separation(pos, neg)) if len(pos) and len(neg) else 0.0,
+                # WS-D D1.3: early-stop / convergence monitor on the gate
+                # operating metric (balanced subset, target FPR 5%).
+                "val_fpr_at_95tpr": float(fpr_at_tpr(v["s"], v["labels"], 0.95)),
             }
 
         with common.Timer() as t:
@@ -395,12 +400,18 @@ def main() -> int:
                 checkpoint_path=checkpoint,
             )
         log(f"training done in {t.elapsed/60:.1f} min")
+        vram_mb = (round(torch.cuda.max_memory_allocated() / 2**20, 1)
+                   if torch.cuda.is_available() else None)
+        best_val = max(hist["val_history"], key=lambda r: r.get("val_auc", 0.0),
+                      default=None)
         common.write_json(VERIFIER_DIR / "history.json", {
             "history": hist["history"],
             "val_history": hist["val_history"],
             "config": cfg,
             "n_params": n_params,
             "train_seconds": round(t.elapsed, 1),
+            "peak_vram_mb": vram_mb,
+            "steps_to_best_val_auc": best_val["step"] if best_val else None,
             "gpu": gpu_name,
         })
 
@@ -489,6 +500,13 @@ def main() -> int:
         "meta": {
             "seed": int(cfg["seed"]), "config": cfg, "gpu": gpu_name,
             "n_params_M": round(n_params / 1e6, 2),
+            "size": {"d_model": vcfg.d_model, "n_layers": vcfg.n_layers,
+                     "n_heads": vcfg.n_heads,
+                     "pred_n_layers": vcfg.pred_n_layers or vcfg.n_layers,
+                     "mask_pred_n_layers": vcfg.mask_pred_n_layers or vcfg.n_layers,
+                     "patch_frames": vcfg.patch_frames, "ffn_mult": vcfg.ffn_mult},
+            "peak_vram_mb": (round(torch.cuda.max_memory_allocated() / 2**20, 1)
+                             if torch.cuda.is_available() else None),
             "train_set": args.train_set,
             "n_train_items": len(train_items), "n_gate_items": len(gate_items),
             "gmm_entropy": round(float(entropy), 4) if entropy is not None else None,

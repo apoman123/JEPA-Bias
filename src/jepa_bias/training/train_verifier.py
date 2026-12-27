@@ -59,6 +59,11 @@ class VerifierConfig:
     d_model: int = 64
     n_layers: int = 2
     pred_n_layers: int | None = None  # predictor layers; None = n_layers
+    # WS-D scaling ladder (D1.1): depth of the pretraining-only masked-latent
+    # predictor built inside VerifierModel. None = n_layers (historical
+    # behaviour); pin it (e.g. 4) on the ladder so the ~50-100M total budget
+    # holds at L (768/12) -- the module is unused during verifier training.
+    mask_pred_n_layers: int | None = None
     n_heads: int = 4
     ffn_mult: int = 2
     patch_frames: int = 3
@@ -124,6 +129,13 @@ class VerifierConfig:
             flat[k] = cfg["text_tower"][k]
         if "n_clusters" in (cfg.get("gmm", {}) or {}) and "n_clusters" in fields:
             flat["n_clusters"] = cfg["gmm"]["n_clusters"]
+        # A16-style flat "model" section (WS-D scaling ladder): wins over the
+        # encoder/predictor/text_tower sections; "training" still wins last.
+        for k in {"d_model", "n_layers", "n_heads", "ffn_mult", "patch_frames",
+                  "pred_n_layers", "mask_pred_n_layers",
+                  "disc_hidden"} & set(cfg.get("model", {}) or {}):
+            if k in fields:
+                flat[k] = cfg["model"][k]
         for k in fields & set(cfg.get("training", {}) or {}):
             flat[k] = cfg["training"][k]
         if "n_mels" in (cfg.get("frontend", {}) or {}) and "n_mels" in fields:
@@ -178,7 +190,7 @@ class VerifierModel(nn.Module):
         # same module can run the S-JEPA encoder objective later (M2).
         self.masked_predictor = MaskedLatentPredictor(
             d_model=config.d_model,
-            n_layers=config.n_layers,
+            n_layers=config.mask_pred_n_layers or config.n_layers,
             n_heads=config.n_heads,
             ffn_mult=config.ffn_mult,
             max_win=config.max_win,

@@ -98,6 +98,12 @@ def main() -> int:
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--skip-train", action="store_true")
     parser.add_argument("--output-dir", type=str, default=None)
+    parser.add_argument(
+        "--pretrained-encoder", type=str, default=None,
+        help="Initialize the encoder from an S-JEPA pretraining checkpoint "
+             "(WS-D init axis at S; EN mirror of train_verifier_exp.py)",
+    )
+    common.add_size_args(parser)
     args = parser.parse_args()
 
     out_dir = Path(args.output_dir) if args.output_dir else VERIFIER_ZH_DIR
@@ -116,6 +122,7 @@ def main() -> int:
     cfg["training"]["include_negatives"] = True
     cfg["training"]["lam_disc"] = 1.0
     cfg["lang"] = "zh"
+    common.apply_size_args(cfg, args)
     common.set_seed(int(cfg["seed"]))
 
     vocab = common.read_json(VOCAB_ZH_NM)
@@ -131,6 +138,10 @@ def main() -> int:
     vcfg.n_phonemes = len(phoneme_vocab)
     vcfg.n_chars = len(char_vocab)
     model = VerifierModel(vcfg)  # random-init encoder (p1-matched)
+    if args.pretrained_encoder:
+        pt = torch.load(args.pretrained_encoder, map_location="cpu", weights_only=False)
+        model.encoder.load_state_dict(pt["encoder"])
+        log(f"loaded pretrained encoder (step {pt.get('step')}) from {args.pretrained_encoder}")
     n_params = sum(p.numel() for p in model.parameters())
     log(f"model params: {n_params/1e6:.2f}M")
 
@@ -185,6 +196,8 @@ def main() -> int:
                 "val_auc": float(roc_auc(v["s"], v["labels"])),
                 "val_sep": float(score_separation(pos, neg))
                 if len(pos) and len(neg) else 0.0,
+                # WS-D D1.3: early-stop / convergence monitor (EN mirror).
+                "val_fpr_at_95tpr": float(fpr_at_tpr(v["s"], v["labels"], 0.95)),
             }
 
         with common.Timer() as t:
@@ -195,12 +208,18 @@ def main() -> int:
                 checkpoint_path=checkpoint,
             )
         log(f"zh training done in {t.elapsed/60:.1f} min")
+        vram_mb = (round(torch.cuda.max_memory_allocated() / 2**20, 1)
+                   if torch.cuda.is_available() else None)
+        best_val = max(hist["val_history"], key=lambda r: r.get("val_auc", 0.0),
+                      default=None)
         common.write_json(out_dir / "history.json", {
             "history": hist["history"],
             "val_history": hist["val_history"],
             "config": cfg,
             "n_params": n_params,
             "train_seconds": round(t.elapsed, 1),
+            "peak_vram_mb": vram_mb,
+            "steps_to_best_val_auc": best_val["step"] if best_val else None,
             "gpu": gpu_name,
             "lang": "zh",
             "vocab": str(VOCAB_ZH_NM),
@@ -293,6 +312,13 @@ def main() -> int:
         "meta": {
             "seed": int(cfg["seed"]), "config": cfg, "gpu": gpu_name,
             "n_params_M": round(n_params / 1e6, 2),
+            "size": {"d_model": vcfg.d_model, "n_layers": vcfg.n_layers,
+                     "n_heads": vcfg.n_heads,
+                     "pred_n_layers": vcfg.pred_n_layers or vcfg.n_layers,
+                     "mask_pred_n_layers": vcfg.mask_pred_n_layers or vcfg.n_layers,
+                     "patch_frames": vcfg.patch_frames, "ffn_mult": vcfg.ffn_mult},
+            "peak_vram_mb": (round(torch.cuda.max_memory_allocated() / 2**20, 1)
+                             if torch.cuda.is_available() else None),
             "lang": "zh", "vocab": str(VOCAB_ZH_NM),
             "train_set": "inserted_zh/train",
             "n_train_items": len(train_items), "n_gate_items": len(gate_items),
