@@ -319,6 +319,125 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 
 ---
 
+## 5b. Workstream D — Scaling Law & Representation 分析（WS-D）【使用者指示 2026-12-28】
+
+> 使用者指示 (2026-12-28)：(1) scaling law 在我們的方法成立不成立——JEPA 模型從現在大小到更大，
+> performance 是否更好？(2) data 量已足夠（學習曲線亦已排除 data scale 為 ModeB 瓶頸），
+> **模型大小**是需要探索的軸；(3) representation 能力——如何取到我們要的 feature、去掉不要的
+> ——深入研究的問題；(4) 擬定 plan 並執行，做完的部分打勾。
+> 執行平台：本地 server GPU1（2026-12-25 平台決定；GPU0 外進程絕不動）。
+
+### 背景事實（2026-12-28 實測——code/checkpoint/log 驗證，非記憶）
+- **生產 verifier = 我們自己 random-init 從頭訓的，無任何 third-party pretrain weight**：
+  ZH `verifier_zh_p1`（train_verifier_zh.py L133 "random-init encoder (p1-matched)"、docstring
+  L16-19 "the p1 reference was random-init"；5,536,097 params、4000 steps、seed 20261221、
+  inserted_zh AISHELL-based TTS、pinyin g2p、vocab core 1500 + distractors 1000 + homophone-nm）
+  ＋ EN `verifier_p1_improved`（run_v2_core.py L257 預設；5.48M；EN insertion 3000 train/1800
+  gate items、CMU/piper TTS）。架構＝我們自己的 S-JEPA/GMM-Anchored recipe 實作（log-mel →
+  frame-level Transformer + GMM anchor head + conditional predictor + phoneme/char tower + disc
+  head）；GLaS-JEPA 57M/960h（arXiv:2609.37798）是「單實驗室可行」設計先例引用、非權重來源。
+- **設計目標 vs 現實**：Appendix D 12/768 ≈ 57M encoder（實測 encoder **57.03M** 吻合）但 total
+  229M 超出 verifier 預算（~50-100M，proposal L416）→ ladder 必須固定 predictor/tower。現行
+  EXP_CONFIG＝"Scaled-down proposal Appendix D values (single-GPU budget)"：192/4/6/ffn2。
+- **尺寸階梯實測参数量**（ffn_mult=2、disc_head=True、pred_n_layers=n_layers）：192/4→total
+  5.19M（encoder 1.27M）；384/6→total 29.41M（encoder 7.26M）；768/12→total 229.46M（encoder
+  57.03M）。
+- **Representation 證據已在**（docs/archive/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md v1 ＋ Phase-1
+  快速驗證 ＋ C3.3）：D1 probe（z_W present-vs-nearmiss：test AUC 0.5389 ed-1 / 0.5775 ed-2、
+  train 0.93-1.0 過擬合）；D2-D4；ED-sweep（pred_sim 隨 ED 0.79→0.56——predictor 有用 e_h；
+  res_gap ~0.03 噪聲 0.27）；Phase-1：disc head p-vs-rest **0.744** [0.722,0.766] / p-vs-nm
+  chance（0.494-0.497）；phoneme_max 無效；CED 對比無效；C3.3：殘差 AUC 0.24-0.32 符號反轉、
+  **disc-head 0.981-0.992 carries precision**（我們自己的 P4.2）→ scaling 主軸对准 disc-head
+  路徑。RC1＝encoder 解析度不足（d_model 192/patch 3/軟接地）；方向 2a（更高解析度、~57M 內、
+  成功準則＝D1 probe＋ModeB AUC 提升）**已提案未執行**。
+- **ModeB＝rigorous negative result**（ED-sweep＋學習曲線＋probe 三重證據）：聲學全等 ed-1
+  同音詞任何聲學驗證器分不開（資訊論邊界）→ 語言上下文（v1.5 pivot：Mode A＋LM 消歧）。
+  學習曲線已排除 data scale——與使用者「data 已足夠」判斷一致。
+- **Pretrain 資產**：encoder_pretrain_116h（我們自己的資料、12k steps/14min/3.2M encoder、anchor
+  entropy 4.09 無坍塌）；encoder_pretrain_960h_crashed_step499（log：logs/pretrain_960h_v2.log、
+  待診斷）；ws4_gate_960h_s20261221-22-23（WS4 時期 encoder-checkpoint ladder、3 seeds、內容
+  待盤點）；`--pretrained-encoder` CLI 路徑已存在（train_verifier_exp.py L252-255、Phase 2）。
+- **A16_scale 軸已_declare 未 wiring**（configs/ablations.yaml：encoder_small 256/4、encoder_base
+  768/12、predictor_shallow 2、predictor_deep 12；demo pipeline 只認 training.*/gate.*/frontend.*）。
+  訓練腳本無 size flags（EXP_CONFIG 硬編碼）。
+- **現有評估基建**：gate2 三類（residual s＋disc logit＋s_contrast 之 AUC/sep/ECE/target-FPR＋
+  CAR baseline 同窗＋cross-TTS slices——train_verifier_exp.py / train_verifier_zh.py）；D1 probe
+  （experiments/diagnose_modeb.py、diagnose_modeb_edsweep.py）；harness gate（run_v2_zh.py /
+  run_v2_core.py 讀 checkpoint → disc scores → gate metrics「0.9749 家族」）；e2e（wsb/firered
+  runner 之 gate-delegation 模式）。
+
+### D0. 現狀盤點（已完成——打勾；細節見上方背景事實）
+- [x] D0.1 架構＋參數量確認：生產 192/4 ≈ 5.5M random-init（自訓、無 third-party weights）；
+      設計 12/768 encoder＝57.03M 實測吻合；total 預算 50-100M → predictor 需固定
+- [x] D0.2 Data 盤點：EN 3000 train/1800 gate items（CMU/piper TTS）；ZH inserted_zh（AISHELL-
+      based TTS、pinyin）；pretrain segments 9h/116h/960h（crashed step499）；學習曲線已排除
+      data scale（ModeB）——「data 已足夠」與現有證據一致
+- [x] D0.3 現有 representation 診斷：D1-D4＋ED-sweep＋Phase-1 快速驗證（disc/phoneme_max/CED）
+      ＋C3.3（disc-head carries precision 0.981-0.992、殘差符號反轉）——ModeB 負結果三重證據
+- [x] D0.4 現有 gate 基線：ZH harness AUC 0.9749/FPR@95T 0.1125/ECE iso 0.0466（jepa_utt_n100）；
+      EN 診斷 gate2 disc p-vs-rest 0.744 [0.722,0.766]；residual s 0.5462；CAR 0.5994
+- [x] D0.5 A16_scale 已declare未wiring；訓練腳本無 size flags；--pretrained-encoder 路徑存在
+      （我們自己的 116h pretrain 可用）
+- [x] D0.6 N-sweep（WS4）：distractor 數 scaling 已完成（不同軸）；ws4_gate_960h_s* encoder-
+      checkpoint ladder 存在（內容 D1.6 盤點）
+
+### D1. Scaling 實驗設計＋wiring
+- [ ] D1.1 尺寸階梯定案：S=192/4（5.2M 現行）→ M=384/6（29.4M）→ L=768/12（encoder 57M）；
+      **predictor/tower 固定**（pred_n_layers=4 生產值或 bottleneck）守 total 50-100M 預算——
+      輸出各級精確参数表；次軸：patch_frames 3→1（RC1 解析度）、predictor 深度（A16）
+- [ ] D1.2 訓練腳本 size wiring：train_verifier_exp.py＋train_verifier_zh.py 加
+      --d-model/--n-layers/--n-heads/--pred-n-layers/--patch-frames（或 --config override）；
+      A16 model.* → VerifierConfig 接通；unit tests
+- [ ] D1.3 Data-fixed 協議：EN 固定 3000/1800 items、ZH 固定 inserted_zh train/gate（所有 level
+      同 items）；seeds ≥3（Gate 4/A18：20261221-22-23）；steps 固定 4000（生產值）＋early stop
+      val_fpr_at_95tpr；**init 軸**：random vs 我們自己的 116h pretrain（--pretrained-encoder）
+- [ ] D1.4 評估協議：(a) gate2 三類（residual＋disc＋contrast AUC/sep/ECE/target-FPR/cross-TTS
+      ——现有 harness）；(b) D1 probe（diagnose_modeb.py）；(c) harness gate 重打分（run_v2_zh/
+      run_v2_core → disc scores → AUC/FPR@95T/ECE——0.9749 家族）；(d) e2e spot（anchor track
+      N=100 ≥1 seed——wsb delegation 模式）；(e) 訓練成本（time/VRAM/steps）
+- [ ] D1.5 預註冊判據：scaling 成立＝L vs S：disc p-vs-rest AUC ≥+0.01 OR harness AUC
+      ≥+0.005 OR D1 probe ed-2 AUC ≥+0.03，且 ECE iso <0.05 且 ModeA 無回退；plateau＝所有 Δ
+      在 3-seed CI 內；negative＝退化。誠實 scope：ModeB ed-1 聲學全等＝資訊論邊界（scaling
+      不能修）；ceiling effect（0.9749 已高）如實面對
+- [ ] D1.6 ws4_gate_960h_s* 盤點＋960h crash 診斷（logs/pretrain_960h_v2.log）——決定 960h
+      pretrain-init 軸可行性（或先用 116h）
+
+### D2. Scaling 執行（GPU1）
+- [ ] D2.1 S 級基線重跑（3 seeds、現行 config——新協議基線；現有 p1 為單 seed 診斷）
+- [ ] D2.2 M 級（384/6、3 seeds × {random, 116h pretrain}）
+- [ ] D2.3 L 級（768/12＋predictor 固定、3 seeds × {random, pretrain}；VRAM/time 先估——bf16；
+      **cost-first scoping**：各 run 時間估算後決定完整 grid vs 縮小 grid，縮小決定預註冊在 notes）
+- [ ] D2.4 各級全評估（D1.4）→ scaling curves（size × {gate2 disc AUC、harness AUC、D1 probe
+      AUC、ECE、cost}）
+- [ ] D2.5 解析度軸：最佳 level 上 patch_frames 3→1（RC1）——D1 probe＋gate metrics
+- [ ] D2.6 分析：單調性/plateau/拐點＋compute-performance tradeoff＋pretrain-init 效應＋
+      誠實結論（成立/plateau/negative）
+
+### D3. Representation 分析（取我們要的 feature、去掉不要的）
+- [ ] D3.1 Probe battery _extend：linear probe 目標＝{presence (p-vs-rest)、nearmiss 可分性
+      （ED 1-5）、speaker/TTS backend 洩漏、SNR/channel}——captured vs rejected；cross-voice
+      holdout slices（separation_cross_tts 已在 gate2——extend 到 probe 層）；layer-wise probe
+      （哪一層帶信號→RC1 解析度問題）
+- [ ] D3.2 Attribution：disc head 輸入 occlusion/gradient——哪些表徵維度驅動 presence 決策
+      （disc-head carries precision 0.981-0.992——其輸入空間＝「要的 feature」）
+- [ ] D3.3 Anchor 分析：GMM entropy/utilization（觀測 3.93-4.0）＋A15 軸（n_clusters
+      16/64/128/none）——anchor capacity vs collapse vs 表徵結構
+- [ ] D3.4 Nuisance 移除實驗（若 D3.1 顯示 speaker/TTS 洩漏）：adversarial removal 或 feature
+      selection → 重訓 → gate metrics 變化——字面的「去掉不要的 feature」
+- [ ] D3.5 ModeB 邊界在更大 sizes 複驗：M/L 是否擠出 ed-2+ 信號（ed-2 微可分 0.5775）？
+      ed-1 全等邊界維持（誠實）
+- [ ] D3.6 Representation engineering follow-up（若 D3.4 正面）：winning manipulation 整合進
+      生產 gate；否則負結果存檔
+
+### D4. 報告與論文整合
+- [ ] D4.1 Scaling law findings 節（成立/plateau/negative＋curves＋cost 表）
+- [ ] D4.2 Representation 分析節（captured/rejected features——supports「why the gate works」
+      ＋模糊性保留敘事）
+- [ ] D4.3 圖表 → report（§ 新節）＋ paper analysis 節
+- [ ] D4.4 Plan 打勾＋誠實邊界總結
+
+---
+
 ## 6. 算力與 GPU 使用策略（nano4 H200 — 現行）
 
 > **算力已迁移至 nano4**（NCHC 晶創26：每節點 8× NVIDIA **H200 141GB VRAM**、112 CPUs、~1.9TB RAM；Slurm 排程、account `MST114506`、分區 `dev`(1h)/`8gpus`(2d)/`16gpus`(2d)、149 節點）。
