@@ -414,16 +414,28 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       誠實結論（成立/plateau/negative）
 
 ### D3. Representation 分析（取我們要的 feature、去掉不要的）
-- [ ] D3.1 Probe battery _extend：linear probe 目標＝{presence (p-vs-rest)、nearmiss 可分性
-      （ED 1-5）、speaker/TTS backend 洩漏、SNR/channel}——captured vs rejected；cross-voice
-      holdout slices（separation_cross_tts 已在 gate2——extend 到 probe 層）；layer-wise probe
-      （哪一層帶信號→RC1 解析度問題）
+> 使用者定義 (2026-12-28)：「我們要的」＝**context＋語音所代表的文字資訊**（linguistic/text
+> content）；「不要的」＝speaker/TTS 音色、channel、SNR/noise 等聲學 nuisance。方向：表徵保留
+> context＋文字內容、抑制 nuisance 洩漏——v1.5 pivot 哲學（聲學全等邊界由語言 context 解決、
+> 不追聲學細節）的 representation 層落地。
+- [ ] D3.1 Probe battery extension：linear probe 目標＝{presence (p-vs-rest)、nearmiss 可分性
+      （ED 1-5）、**context 可解性、phoneme/syllable/word identity（文字內容）**、speaker/TTS
+      backend 洩漏、SNR/channel}——captured vs rejected（**保留軸＝context＋文字內容；抑制軸＝
+      nuisance 洩漏**——headline metric＝content captured-AUC vs nuisance leakage-AUC）；
+      cross-voice holdout slices（separation_cross_tts 已在 gate2——extend 到 probe 層）；
+      layer-wise probe（哪一層帶信號→RC1 解析度問題）；Agent A 的 verifier_scale_* checkpoint
+      出現後對其跑同一 battery（scaling × captured/rejected——size 是否增加內容捕捉、減少
+      nuisance 洩漏）
 - [ ] D3.2 Attribution：disc head 輸入 occlusion/gradient——哪些表徵維度驅動 presence 決策
-      （disc-head carries precision 0.981-0.992——其輸入空間＝「要的 feature」）
+      （disc-head carries precision 0.981-0.992——其輸入空間＝「要的 feature」；对照使用者
+      定義：輸入中 context/文字內容維度 vs nuisance 維度的貢獻比）
 - [ ] D3.3 Anchor 分析：GMM entropy/utilization（觀測 3.93-4.0）＋A15 軸（n_clusters
       16/64/128/none）——anchor capacity vs collapse vs 表徵結構
-- [ ] D3.4 Nuisance 移除實驗（若 D3.1 顯示 speaker/TTS 洩漏）：adversarial removal 或 feature
-      selection → 重訓 → gate metrics 變化——字面的「去掉不要的 feature」
+- [ ] D3.4 Nuisance 移除實驗（若 D3.1 顯示 speaker/TTS 洩漏）：adversarial speaker-invariance
+      （gradient reversal on nuisance probes）或 nuisance-subspace projection 或
+      speaker-invariance contrast（同文字跨 voice 拉近、不同文字推開）→ 重訓 → gate metrics＋
+      probe battery 變化——目標函數＝maximize context/text capture、minimize nuisance leakage
+      （使用者的「去掉不要的」之 representation 層落地）
 - [ ] D3.5 ModeB 邊界在更大 sizes 複驗：M/L 是否擠出 ed-2+ 信號（ed-2 微可分 0.5775）？
       ed-1 全等邊界維持（誠實）
 - [ ] D3.6 Representation engineering follow-up（若 D3.4 正面）：winning manipulation 整合進
