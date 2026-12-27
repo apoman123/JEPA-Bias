@@ -1000,3 +1000,8 @@ trainmod VRAM peak not observed (stage finished between runs 5 and 6).
   `d9a4b6e` (run 34) + `54a0753` (run 35), still unpushed; parent please
   `git -C /home/apoman123/JEPA-Bias push origin main` (this entry adds one
   more on top). Untracked parent scratch left alone.
+
+## 2026-12-27 08:05 CST — monitoring backstop run 37 (jarvis)
+- Check: no `run_afgbias*` processes; GPU1 idle (2 MiB); GPU0 foreign serve untouched (63 GiB, 0%).
+- Both AFG tracks confirmed FINAL in logs: zh log ends with deviation summary; en log ends `analyze: wrote comparison_en_scale.md/.csv (105 rows)`. Artifact dirs `afgbias_firered/`, `afgbias_en/`, `afgbias_baseline/` present.
+- No intervention. Git: still 3 ahead of origin (d9a4b6e, 54a0753, 11ac580) + this entry pending parent push.
