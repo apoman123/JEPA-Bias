@@ -583,8 +583,11 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 > constrained boosting、B1.2 AED dyn_vocab（FireRedASR-AED 取得＋wiring＋attribution 驗證）。
 > **Phase 2（Agent A 夜間 runs 完成、估今晚 ~21:00-24:00）**：L-cell harness metrics at L＋
 > M/L 960h size-matched init axis＋cross-TTS guard → 折入 D4 各節（report 更新輪）。
-> **Phase 3**：final integration——全部結果 → report §H＋paper analysis 節；D4.4 打勾＋
-> 誠實邊界總結。
+> **Phase 3**：final integration——全部結果折入 report §H/§I pending cells＋D4.4 打勾＋誠實
+> 邊界總結。**論文撰寫延後（用戶指示 2026-12-28：所有實驗做完再寫論文——先決定放什麼/不放
+> 什麼）**：A 夜間 runs＋C follow-ups＋D plan 剩餘全部完成後，先做 paper content selection
+> （與用戶對齊取捨），再動筆論文本體；docs/PAPER_ANALYSIS_SCALING_REPRESENTATION.md 等現有
+> 文件視為 working material（數字可追溯、供論文取用）、非最終論文文本。
 > **GPU 規則（所有 agents）**：GPU 工作前必查 nvidia-smi/ps；A 的 M/L 960h pretrain＝VRAM
 > 飽和（standing 使用者指示）→ 重Allocation 延後；light probes ≤10GB 当 used <60GB 可行；
 > 重訓 ≥20GB 当 used <40GB 且無 pretrain 在跑。禁止長 sleep 乾等——被阻擋者先做其他項目、
