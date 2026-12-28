@@ -321,9 +321,64 @@ def test_crc_monotone_select_basic():
     loss += rng.random((n, lam)) * 0.001
     out = crc_monotone_select(loss, 0.05)
     assert out["feasible"] is True
-    assert out["lambda_index"] == 0  # first column under alpha
+    assert out["lambda_index"] == 0  # first column under CRC threshold
+    assert out["crc_threshold"] == pytest.approx(0.05 - 1 / (n + 1))
     out2 = crc_monotone_select(loss, 0.005)
-    assert out2["feasible"] is False  # abstain: nothing under alpha
+    assert out2["feasible"] is False  # abstain: nothing under alpha - 1/(n+1)
+
+
+def test_crc_offset_rejects_empirical_feasible_candidate():
+    """CRC offset pins semantics: risk_hat in (alpha - 1/(n+1), alpha]
+    is empirically feasible but must NOT be selected by CRC."""
+    n = 99
+    # Column 0 risk = 0.045: <= alpha=0.05 empirically, but > 0.05 - 1/100.
+    loss = np.full((n, 3), 0.5)
+    loss[:, 0] = 0.045
+    loss[:, 1] = 0.01
+    out = crc_monotone_select(loss, 0.05)
+    assert out["feasible"] is True
+    assert out["lambda_index"] == 1  # skips the empirically-feasible col 0
+    assert out["risk_hat"] == pytest.approx(0.01)
+    # And when only the empirically-feasible column exists, CRC abstains.
+    out2 = crc_monotone_select(loss[:, :1], 0.05)
+    assert out2["feasible"] is False and out2["lambda_index"] is None
+
+
+def test_crc_below_granularity_floor_abstains():
+    """alpha < 1/(n+1) -> crc_threshold < 0 -> no candidate certifiable."""
+    out = crc_monotone_select(np.zeros((10, 3)), 0.05)  # 1/11 > 0.05
+    assert out["feasible"] is False
+
+
+def test_ltt_fixed_sequence_descending_equivalence():
+    """LTT selection == descending fixed-sequence: test largest t first,
+    stop at first failure; selected set is the upper set {p <= delta}."""
+    rng = np.random.default_rng(21)
+    for _ in range(10):
+        cal_s = rng.random(400)
+        cal_l = (rng.random(400) < 0.5).astype(np.int64)
+        cal_s[cal_l == 1] += 0.5
+        out = ltt_threshold(cal_s, cal_l, 0.01, delta=0.05)
+        if not out["feasible"]:
+            continue
+        # Recompute p(t) descending: first failure must be the candidate
+        # just below the selected threshold (or none above it passes).
+        neg = np.sort(cal_s[cal_l == 0])
+        m = len(neg)
+        cdf = binomial_cdf_upto(m, m, 0.01)
+        cands = np.unique(cal_s[cal_l == 0])
+        p_by_t = cdf[m - np.searchsorted(neg, cands, side="left")]
+        # Descending: accept while p <= delta, stop at first failure.
+        accepted = []
+        for t, p in zip(cands[::-1], p_by_t[::-1]):
+            if p <= 0.05:
+                accepted.append(t)
+            else:
+                break
+        assert accepted and min(accepted) == pytest.approx(out["threshold"])
+        # Ascending first-feasible gives the same smallest t (upper set).
+        assert float(cands[np.argmax(p_by_t <= 0.05)]) == pytest.approx(
+            out["threshold"])
 
 
 def test_crc_shape_guard():
@@ -351,6 +406,10 @@ def test_mc_conformal_coverage_helper():
     out = mc_conformal_coverage(m_cal=400, m_test=1500, target_fpr=0.01,
                                 tie_frac=0.0, n_rep=120, seed=11)
     assert out["fa_rate_mean"] <= out["tie_aware_bound"] + 0.005
+    # New diagnostic replaces within_bound_frac: within 2 SE of the bound
+    # (sampling-noise statement, not a per-replicate guarantee).
+    assert "within_bound_frac" not in out
+    assert 0.0 <= out["within_sampling_error_frac"] <= 1.0
     out_t = mc_conformal_coverage(m_cal=400, m_test=1500, target_fpr=0.01,
                                   tie_frac=0.0225, n_rep=120, seed=12,
                                   rule="rank")

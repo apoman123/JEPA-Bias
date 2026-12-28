@@ -245,6 +245,9 @@ def _b(name, venue, year, route, tier, code_status, url=None, reported=None, not
 
 BASELINES: tuple[BaselineSpec, ...] = (
     # ---- Tier 1: rerun (public code) -------------------------------------
+    # NOTE: X-LANCE below was demoted to tier=3 (cite-only, 2026-12-28);
+    # it is listed here only for historical ordering -- do not treat its
+    # position in this section as Tier-1 status.
     _b("CTC-WS", "Interspeech 2024", 2024, "ctc_word_spotting", 1, "public",
       url="https://github.com/NVIDIA/NeMo",
       reported="分數比對壓制 false accept、免重訓 ⚠ 不可比",
@@ -319,9 +322,11 @@ BASELINES: tuple[BaselineSpec, ...] = (
             "arXiv:2505.23077 metadata matches the citation block (Lin/Huang/Ren/Yang/Xie ✓; "
             "docs/DVPA_ARM_NOTES.md numbers match the abstract verbatim)。統一 harness 臂 "
             "dvpa_conf_gate 實作 §2.3 confidence-activated decoding（EN track；frozen-backbone "
-            "適配——§2.1-2.2 trained bias module 不可在凍結骨幹下重現，偏差 D1-D4 見 "
-            "src/jepa_bias/integration/dyn_vocab.py + docs/DVPA_ARM_NOTES.md；registry 舊註 "
-            "'D1-D3' 已修正為 D1-D4——actuation deviation 為 D4）。B1.2 (AED)  coordination: "
+            "適配——§2.1-2.2 trained bias module 不可在凍結骨幹下重現，偏差 D1-D3 + "
+            "unnumbered actuation deviation 見 "
+            "src/jepa_bias/integration/dyn_vocab.py + docs/DVPA_ARM_NOTES.md"
+            "（dyn_vocab.py 只編號 D1-D3，actuation deviation 未編號）。"
+            "B1.2 (AED)  coordination: "
             "dyn_vocab.py 的 span-boost 路徑是 JEPA-Bias 自己的 CTC/AED injection 路徑"
             "（proposal §4.3 path b），非 DVPA paper 机制——DVPA attribution 只涵蓋 §2.3 "
             "activation 臂；AED wiring 文件必須維持此區分。ZH track 阻塞於中文 CTC "

@@ -189,6 +189,10 @@ def main() -> int:
                 "first_pass": "pivot_e2e/cache/hyps_b0_{set}_n{k}__v2.json",
             },
             "fuzzy_rule": "edit_distance <= 1 for len(word) >= 5 else exact",
+            "sweep_note": "IN-SAMPLE tradeoff illustration: sweep thresholds "
+                          "are quantiles of the eval anti pool, FA reported "
+                          "on the same pool (optimistic). Headline rests on "
+                          "the deploy-threshold table (ctc_hybrid.json).",
         },
         "by_seed_n": {},
         "sweep": [],
@@ -252,6 +256,10 @@ def main() -> int:
             log(f"seed={seed} N={n_bias}: done (k={k_pos}/{k_anti})")
 
     # ---- threshold sweep (tradeoff curves), pooled over seeds ------------
+    # IN-SAMPLE: thresholds are quantiles of the EVAL anti pool itself,
+    # then FA is reported on that same pool -- optimistic by construction.
+    # Illustration only; the headline rests on the deploy-threshold table
+    # above (threshold from ctc_hybrid.json, independent of this pool).
     # True hotword = index 0 of each pos bias list (build_bias_lists protocol;
     # verified per cell by true_word_at_index0 above).
     anti_pool: list[float] = []
@@ -345,7 +353,9 @@ def main() -> int:
             f"{twh.get('ctc_notfp')} | "
             f"{d['anti']['item_any_fire_rate']['ctc']} | "
             f"{d['anti']['item_any_fire_rate']['and']} |")
-    lines.append("\n## Threshold sweep (pooled seeds; mean per seed-N cell)\n")
+    lines.append("\n## Threshold sweep — IN-SAMPLE tradeoff illustration "
+                 "(thresholds derived from the eval anti pool, FA reported "
+                 "on the same pool; optimistic by construction)\n")
     lines.append("| q | thr | recall ctc | recall fp_fuzzy | recall ctc&fp | "
                  "recall ctc&¬fp | anti item FA ctc | anti item FA ctc&fp | "
                  "anti cand FPR ctc |")

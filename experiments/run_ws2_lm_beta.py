@@ -13,14 +13,18 @@ Audit §2.1 faithful-version requirements addressed here:
       anti_false_accept, tie-break f1), per-beta curve saved.
   (c) "Magnitude-match (alpha=4 for all arms) or report
       recall-vs-false-accept curves per method instead of single
-      points." -- BOTH: (i) the selection curve gives per-beta
-      recall-vs-FA; (ii) a full-protocol magnitude-matched run at
-      beta=4.0 (= ALPHA_GATE_DEFAULT, the magnitude every gated arm
-      injects at) over N in {0,100,500,1000,2000}, seed 20261221,
-      compared against the recorded beta=8.0 ws2 results and the jepa
-      gates. Decode caches follow the ws2 ``ws2lm`` naming (beta in the
-      cache key) so existing beta=8 caches hit for free and no other
-      arm's cache is touched.
+      points." -- BOTH, with the magnitude-match claim stated
+      precisely: this is a MAXIMUM-magnitude match (beta_max = alpha).
+      LM arms inject ``beta * w(word)`` with ``w in [0.05, 1]``
+      (ws2_arms.lm_rel_weights), so the effective magnitude is
+      ``beta * w <= alpha`` and only the maximum (w=1 words) matches
+      the uniform alpha=4 injected by gated/always_boost arms. At
+      N=0 the single-word list forces w=1, so any beta=alpha equality
+      there is arithmetically forced, not evidence. The full stage
+      therefore reports the mean effective magnitude (beta * w,
+      averaged over all bias-list words) per N alongside recall/FA.
+      Selection replicates over >=2 seeds via --select-seeds (Wave 2
+      GPU run; see stage_select).
 
 Stages:
   select  anti-inclusive beta grid on the subset (light).
@@ -92,8 +96,7 @@ def _en_ctx(args: argparse.Namespace) -> dict:
     return ctx
 
 
-def stage_select(args: argparse.Namespace) -> int:
-    ctx = _en_ctx(args)
+def _select_one_seed(ctx: dict, select_seed: int, args) -> dict:
     asr, vocab, lm = ctx["asr"], ctx["vocab"], ctx["lm_scores"]
     pos_items = ctx["pos_items"][:SELECT_N_POS]
     anti_items = ctx["anti_items"][:SELECT_N_ANTI]
@@ -103,19 +106,19 @@ def stage_select(args: argparse.Namespace) -> int:
     anti_refs = ctx["anti_refs"][:SELECT_N_ANTI]
     from run_e2e import build_bias_lists
     bias_pos = build_bias_lists(pos_items, vocab, SELECT_N_BIAS,
-                                seed=SELECT_SEED)
+                                seed=select_seed)
     bias_anti = build_bias_lists(anti_items, vocab, SELECT_N_BIAS,
-                                 seed=SELECT_SEED + 1)
+                                 seed=select_seed + 1)
     hyps_pos0 = rpe.first_pass_hypotheses(asr, pos_w,
                                           f"b0_pos_n{SELECT_N_POS}__v2")
     hyps_anti0 = rpe.first_pass_hypotheses(asr, anti_w,
                                            f"b0_anti_n{SELECT_N_ANTI}__v2")
-    log(f"select subset: {SELECT_N_POS} pos / {SELECT_N_ANTI} anti, "
-        f"n_bias={SELECT_N_BIAS}, grid={BETA_GRID}")
+    log(f"select seed={select_seed}: {SELECT_N_POS} pos / "
+        f"{SELECT_N_ANTI} anti, n_bias={SELECT_N_BIAS}, grid={BETA_GRID}")
     results: dict = {"meta": {
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "n_pos": SELECT_N_POS, "n_anti": SELECT_N_ANTI,
-        "n_bias": SELECT_N_BIAS, "seed": SELECT_SEED,
+        "n_bias": SELECT_N_BIAS, "seed": select_seed,
         "grid": list(BETA_GRID),
         "criterion": "hotword_f1 - anti_false_accept (tie-break f1) -- "
                      "anti-inclusive subset (audit §2.1(b)); incumbent was "
@@ -127,9 +130,9 @@ def stage_select(args: argparse.Namespace) -> int:
         ww_anti = [ws2.lm_rel_weights(bl, lm) for bl in bias_anti]
         # Selection-subset caches are namespaced by n_bias=50 (no collision
         # with the harness N sweep).
-        hp = _ws2_hyps_cache(asr, SELECT_SEED, SELECT_N_BIAS, "pos", pos_w,
+        hp = _ws2_hyps_cache(asr, select_seed, SELECT_N_BIAS, "pos", pos_w,
                              bias_pos, beta, ww_pos, hyps_pos0, args.no_cache)
-        ha = _ws2_hyps_cache(asr, SELECT_SEED, SELECT_N_BIAS, "anti", anti_w,
+        ha = _ws2_hyps_cache(asr, select_seed, SELECT_N_BIAS, "anti", anti_w,
                              bias_anti, beta, ww_anti, hyps_anti0,
                              args.no_cache)
         m_pos = rpe.evaluate_block("grid", pos_refs, hp, pos_items, bias_pos,
@@ -144,21 +147,89 @@ def stage_select(args: argparse.Namespace) -> int:
                "b_wer": m_pos.get("b_wer"),
                "criterion": round(key[0], 6)}
         results["by_beta"].append(row)
-        log(f"beta={beta}: F1={row['f1']} recall={row['recall']} "
-            f"anti_fa={row['anti_fa']} b_wer={row['b_wer']}")
+        log(f"seed={select_seed} beta={beta}: F1={row['f1']} "
+            f"recall={row['recall']} anti_fa={row['anti_fa']} "
+            f"b_wer={row['b_wer']}")
         if best is None or key > best[0]:
             best = (key, beta)
     results["selected_beta"] = float(best[1])
     results["selected_at_grid_boundary"] = bool(best[1] == max(BETA_GRID))
+    return results
+
+
+def stage_select(args: argparse.Namespace) -> int:
+    """Beta selection over >=1 seeds (Wave 2: pass --select-seeds with
+    >=2 seeds). Single-seed behaviour is unchanged (select.json in the
+    per-seed format). With multiple seeds, writes per-seed detail to
+    select_replication.json and an aggregate select.json (mean curve +
+    consensus selected_beta = modal per-seed selection, ties broken by
+    mean criterion) so stage_full/_render_summary keep working."""
+    ctx = _en_ctx(args)
+    seeds = getattr(args, "select_seeds", None) or [SELECT_SEED]
+    per_seed = [_select_one_seed(ctx, s, args) for s in seeds]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    (OUT_DIR / "select.json").write_text(json.dumps(results, indent=1))
+    if len(seeds) == 1:
+        (OUT_DIR / "select.json").write_text(json.dumps(per_seed[0], indent=1))
+        rows = per_seed[0]["by_beta"]
+        import csv
+        with open(OUT_DIR / "beta_curve.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+            w.writeheader()
+            w.writerows(rows)
+        log(f"selected beta={per_seed[0]['selected_beta']} "
+            f"(boundary={per_seed[0]['selected_at_grid_boundary']})")
+        return 0
+    # Replication aggregate.
+    from collections import Counter
+    counts = Counter(r["selected_beta"] for r in per_seed)
+    top = counts.most_common()
+    winners = [b for b, c in top if c == top[0][1]]
+    if len(winners) == 1:
+        consensus = winners[0]
+    else:  # tie in vote counts: break by mean criterion at each candidate
+        def _mean_crit(b):
+            return float(np.mean([next(r for r in ps["by_beta"]
+                                        if r["beta"] == b)["criterion"]
+                                   for ps in per_seed]))
+        consensus = max(winners, key=_mean_crit)
+    mean_rows = []
+    for beta in BETA_GRID:
+        rs = [next(r for r in ps["by_beta"] if r["beta"] == beta)
+              for ps in per_seed]
+        mean_rows.append({"beta": beta,
+                          "f1": round(float(np.mean([r["f1"] for r in rs])), 6),
+                          "recall": round(float(np.mean([r["recall"] for r in rs])), 6),
+                          "anti_fa": round(float(np.mean([r["anti_fa"] for r in rs])), 6),
+                          "b_wer": round(float(np.mean([r["b_wer"] for r in rs])), 6)
+                          if all(r.get("b_wer") is not None for r in rs) else None,
+                          "criterion": round(float(np.mean([r["criterion"] for r in rs])), 6)})
+    aggregate = {"meta": {"created_utc": datetime.now(timezone.utc).isoformat(),
+                          "seeds": seeds, "n_pos": SELECT_N_POS,
+                          "n_anti": SELECT_N_ANTI, "n_bias": SELECT_N_BIAS,
+                          "grid": list(BETA_GRID),
+                          "replication": True,
+                          "consensus": "modal per-seed selected_beta; "
+                                       "vote ties broken by mean criterion"},
+                 "by_beta": mean_rows,
+                 "selected_beta": float(consensus),
+                 "selected_at_grid_boundary": bool(consensus == max(BETA_GRID)),
+                 "by_seed": [{"seed": ps["meta"]["seed"],
+                              "selected_beta": ps["selected_beta"],
+                              "selected_at_grid_boundary":
+                                  ps["selected_at_grid_boundary"]}
+                             for ps in per_seed]}
+    (OUT_DIR / "select.json").write_text(json.dumps(aggregate, indent=1))
+    (OUT_DIR / "select_replication.json").write_text(
+        json.dumps({"seeds": seeds, "consensus_beta": float(consensus),
+                    "per_seed": per_seed}, indent=1))
     import csv
     with open(OUT_DIR / "beta_curve.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(results["by_beta"][0].keys()))
+        w = csv.DictWriter(f, fieldnames=list(mean_rows[0].keys()))
         w.writeheader()
-        w.writerows(results["by_beta"])
-    log(f"selected beta={best[1]} "
-        f"(boundary={results['selected_at_grid_boundary']})")
+        w.writerows(mean_rows)
+    log(f"replication: per-seed "
+        f"{[(ps['meta']['seed'], ps['selected_beta']) for ps in per_seed]} "
+        f"-> consensus beta={consensus}")
     return 0
 
 
@@ -215,6 +286,12 @@ def stage_full(args: argparse.Namespace) -> int:
         for beta in betas:
             ww_pos = [ws2.lm_rel_weights(bl, lm) for bl in bias_pos]
             ww_anti = [ws2.lm_rel_weights(bl, lm) for bl in bias_anti]
+            # Mean effective magnitude: mean of beta * w(word) over every
+            # bias-list word (pos + anti). This is <= beta (w <= 1) and
+            # is the quantity comparable to uniform-alpha arms; beta is
+            # only the maximum.
+            _eff = [beta * w for ww in (*ww_pos, *ww_anti) for w in ww.values()]
+            mean_eff_mag = round(float(np.mean(_eff)), 6) if _eff else None
             hp = _ws2_hyps_cache(asr, seed, n_bias, "pos", pos_w, bias_pos,
                                  beta, ww_pos, hyps_pos0, args.no_cache)
             ha = _ws2_hyps_cache(asr, seed, n_bias, "anti", anti_w,
@@ -225,6 +302,9 @@ def stage_full(args: argparse.Namespace) -> int:
                                    ha, anti_items, bias_anti, None)
             block[f"beta_{beta:g}"] = {k: v for k, v in b.items()
                                        if k != "per_item"}
+            # Maximum-magnitude match only: record the mean effective
+            # magnitude (beta * w) so beta=alpha is not read as uniform.
+            block[f"beta_{beta:g}"]["mean_effective_magnitude"] = mean_eff_mag
             log(f"full N={n_bias} beta={beta}: recall={b['hotword_recall']} "
                 f"anti_fa={b['anti_false_accept']} f1={b['hotword_f1']}")
         results["by_n"][str(n_bias)] = block
@@ -268,16 +348,24 @@ def _render_summary(full: dict) -> None:
                          f"{r['criterion']} |")
         lines.append(f"\nselected beta = {sel['selected_beta']:g} "
                      f"(grid boundary: {sel['selected_at_grid_boundary']})")
+        if sel.get("meta", {}).get("replication"):
+            lines.append(" (replication consensus over seeds "
+                         f"{sel['meta'].get('seeds')}: "
+                         f"{sel.get('by_seed')})")
         lines.append("")
-    lines += ["## Full-protocol runs (seed in meta)", "",
+    lines += ["## Full-protocol runs (seed in meta) -- maximum-magnitude "
+              "match only (beta_max = alpha; mean_effective_magnitude = "
+              "mean of beta*w over bias-list words)", "",
               "| N | beta | recall | F1 | anti_fa | b_wer | u_wer | "
-              "overall_wer |", "|---|---|---|---|---|---|---|---|"]
+              "overall_wer | mean_effective_magnitude |",
+              "|---|---|---|---|---|---|---|---|---|"]
     for n_s, block in full["by_n"].items():
         for bkey, b in block.items():
             lines.append(f"| {n_s} | {bkey} | {b.get('hotword_recall')} | "
                          f"{b.get('hotword_f1')} | "
                          f"{b.get('anti_false_accept')} | {b.get('b_wer')} | "
-                         f"{b.get('u_wer')} | {b.get('overall_wer')} |")
+                         f"{b.get('u_wer')} | {b.get('overall_wer')} | "
+                         f"{b.get('mean_effective_magnitude')} |")
     comp = full.get("comparison_recorded_arms", {})
     if comp:
         lines += ["", "## Comparison vs recorded arms (same seed)", "",
@@ -307,8 +395,13 @@ def main() -> int:
                          "(merge semantics: existing rows preserved)")
     ap.add_argument("--full-n-sweep", default="",
                     help="comma-separated N override for --stage full")
+    ap.add_argument("--select-seeds", default="",
+                    help="comma-separated >=2 seeds for --stage select "
+                         "replication (Wave 2); default: single SELECT_SEED")
     args = ap.parse_args()
     args.seeds = [int(s) for s in args.seeds.split(",")]
+    args.select_seeds = ([int(s) for s in args.select_seeds.split(",")]
+                         if args.select_seeds else None)
     args.tag = "ws2lm-beta"
     if args.stage in ("select", "all"):
         stage_select(args)

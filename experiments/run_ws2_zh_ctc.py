@@ -35,8 +35,9 @@ This runner wires the zh side with the SAME disciplines as the EN arms:
     the harness convention, ``evaluate_block_zh``, comparison vs the
     recorded zh arms.
 
-Frozen-backbone deviations for the DVPA arm follow DVPA_ARM_NOTES.md
-D1-D4 (the zh spotter is an off-the-shelf CTC model, same role as D1).
+Frozen-backbone deviations for the DVPA arm follow dyn_vocab.py
+D1-D3 + the unnumbered actuation deviation (the zh spotter is an
+off-the-shelf CTC model, same role as D1).
 
 Run (server): CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python
 experiments/run_ws2_zh_ctc.py --stage all --seeds 20261221
@@ -157,17 +158,16 @@ def stage_cal(args: argparse.Namespace) -> int:
     log(f"blank_id={blank_id}; vocab={len(vocab_chars)}")
 
     # --- sanity: blank-scan decode CER on a few cal items ---------------
-    # NOTE (2026-12-28 diagnostic, experiments/_diag_blank_scan.py): this
-    # scan is only identifiable for candidate blanks that actually appear
-    # in the argmax stream -- xlsr-53's argmax is dominated by <pad>(0)
-    # (317/344 frames on the probe item) while <s>(1)/</s>(2) essentially
-    # never occur, so blanks 1/2 collapse identically and the scan cannot
-    # discriminate them. The load-bearing validation is therefore
-    # resolve_blank_id (<pad> convention, same as the EN 960h spotter) +
-    # the gate sanity/control AUCs below (a wrong blank scrambles the
-    # Viterbi alignment scores and collapses the AUCs). CER here uses
-    # proper Levenshtein (the first version was position-based and
-    # overstated errors after any insertion offset).
+    # NOTE: this scan is UNIDENTIFIABLE for blank identity. The argmax
+    # stream essentially never emits <s>(1)/</s>(2) (317/344 frames are
+    # <pad>(0) on the probe item), so blanks 1/2 collapse identically
+    # and the scan cannot discriminate them. Blank identity is therefore
+    # UNTESTED here: blank_id is the resolve_blank_id (<pad> convention,
+    # same as the EN 960h spotter), validated only indirectly via the
+    # gate sanity/control AUCs and e2e gains below (a wrong blank
+    # scrambles the Viterbi alignment scores and collapses the AUCs).
+    # The scan must never override the convention: only a uniquely
+    # best, strictly-separated CER could do that.
     from jepa_bias.integration.dyn_vocab import ctc_greedy_decode
 
     def _levenshtein(a: str, b: str) -> int:
@@ -206,12 +206,19 @@ def stage_cal(args: argparse.Namespace) -> int:
             errs += _levenshtein(hyp_c, ref)
             tot += max(len(ref), 1)
         cer_by_blank[cand] = round(errs / max(tot, 1), 4)
-    best_blank = min(cer_by_blank, key=cer_by_blank.get)
-    log(f"blank scan CER: {cer_by_blank} -> best {best_blank}")
-    if best_blank != blank_id:
-        log(f"WARNING: resolved blank {blank_id} != CER-best {best_blank} -- "
-            "using CER-best")
-        blank_id = best_blank
+    sorted_cer = sorted(cer_by_blank.values())
+    # Only override the <pad> convention on a uniquely, strictly best
+    # CER; tied CER (the unidentifiable case) keeps resolve_blank_id.
+    if len(set(cer_by_blank.values())) > 1 and sorted_cer[1] > sorted_cer[0]:
+        best_blank = min(cer_by_blank, key=cer_by_blank.get)
+        log(f"blank scan CER: {cer_by_blank} -> best {best_blank}")
+        if best_blank != blank_id:
+            log(f"WARNING: resolved blank {blank_id} != CER-best {best_blank} "
+                "-- using CER-best")
+            blank_id = best_blank
+    else:
+        log(f"blank scan CER: {cer_by_blank} -> tied/unidentifiable; "
+            f"keeping resolve_blank_id={blank_id}")
 
     # --- OOV coverage of the pool ---------------------------------------
     vocab = ctx["vocab"]
@@ -297,9 +304,9 @@ def stage_cal(args: argparse.Namespace) -> int:
             "control_gate": CONTROL_AUC_GATE,
             "control_gate_pass": bool(control_auc >= CONTROL_AUC_GATE)
             if control_auc == control_auc else False,
-            "dvpa_deviations": "D1-D4 per DVPA_ARM_NOTES.md (zh spotter = "
-                              "off-the-shelf CTC, D1 role; tau calibrated, "
-                              "D3)",
+            "dvpa_deviations": "D1-D3 + unnumbered actuation deviation per "
+                              "dyn_vocab.py (zh spotter = off-the-shelf CTC, "
+                              "D1 role; tau calibrated, D3)",
         },
         "thresholds": {"ctc_score": thr_ctc, "dvpa_log_tau": log_tau},
     }
@@ -453,7 +460,10 @@ def _render_summary(results: dict, cal: dict) -> None:
     m = cal["meta"]
     lines = ["# C2.4 zh CTC parity -- Chinese CTC spotter + gates", "",
              f"spotter: {m['spotter_source']}",
-             f"blank={m['blank_id']} (scan CER {m['blank_scan_cer']}); "
+             f"blank={m['blank_id']} (UNIDENTIFIABLE by blank-scan CER "
+             f"{m['blank_scan_cer']}: candidates collapse identically -- "
+             f"blank identity is the <pad> convention from "
+             f"resolve_blank_id, validated only via AUC/e2e, not the scan); "
              f"vocab {m['vocab_size']}; pool OOV {m['pool_oov_words']}/"
              f"{m['pool_size']}",
              f"sanity AUC (pooled q-vs-d) {m['sanity_auc_pooled_query_vs_distractor']}"

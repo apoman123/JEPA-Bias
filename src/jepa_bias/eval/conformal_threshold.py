@@ -13,9 +13,14 @@ Citations (author lists verified against arXiv metadata, 2026-12-28):
   yields ``P(sup_{lambda in Lambda_hat} R(lambda) <= alpha) >= 1 - delta``.
   For a monotone risk the paper notes multiplicity correction can be
   dispensed with via fixed-sequence testing; since ``k_t`` (and hence the
-  p-value) is monotone in the threshold here, the ascending scan IS the
-  fixed-sequence procedure (default); a Bonferroni variant is available
-  (``bonferroni=True``) but is provably powerless on fine candidate grids.
+  p-value) is monotone in the threshold here, the selected upper set
+  ``{t : p(t) <= delta}`` equals the valid fixed-sequence outcome when
+  hypotheses are tested in *descending* t (easiest / most conservative
+  first, stopping at the first failure) -- the ascending scan below picks
+  the same smallest feasible t, but the justification is the descending
+  fixed-sequence order, not the ascending scan (default); a Bonferroni
+  variant is available (``bonferroni=True``) but is provably powerless on
+  fine candidate grids.
   NOTE: the task memo cited "Lei et al. 2013" -- Lihua Lei is a co-author
   of the verified LTT reference above; no 2013 Lei LTT paper was found.
 - **CRC** -- Angelopoulos, Bates, Fisch, Lei, Schuster, "Conformal Risk
@@ -57,7 +62,9 @@ CRC/LTT monotone-risk machinery applies). Candidate thresholds
   never hidden). Observed cases: ZH harness ``jepa_utt_n100`` overshoot
   +0.0125 (tie mass 2.25% > 1% target, v2zh) and +0.025 (wsdS1).
 - ``conformal`` (NEW, split-conformal rank rule): ``k = floor(alpha*(m+1))``,
-  threshold = the largest candidate ``t`` with ``#{neg >= t} <= k`` (tie-
+  threshold = the smallest feasible candidate ``t`` with
+  ``#{neg >= t} <= k`` (the max-TPR candidate; the feasible set is an
+  upper set in t) (tie-
   aware: the whole tie group is excluded when it straddles k). Calibration
   FPR ``<= k/m <= alpha + alpha/m`` (the O(1/m) CRC-style slack); deployment
   bound: EXACT ``P(FA_new) = k/(m+1) <= alpha`` in the atomless case (rank
@@ -162,8 +169,9 @@ def conformal_rank_threshold(scores: Sequence[float], labels: Sequence[int],
                              target_fpr: float) -> dict:
     """Split-conformal rank threshold for target-FPR control (NEW rule).
 
-    ``k = floor(target_fpr * (m + 1))``; threshold = the largest candidate
-    (negative) score ``t`` with ``#{neg >= t} <= k`` -- tie-aware, so a tie
+    ``k = floor(target_fpr * (m + 1))``; threshold = the smallest feasible
+    candidate (negative) score ``t`` with ``#{neg >= t} <= k`` -- the
+    max-TPR candidate (the feasible set is an upper set in t) -- tie-aware, so a tie
     group straddling k is excluded entirely. Infeasible (no candidate with
     ``k_t <= k``; includes the ceiling-tie-mass > alpha case) -> inert
     sentinel ``max+1`` with ``feasible=False`` (conservative, never
@@ -248,12 +256,17 @@ def ltt_threshold(scores: Sequence[float], labels: Sequence[int],
 
     Selection: smallest ``t`` with ``p(t) <= delta``. Because ``k_t`` is
     non-increasing in ``t``, p-values are monotone in ``t`` and the
-    ascending scan coincides with the FIXED-SEQUENCE procedure of the LTT
-    paper §2.3 ("the risk function may be nearly monotone ... we can
-    dispense with multiplicity correction altogether if we sequentially
-    test the hypotheses ... stopping upon the first acceptance") -- no
-    Bonferroni division by default (Bonferroni over a fine candidate grid
-    is provably powerless: even ``k_t = 0`` can fail ``delta/|Lambda|``).
+    selected set ``{t : p(t) <= delta}`` is an upper set. This equals the
+    FIXED-SEQUENCE procedure of the LTT paper §2.3 ("the risk function
+    may be nearly monotone ... we can dispense with multiplicity
+    correction altogether if we sequentially test the hypotheses ...
+    stopping upon the first acceptance") when hypotheses are tested in
+    *descending* t -- easiest (most conservative, largest t) first, stop
+    at the first failure; the ascending scan below picks the same
+    smallest feasible t, but descending order is the valid justification.
+    No Bonferroni division by default (Bonferroni over a fine candidate
+    grid is provably powerless: even ``k_t = 0`` can fail
+    ``delta/|Lambda|``).
     ``bonferroni=True`` gives the conservative union-bound variant
     (level ``delta/|Lambda|``). Guarantee (LTT Theorem 1):
     ``P(R(t_hat) <= alpha) >= 1 - delta`` over calibration draws; when no
@@ -316,18 +329,27 @@ def ltt_threshold(scores: Sequence[float], labels: Sequence[int],
 
 
 def crc_monotone_select(loss_rows: np.ndarray, target_fpr: float) -> dict:
-    """General CRC selection for a monotone-increasing-in-lambda loss matrix.
+    """CRC selection for a monotone-increasing-in-lambda loss matrix.
 
-    CRC (arXiv:2208.02814) controls ``E[R(lambda_hat)]`` for any monotone
-    loss. Interface here: ``loss_rows[i, j]`` = loss of calibration point
-    i at lambda candidate j, with ``R(lambda_j) = E[loss_rows[:, j]]``
+    Implements the Conformal Risk Control (CRC) offset of Angelopoulos
+    et al., arXiv:2208.02814: select the least conservative candidate
+    whose *inflated* empirical risk clears alpha,
+
+        ``lambda_hat = min{ j : R_hat(j) <= alpha - 1/(n+1) }``
+
+    (equivalently ``(n+1) * R_hat(j) <= alpha*(n+1) - 1``; the
+    ``1/(n+1)`` offset is the conformal correction that makes the
+    expected-risk guarantee ``E[R(lambda_hat)] <= alpha + O(1/n)``
+    hold, where the plain empirical rule ``R_hat(j) <= alpha`` does
+    not). Interface: ``loss_rows[i, j]`` = loss of calibration point i
+    at lambda candidate j, with ``R(lambda_j) = E[loss_rows[:, j]]``
     NON-DECREASING in j (caller's responsibility; the FPR-as-threshold
-    setting is the mirrored convention -- see ``conformal_rank_threshold``
-    for the 0/1 false-accept specialization, where CRC reduces to the
-    strict empirical rule with an O(1/n)-tight expected-risk bound).
+    setting is the mirrored convention -- see
+    ``conformal_rank_threshold`` for the 0/1 false-accept
+    specialization).
 
-    Selection: ``lambda_hat = min{ j : R_hat(j) <= alpha }`` (least
-    conservative controlled candidate).
+    Note: when ``alpha - 1/(n+1) < 0`` (alpha below the granularity
+    floor) no candidate can be certified and the function abstains.
 
     Args:
         loss_rows: (n, L) float loss matrix, columns monotone non-decreasing
@@ -336,8 +358,9 @@ def crc_monotone_select(loss_rows: np.ndarray, target_fpr: float) -> dict:
 
     Returns:
         Dict with ``lambda_index``, ``risk_hat``, ``target``, ``n``,
-        ``feasible`` (False when even the most conservative candidate
-        exceeds alpha -> LTT-style abstention).
+        ``feasible`` (False when no candidate clears the CRC-offset
+        threshold -> LTT-style abstention), and ``crc_threshold``
+        (``alpha - 1/(n+1)``).
 
     Raises:
         ValueError: On an empty matrix.
@@ -347,16 +370,18 @@ def crc_monotone_select(loss_rows: np.ndarray, target_fpr: float) -> dict:
         raise ValueError("crc: loss_rows must be a non-empty (n, L) matrix")
     n, lam = loss.shape
     risk_hat = loss.mean(axis=0)
-    feasible = np.nonzero(risk_hat <= target_fpr)[0]
+    crc_threshold = float(target_fpr) - 1.0 / (n + 1)
+    feasible = np.nonzero(risk_hat <= crc_threshold)[0]
     if feasible.size == 0:
         return {
             "lambda_index": None, "risk_hat": None, "target": target_fpr,
-            "n": n, "feasible": False,
+            "n": n, "feasible": False, "crc_threshold": crc_threshold,
         }
     j = int(feasible[0])
     return {
         "lambda_index": j, "risk_hat": round(float(risk_hat[j]), 6),
         "target": target_fpr, "n": n, "feasible": True,
+        "crc_threshold": crc_threshold,
     }
 
 
@@ -476,8 +501,13 @@ def mc_conformal_coverage(m_cal: int = 400, m_test: int = 2000,
     Returns:
         Dict with ``fa_rate_mean``, ``fa_rate_p95``, ``target_fpr``,
         ``bound`` (k/(m+1) for conformal), ``tie_aware_bound``, ``n_rep``,
-        ``m_cal``, ``tie_frac``, ``rule``, ``within_bound_frac`` (fraction
-        of replicates with FA rate <= tie-aware bound).
+        ``m_cal``, ``tie_frac``, ``rule``, ``within_sampling_error_frac``
+        (fraction of replicates whose observed test FA rate is within
+        2 standard errors of the tie-aware bound under binomial sampling
+        noise at ``m_test`` -- a sampling-noise diagnostic only: the
+        conformal guarantee is on ``E[FA]``, so per-replicate rates
+        legitimately fluctuate around the bound and a raw
+        ``P(observed <= bound)`` fraction is not a validity measure).
     """
     rng = np.random.default_rng(seed)
     fas = []
@@ -509,13 +539,19 @@ def mc_conformal_coverage(m_cal: int = 400, m_test: int = 2000,
         # Inert sentinel: nothing fires.
         fas.append(float((test >= thr).mean()))
     k = int(math.floor(target_fpr * (m_cal + 1)))
+    tie_aware = (k + 1) / (m_cal + 1)
+    # Sampling-noise diagnostic: observed per-replicate FA rates scatter
+    # around E[FA] with binomial SE sqrt(p(1-p)/m_test); count replicates
+    # within 2 SE of the tie-aware bound (not "at or below" it).
+    se = math.sqrt(max(tie_aware * (1.0 - tie_aware), 0.0) / max(m_test, 1))
     return {
         "fa_rate_mean": round(float(np.mean(fas)), 6),
         "fa_rate_p95": round(float(np.percentile(fas, 95)), 6),
         "fa_rate_max": round(float(np.max(fas)), 6),
         "target_fpr": target_fpr,
         "bound": round(k / (m_cal + 1), 6),
-        "tie_aware_bound": round((k + 1) / (m_cal + 1), 6),
-        "within_bound_frac": round(float(np.mean(np.asarray(fas) <= (k + 1) / (m_cal + 1) + 1e-12)), 4),
+        "tie_aware_bound": round(tie_aware, 6),
+        "within_sampling_error_frac": round(
+            float(np.mean(np.abs(np.asarray(fas) - tie_aware) <= 2.0 * se + 1e-12)), 4),
         "n_rep": n_rep, "m_cal": m_cal, "tie_frac": tie_frac, "rule": rule,
     }
