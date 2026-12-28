@@ -541,11 +541,33 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       ——依赖 D3.4 決定（B 建議：对 disc head 不急切；priority order 見 D3.4 註）
 
 ### D4. 報告與論文整合
-- [ ] D4.1 Scaling law findings 節（成立/plateau/negative＋curves＋cost 表）
-- [ ] D4.2 Representation 分析節（captured/rejected features——supports「why the gate works」
+- [x] D4.1 Scaling law findings 節（成立/plateau/negative＋curves＋cost 表）
+      ——完成（Edith D4、60b3c69）：§H wsd_scaling_html——computed PLATEAU verdict（Δ L−S +0.0001
+      vs +0.01 bar；probe ed-2 Δ +0.0023 vs +0.03；EN +0.0005；ECE 0.0422<0.05 ✓；ModeA Δ−0.0068
+      ——全在 code 計算＋artifact verdict 交叉核對）；ladder×cost 表（9 curves groups＋Track A/B
+      dual-regime rationale）；init 軸 ZH +0.0034/EN +0.0049；cross-TTS guard 從既有 gate2 JSON
+      rendered（f5c87c4——real numbers 非 pending）；harness S-cell 0.9709 vs 0.9749 基線；pending
+      cells（L-cell harness＋M/L 960h init）＝pending-cell markers ×11 rendered（HTML entity）＋
+      wsd_scaling_followup.json／gate_metrics__wsdL1 auto-parse 設計供 Phase 2 折入——無捏造。
+      Param ratio 更正：active 24.1×（3.62→87.29M）、total 21.1×、encoder 44.8×（「21×」＝total
+      shorthand）。
+- [x] D4.2 Representation 分析節（captured/rejected features——supports「why the gate works」
       ＋模糊性保留敘事）
-- [ ] D4.3 圖表 → report（§ 新節）＋ paper analysis 節
-- [ ] D4.4 Plan 打勾＋誠實邊界總結
+      ——完成（Edith D4、60b3c69）：§I wsd_representation_html——user feature-definition banner
+      （KEEP context+content / REMOVE nuisance）；computed headline「scale buys leakage, not
+      content」（speaker-holdout 0.65-0.73 → 0.73-0.79 → 0.79-0.81、9 ladder batteries）；
+      captured-vs-leaked taxonomy；layer map（mid-layer readout 候選——Agent C 實驗 in flight）；
+      disc-head attribution（z_W occlusion → chance EN 0.745→0.500/ZH 0.761→0.500；e_h mass
+      ≤0.18）；anchor inertness（disc spread 0.0007）；ModeB 邊界（M/L ed-1 below chance＋train
+      1.0 memorization signature）；calibration risk（disc voice-invariant vs s voice-offsets
+      ±0.06-0.11——Agent C per-voice calibration in flight）；caveats。
+- [x] D4.3 圖表 → report（§ 新節）＋ paper analysis 節
+      ——完成（Edith D4、60b3c69）：§H＋§I 入 REPORT_V2_FINAL.html（1,845,414 B rebuilt＋verified：
+      verdict computed strings、pending markers ×11、nan leaks 0；server builder md5 == local；
+      scp 回本地 mirror＋commit 於此）；paper prose＝docs/PAPER_ANALYSIS_SCALING_REPRESENTATION.md
+      （260 行——every number artifact-traceable 或 notes-cited inline）。
+- [ ] D4.4 Plan 打勾＋誠實邊界總結（Phase 3——待 Agent A 夜間 runs＋Agent C/D 結果；server git
+      catch-up 亦延至該輪）
 
 ### 排程（使用者指示 2026-12-28：報告整合先做、follow-up 實驗都做、mid-layer readout 做、
 ### plan 剩餘全做、cron 殺掉）
