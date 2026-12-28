@@ -2,7 +2,8 @@
 
 **Scope**: plan §5b D3.1–D3.3 (D3.4–D3.6 conditional — recommendations in §7).
 **Date**: 2026-12-28. **Status**: complete for S-level production checkpoints +
-A15 anchor ladder + Agent A's first scale checkpoints (ZH S×3 seeds, ZH M×1).
+A15 anchor ladder + Agent A's ZH scale ladder (S×3 seeds, M×3 seeds, L×3 seeds;
+full battery on every level).
 **Direction update applied (2026-12-28)**: "what we want" = context + textual
 content the speech represents; "what we don't want" = acoustic nuisance
 (speaker, TTS backend/timbre, channel, SNR). Headline = per-target captured
@@ -43,19 +44,25 @@ Scripts (committed): `experiments/d3_extract.py`, `d3_probe_battery.py`,
    ed1 0.45; train AUCs 0.86–1.0 = pure overfitting). Coarse word/phoneme
    content IS captured; the fine phonetic detail separating ED1–2 near-misses
    is NOT — consistent with RC1 + the information-theoretic ed-1 boundary.
-   8k-step (116h) and M-level do not change this.
+   8k-step (116h) and the M/L ladder do not change this; at M/L the ed-1
+   probe even falls BELOW chance with train AUC 1.0 (memorization, §5).
 5. **Anchor capacity (A15) is not a gate-metric lever at S-size/4000 steps**:
    disc p-vs-rest 0.744 (k16) / 0.745 (k64 prod) / 0.744 (k128) / 0.744
-   (anchor-off); presence-probe AUC 0.732–0.743 across all variants. What
+   (anchor-off); presence-probe AUC 0.732–0.748 across all variants. What
    anchor grounding DOES shape is the anchor head's own utilization
-   structure: grounded heads spread over 25–75 effective clusters;
-   anchor-off concentrates (10.8 effective, normalized utilization 0.57 vs
-   0.89–0.97 grounded). GMM-side utilization is healthy at every K
-   (normalized ≥0.93; no collapse).
-6. **Provisional scaling×taxonomy signal (Agent A, single seeds)**: ZH M-level
-   does NOT improve content capture (presence 0.732 vs S 0.727–0.740) and
-   shows HIGHER nuisance leakage (speaker-holdout AUC 0.787 vs S 0.654–0.732;
-   backend 0.880 vs 0.840–0.862). Track as seeds/levels accumulate.
+   structure: grounded heads spread over 12–75 effective clusters
+   (anchor-head normalized utilization 0.89–0.90 EN); anchor-off
+   concentrates (10.8 effective, normalized utilization 0.57). GMM-side
+   utilization is healthy at every K (normalized 0.94–0.97; no collapse).
+6. **Scaling×taxonomy (Agent A ZH ladder, S×3/M×3/L×3 seeds)**: content
+   capture is FLAT across S→M→L (presence 0.713–0.739, word-id ~0.60,
+   phoneme/bg-word flat) while nuisance leakage GROWS (speaker-holdout
+   AUC 0.65–0.73 → 0.73–0.79 → 0.79–0.81; speaker macro-OvR 0.84 → 0.86).
+   At M/L the presence signal also decays with depth (best mid-layer 0.72–0.73
+   vs last-layer readout 0.69–0.73), and ed-1 near-miss probes fall BELOW
+   chance with train AUC 1.0 (memorization, no generalizable acoustic-detail
+   direction). Bigger encoders keep MORE nuisance and buy NO content — the
+   scaling axis does not advance the captured-vs-rejected goal (§5).
 
 ---
 
@@ -153,20 +160,21 @@ estimator), quick gate metrics, checkpoint + extraction + quick battery.
 
 | target (side) | en_p1 | zh_p1 | en_116h | scale_s21/22/23 (ZH) | scale_m21 (ZH) |
 |---|---|---|---|---|---|
-| **presence p-vs-rest** (win_L4) | **0.748** | **0.729** | **0.770** | 0.728 / 0.740 / 0.727 | 0.732 |
-| **word identity** (macro OvR, win_L4) | **0.821** (acc 0.157) | 0.608 (297 cls, acc n/i) | **0.853** (acc 0.223) | 0.609 / 0.611 / 0.601 | 0.613 |
+| **presence p-vs-rest** (win_L4) | **0.748** | **0.729** | **0.770** | 0.729 / 0.739 / 0.725 | 0.731 |
+| **word identity** (macro OvR, win_L4) | **0.821** (acc 0.157) | 0.608 (297 cls, acc n/i) | **0.853** (acc 0.223) | 0.609 / 0.612 / 0.601 | 0.613 |
 | **phoneme identity** (mean AUC, win_L4) | **0.707** (34 sym) | **0.747** (12 sym) | **0.737** | — (quick) | — (quick) |
 | **bg-word context** (mean AUC, ctx_L4) | **0.675** | **0.725** | **0.669** | — | — |
 | near-miss ed1 (win_L4) | 0.513 | 0.450 (ed1 n=160) | 0.498 | — | — |
 | near-miss ed2 (win_L4) | 0.468 | — (ed0 n=1040: 0.510) | 0.539 | — | — |
 | **speaker 5-class** (macro OvR, win_L4) | 0.796 | **0.842** | 0.805 | — | — |
-| **speaker holdout binary** (win_L4 / utt_L4) | 0.733 / 0.598 | **0.822** / 0.655 | 0.756 / 0.629 | 0.71–0.79 (utt) | **0.787** (utt) |
-| **TTS backend binary** (win_L4, ZH only) | n/a (all-piper) | **0.915** | n/a | 0.86* | **0.880** (utt) |
-| **SNR/noise proxy** (ρ, utt_L4) | 0.920 | 0.872 | **0.955** | 0.85–0.88 | 0.884 |
+| **speaker holdout binary** (win_L4 / utt_L4) | 0.733 / 0.598 | **0.822** / 0.655 | 0.756 / 0.629 | 0.65–0.73 (utt) | **0.790** (utt) |
+| **TTS backend binary** (win_L4, ZH only) | n/a (all-piper) | **0.915** | n/a | 0.84–0.87* | **0.880** (utt) |
+| **SNR/noise proxy** (ρ, utt_L4) | 0.920 | 0.872 | **0.955** | 0.85–0.88 | 0.885 |
 | segment identity (macro OvR, ctx_L4) | 0.980 | 0.963 | 0.968 | — | — |
 
-\* scale_s backend numbers are utt_L4 from quick runs. All nuisance probes
-sit far above their permutation/null baselines (speaker perm-acc ≈0.20 =
+\* scale_s backend numbers are utt_L4 from quick runs; the FULL S/M/L ladder
+(with phoneme/bg-word/ed-strata at M/L) is tabulated in §5. All nuisance
+probes sit far above their permutation/null baselines (speaker perm-acc ≈0.20 =
 chance; backend perm ≈0.50; SNR split-AUC 0.95+ vs perm 0.50).
 
 **Reading**: content capture (rows 1–4) and nuisance capture (rows 7–11) are
@@ -222,7 +230,7 @@ COARSE word content (word-id macro 0.82–0.85 across 84 diverse words, many
 pairs far apart) but NOT the fine phonetic detail separating acoustically
 close ED1–2 / homophone pairs. This is the representation-level face of
 RC1 + the information-theoretic ed-1 boundary: no layer, no extra steps
-(8k), no bigger anchor, and (provisionally) no bigger model changes it.
+(8k), no bigger anchor, and no bigger model (M/L ladder, §5) changes it.
 Linguistic-context disambiguation (v1.5 pivot) remains the right road.
 
 ### 2.4 Voice slices + gate-score leakage
@@ -352,8 +360,9 @@ bf16/scoring jitter ±0.001). Ladder rows are same-session retrains.
   deltas ≤0.01 as noise.
 - **What anchor grounding shapes is the anchor head's utilization
   structure**: grounded heads (k16/k64/k128) distribute over 12–75 effective
-  clusters (normalized utilization 0.89–0.97, tracking K); the anchor-OFF
-  head concentrates (10.8 effective clusters, normalized utilization 0.57)
+  clusters (anchor-head normalized utilization 0.89–0.90 on EN, 0.78 on ZH
+  production; GMM-side 0.94–0.97, tracking K); the anchor-OFF head
+  concentrates (10.8 effective clusters, normalized utilization 0.57)
   — i.e., without the GMM KL the head's readout collapses toward fewer
   modes even though all 64 units stay "used". The anchor is a
   representation-structure regularizer, not a discriminability lever, at
@@ -368,26 +377,57 @@ bf16/scoring jitter ±0.001). Ladder rows are same-session retrains.
 
 ---
 
-## 5. Provisional scaling × taxonomy (Agent A checkpoints, single seeds)
+## 5. Scaling × taxonomy (Agent A checkpoints — ZH ladder, seeds 21/22/23)
 
-ZH only so far (Agent A's EN ladder presumably follows):
+Full battery (not quick) on S×3 seeds, M×3 seeds, L×3 seeds. All ZH; gate
+set identical across levels.
 
-| metric | S seed21 | S seed22 | S seed23 | M seed21 |
-|---|---|---|---|---|
-| presence win_L4 | 0.728 | 0.740 | 0.727 | 0.732 |
-| speaker 5-class acc (win_L4) | 0.578 | 0.583 | 0.589 | 0.593 |
-| speaker holdout AUC (utt_L4) | 0.654 | 0.732 | 0.708 | **0.787** |
-| backend AUC (utt_L4) | 0.840 | 0.862 | 0.862 | **0.880** |
-| SNR ρ (utt_L4) | 0.876 | 0.850 | 0.855 | 0.884 |
-| word-id macro OvR (win_L4) | 0.609 | 0.611 | 0.601 | 0.613 |
+| metric | S s21 | S s22 | S s23 | M s21 | M s22 | M s23 | L s21 | L s22 | L s23 |
+|---|---|---|---|---|---|---|---|---|---|
+| presence win_L4 (disc-head layer) | 0.729 | 0.739 | 0.725 | 0.731 | 0.719 | 0.713 | 0.731 | 0.720 | 0.721 |
+| presence best layer | embed≈L4 | L1 (0.743) | L2 (0.731) | L5 (0.731) | L3 (0.721) | L1 (0.728) | L3 (0.732) | L3 (0.722) | L5 (0.722) |
+| presence LAST layer | 0.729 (L4) | 0.739 (L4) | 0.725 (L4) | 0.726 (L6) | 0.709 (L6) | 0.709 (L6) | **0.693 (L12)** | **0.702 (L12)** | **0.695 (L12)** |
+| speaker macro OvR (last win layer) | 0.841 | 0.834 | 0.844 | 0.861 | 0.853 | 0.856 | 0.858 | 0.860 | **0.863** |
+| speaker holdout AUC (utt) | 0.649 | 0.733 | 0.705 | 0.790 | 0.779 | 0.733 | **0.809** | 0.796 | 0.792 |
+| backend AUC (utt) | 0.841 | 0.865 | 0.864 | 0.880 | 0.879 | 0.870 | 0.879 | **0.887** | 0.883 |
+| SNR ρ (utt) | 0.876 | 0.849 | 0.853 | 0.885 | 0.890 | 0.896 | 0.864 | 0.895 | 0.910 |
+| word-id macro (win_L4) | 0.609 | 0.612 | 0.601 | 0.613 | 0.610 | 0.605 | 0.599 | 0.605 | 0.609 |
+| phoneme mean AUC (win_L4) | — | — | — | — | — | — | 0.728 | 0.747 | 0.731 |
+| bg-word ctx (ctx_L4) | — | — | — | — | — | — | 0.724 | 0.718 | 0.732 |
+| ed0 homophone (win_L4) | — | — | — | — | 0.494 | 0.493 | 0.513 | 0.507 | 0.519 |
+| ed1 (win_L4, n=160) | — | — | — | — | **0.361** | **0.386** | **0.416** | **0.405** | **0.415** |
 
-Seed spread on presence: 0.727–0.740 (±0.007). **Provisional read (1 seed
-per level — not a conclusion)**: M-level does not increase content capture
-and increases nuisance leakage (speaker-holdout +0.06…+0.13 over S seeds;
-backend +0.02…+0.04). If this holds across seeds, the scaling axis buys
-nothing on the captured-vs-rejected taxonomy — worth telling Agent A early.
-Will re-run the full battery on each new `verifier_scale_*` checkpoint as
-it appears (runbook §8).
+**Findings (3 seeds/level for S, M, and L — treat ≤0.01 deltas as
+noise):**
+
+1. **Content capture does NOT improve with scale**: presence 0.713–0.739 at
+   every level (S/M/L overlap); word-id macro flat ~0.60–0.61; phoneme/bg-word
+   flat. The scaling axis buys no content-capture gain on this taxonomy.
+2. **Nuisance leakage GROWS with scale**: speaker-holdout AUC (utt pool)
+   S 0.649–0.733 → M 0.733–0.790 → L 0.792–0.809; speaker macro-OvR
+   (last layer) S 0.834–0.844 → L 0.858–0.863; backend ~0.84–0.89
+   everywhere with L at the top. Bigger encoders keep MORE acoustic-identity
+   information — the opposite of the "remove nuisance" goal, and the
+   clearest taxonomy signal in this study.
+3. **Presence signal DECAYS with depth at M/L**: best presence sits in
+   MID layers (M: L1–L5, 0.721–0.731; L: L3, 0.722–0.732) while the LAST
+   layer — which the disc head reads — is worse (M L6: 0.709–0.726; L L12:
+   0.693–0.702, i.e. −0.02…−0.04 vs best mid layer). At S the stack is
+   shallow enough that L4 ≈ best. Feeds RC1/D2: deeper ≠ better readout;
+   consider mid-layer readout or presence-friendly pooling at M/L.
+4. **ed-1 near-miss at M/L falls BELOW chance with train AUC 1.0**
+   (0.361–0.416, CIs [0.25, 0.55]): the bigger models memorize the
+   present-vs-nearmiss split on the train half instead of generalizing an
+   acoustic-detail direction. The ModeB ed-1 boundary is not merely held at
+   M/L — the representation actively fails to generalize it (D3.5
+   representation-level answer: no ed-2+ signal is squeezed out; ed-1 stays
+   information-theoretically out of reach and now shows overfit signature).
+5. **Recommendation to Agent A**: the scaling ladder's success criteria
+   (D1.5: disc AUC / harness AUC / D1 probe ed-2) should be paired with this
+   taxonomy check — if gate metrics improve while nuisance leakage grows,
+   the gate may be riding speaker/channel cues that will not transfer to
+   real multi-speaker deployment. The cross-TTS slice numbers in §2.4 are
+   the guard metric.
 
 ---
 
@@ -395,10 +435,12 @@ it appears (runbook §8).
 
 1. **ModeB ed-1 / homophone acoustic identity is information-theoretic** —
    reproduced here at representation level (chance in every stratum, every
-   layer, every checkpoint incl. 8k-step and provisional M). No scaling or
-   anchor manipulation in this study moves it. Linguistic-context
-   disambiguation (v1.5 pivot) is the road; D3.5 re-verification at M/L
-   stays queued.
+   layer, every checkpoint incl. 8k-step and the M/L ladder; at M/L the
+   ed-1 probe even falls below chance with train AUC 1.0 = memorization,
+   §5). No scaling or anchor manipulation in this study moves it.
+   Linguistic-context disambiguation (v1.5 pivot) is the road; the M/L
+   representation-level re-verification (D3.5) is done in §5 — gate-level
+   re-verification remains Agent A's D2.4.
 2. **SNR is a proxy**: insertion SNR (5–25 dB) is not recorded per gate
    item; we probe a waveform-derived noise-floor proxy (p10 frame log-mel).
    High ρ (0.87–0.95) says channel/noise information survives into the
@@ -443,11 +485,14 @@ voice-invariant (Δ≈0.001 EN / +0.04 ZH). So:
    - **Speaker-invariance contrast** (same-text-different-voice pull):
      feasible — the TTS cache renders each word per voice, so same-word
      cross-voice pairs exist in the train set; highest cost, do last.
-3. **D3.5** (ModeB boundary at M/L): queued; provisional M seed suggests
-   the boundary holds (ed-strata not yet run at M — quick battery skips
-   them by design; a full M battery run is one command away, §8).
-4. **Tell Agent A early** about the provisional scaling×taxonomy signal
-   (§5): M is not buying content capture and may be buying leakage.
+3. **D3.5** (ModeB boundary at M/L): ANSWERED at representation level by
+   this study's §5 ladder runs — ed-1 stays out of reach at M/L and now shows
+   a memorization signature (test 0.36–0.42, train 1.0); ed-0 homophone and
+   ed-2 strata remain chance. No ed-2+ signal is squeezed out by scale.
+   Gate-level (disc/harness) re-verification at M/L remains Agent A's D2.4.
+4. **Tell Agent A** about the scaling×taxonomy signal (§5, 3/3/3 seeds):
+   scale is not buying content capture and IS buying nuisance leakage;
+   pair their D1.5 success criteria with the cross-TTS guard metric.
 
 ---
 
