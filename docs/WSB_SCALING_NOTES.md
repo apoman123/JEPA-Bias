@@ -525,6 +525,26 @@ new size flags, same wiring family as D1.2):
   (mel 145GB + posteriors 73GB CPU-resident, same profile as the S 960h
   run).**
 
+**Stage 2 RESULT — M size-matched 960h pretrain COMPLETE (09:20 UTC):**
+rc=0; batch 2048 (probe-clean), 3,036 compute-matched steps, 79.4 min train
+(+~35min prep); final stability gate PASS (step 2999: l_pred 3.03,
+anchor_frac 0.969 > 0.5); artifact `encoder_pretrain_960h_m/encoder_pretrain.pt`
+loads shape-exact into the M VerifierModel (verified by the init runs below).
+
+**Stage 3 RESULT — M init-axis runs COMPLETE (09:47 UTC), 3/3 rc=0:**
+
+| group | disc p-vs-rest | s p-vs-rest | ECE iso | sep cross-TTS |
+|-------|----------------|-------------|---------|---------------|
+| zh M random (n=3) | 0.7646±0.0007 | 0.5383±0.0154 | 0.0398±0.0054 | 0.1188±0.2327 |
+| zh M pre960h (n=3) | 0.7661±0.0025 | 0.5264±0.0107 | 0.0345±0.0066 | 0.1415±0.1108 |
+| M init effect (Δ) | **+0.0015** (within bands) | −0.0119 | −0.0053 | +0.023 (noisy metric) |
+
+**Size×init interaction read (preliminary): no evidence the 960h data helps
+MORE at larger sizes** — init effect +0.0034 (S) → +0.0015 (M), both inside
+3-seed bands. Seeds: 0.7686/0.7665/0.7632. (sep_cross_tts is a very noisy
+per-seed metric at all sizes — ±0.09-0.23 — do not over-read the +0.02.)
+L arm pending (stage 4/5).
+
 **Stage 3/5 — init-axis verifier runs at M/L**: 3 seeds × {size-matched
 960h init}, Track A protocol (batch 8 × 4000, same M_ARGS/L_ARGS), dirs
 `verifier_scale_{m,l}__pre960h__s<seed>`. Tests the size×init interaction:
