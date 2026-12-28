@@ -246,8 +246,14 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       ——injection layer proven on all three（FireRed phase-2 e2e、OSUM full e2e、Kimi
       neutrality/tokenizer gates）；Kimi backbone transcription = documented boundary
       （docs/WSB_KIMI_NOTES.md §10）——2026-12-27
-- [ ] **B1.2** AED family（FireRedASR-AED）：動態詞表 / span boosting——复用
+- [x] **B1.2** AED family（FireRedASR-AED）：動態詞表 / span boosting——复用
       `src/jepa_bias/integration/dyn_vocab.py` 路徑
+      ——完成（Agent D、81df740）：FireRedASR-AED-L acquired（4.68GB resilient hf-mirror；
+      smoke CER 0.0083 dev）；wiring＝`tgt_word_prj` forward-hook fusion（no third-party edits；
+      span-boost remains CTC-base——documented scoping）；zh eval N=100：no_gate 0.265/0.0、
+      always_boost 0.3725/0.0033、**jepa_word_gated 0.315/0.0——injection path works on AED
+      family**；attribution：own path、NOT DVPA（registry/docstrings  carry the distinction）。
+      AED OOM incident（32GB accumulation at decode_max_len=0）fixed（decode cap 128）＋documented。
 - [x] **B1.3** Whisper：既有 logits fusion（已完成——WS1/WS3 结果即錨點）
 - 闸本体（JEPA encoder ~57M + disc head + calibrator）跨骨幹共享；**校準 split 紀律逐骨幹維持**
   （校準集凍結版本化；骨幹-specific recal 若需→記錄為 deviation＋ablation「transfer vs recal」）
@@ -289,13 +295,38 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       CAR-style gate, controls}（EN）＋ WS-A/WS-B 補上忠实骨幹對比後才升级措辭
 
 ### C2. P1 強化（moderate GPU/engineering，排序依资源）
-- [ ] **C2.1** LM arm：β grid 延伸＋anti-inclusive selection＋magnitude-match 或改報
+- [x] **C2.1** LM arm：β grid 延伸＋anti-inclusive selection＋magnitude-match 或改報
       recall-vs-FA tradeoff curves
-- [ ] **C2.2** prefix-trie-constrained boosting variant（同時充当 Le-2021 trie analog）
-- [ ] **C2.3** CTC faithful-gate variant：first-pass comparison（复用 `_first_pass` cache）
-- [ ] **C2.4** WS2 arms zh parity（zh LM trivial；zh CTC 需選模型或明確 EN-only scope）
-- [ ] **C2.5** Registry hygiene：X-LANCE demote/implement、Dyn Vocab attribution 驗證、
+      ——完成（Agent D、81df740/713d608）：grid {1..32}、anti-inclusive 60/60@50：**β=4 selected、
+      NOT at boundary（C1.3 disclosure resolved）**；magnitude-match full protocol：β=4 N=0 recall
+      0.3375 = always_boost exactly（2× artifact resolved）；tradeoff curve quantified（β=8：
+      +recall、FA 0→0.07 with N）。
+- [x] **C2.2** prefix-trie-constrained boosting variant（同時充当 Le-2021 trie analog）
+      ——完成（Agent D、81df740/713d608）：new `trie_boost.py`（Le-2021 h_start/h_continue
+      decode-time analog）＋8 tests＋β sweep 4/8/12。**Measured NULL on FA-suppression**：
+      constraint recall/FA-neutral at matched magnitudes（β=12：0.42/0.1033 vs unconstrained
+      0.405/0.0867 ≈ 5 items noise；b_wer identical 2.07）。Failure analysis：high-β FA is
+      ENTRY-driven、not fixable by continuation gating。Bonus：uniform weighting recovers recall
+      under constraint（0.325 vs 0.2375）。No promotion case——honest negative result documented。
+- [x] **C2.3** CTC faithful-gate variant：first-pass comparison（复用 `_first_pass` cache）
+      ——完成（Agent D、6ee94f7）：CPU-only、12/12 cells。Faithful conjunctive variant halves
+      recall（0.05-0.084）but kills gate-level FA（0.02-0.32→0-0.04）；decode-FA already 0 →
+      **promotion not justified（measured）**。X-LANCE-style pure filtering dominated（ceiling
+      0.1275-0.16）。Conversion-relevant decomposition：~2/3 of fires。
+- [x] **C2.4** WS2 arms zh parity（zh LM trivial；zh CTC 需選模型或明確 EN-only scope）
+      ——完成（Agent D、81df740）：**zh CTC availability RESOLVED——not blocked**：
+      `wav2vec2-large-xlsr-53-chinese-zh-cn` acquired（char-level CJK vocab verified
+      pre-download、3439/3503）。Both zh gates wired（ctc_score + DVPA §2.3 activation、one
+      forward pass、hybrid-cal discipline）：N=100 ctc 0.4475/FA 0.0、dvpa 0.43/0.0 ≈
+      always_boost 0.47/0.0033。zh LM arm：β=4 selected interior；full-set e2e done；honest
+      finding——LM prior down-weights rare hotwords → ~zero over no_gate at N=100。**EN-only
+      fallback NOT needed**。
+- [x] **C2.5** Registry hygiene：X-LANCE demote/implement、Dyn Vocab attribution 驗證、
       Le-2021 code note 修正（fbai-speech `is21_deep_bias` 存在）
+      ——完成（Agent D、27cbcb6）：X-LANCE demoted Tier-1→Tier-3（trained stack infeasible
+      frozen；code public MIT、URL corrected）；Le-2021 note fixed（fbai-speech is21_deep_bias =
+      eval assets only、repo archived）；DVPA attribution re-verified（lin25g）、D1-D4 range +
+      B1.2 coordination note added。
 
 ### C3. Novelty caveats 落地（paper framing，`docs/NOVELTY_VERIFICATION.md` §6）
 - [x] **C3.1** 必引＋必 differentiate 四條：Kwok 2025（kwok25b，P_igen fixed-0.5，FAR/TAR 是
@@ -310,8 +341,17 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       **残差是 design motivation + ablated component，不是 empirically active signal**
       （我們自己的 P4.2：残差 AUC 0.24–0.32 符號反轉、disc-head 0.981–0.992  carries precision）
       ——不過度 claim JEPA residual
-- [ ] **C3.4**（stretch）LTT/CRC conformal threshold selection：给「guarantee」措辭真正的
+- [x] **C3.4**（stretch）LTT/CRC conformal threshold selection：给「guarantee」措辭真正的
       distribution-free backing（exchangeability 假設下；ICLR 2026 LTT-GER 先例——reviewer 會問）
+      ——完成（Agent D、27cbcb6）：new `conformal_threshold.py`＋18 tests。Harness tie-mass
+      overshoot replicated EXACT（+0.0125 v2zh / +0.025 wsdS1）。**Atomless logit space restores
+      control**：conformal covers target（crossfit FPR 0.0083-0.0093 ≤ 0.01）；prob-space rank
+      overshoots catastrophically（+0.21/+0.24——saturation pathology quantified）；LTT
+      conservative（FPR 0.0033-0.0045）。Cross-TTS stress：5× drift on EN p1 → **exchangeability
+      assumption is binding（paper 必须 state）**。Citations corrected：LTT=arXiv:2110.01052、
+      CRC=arXiv:2208.02814。Boundary：stored prob artifacts censored（tie mass = float32
+      saturation artifact）——exact control 需 harness-level logits wiring（optional、parent
+      decision——scientific point already made in logit space）。
 
 ### C4. Whisper 適配結果的論文角色
 - [x] **C4.1** 入 deviation/ablation 節：learned-space（~1.3–2.8k 詞）vs web-scale adapter 幾何
