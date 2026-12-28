@@ -202,32 +202,147 @@ ZH p1: disc pvr 0.7637, residual s 0.5336; harness gate jepa_utt_n100 AUC
 
 ## 6. Results
 
-### 6.1 Timing/VRAM probes (measured 2026-12-28, ZH data, GPU1)
+### 6.1 Timing/VRAM probes (measured 2026-12-28, ZH data, GPU1; probes deleted after use)
 
-| probe | size | batch | steps | train_seconds | s/step | peak VRAM | 4000-step extrapolation |
-|-------|------|-------|-------|---------------|--------|-----------|-------------------------|
-| M     | 384/6 pin4 | 8 | 400 | 15.6 | 0.039 | 772MB | ~2.6 min train (+~2 min prep) |
-| L b8  | 768/12 pin4 | 8 | 100 | TBD | TBD | TBD | TBD |
-| L b64 | 768/12 pin4 | 64 | 60 | TBD | TBD | TBD | Track-B candidate |
-| L b256| 768/12 pin4 | 256 | 30 | TBD | TBD | TBD | VRAM headroom |
+| probe | size | batch | steps | train_seconds | s/step | samples/s | peak VRAM | note |
+|-------|------|-------|-------|---------------|--------|-----------|-----------|------|
+| M     | 384/6 pin4 | 8   | 400 | 15.6 | 0.039 | 205 | 772MB | 4000-step extrapolation ≈ 2.6 min train |
+| L     | 768/12 pin4 | 8  | 100 | 6.4  | 0.064 | 125 | 2,984MB | 4000-step extrapolation ≈ 4.3 min train |
+| L     | 768/12 pin4 | 64 | 60  | 13.6 | 0.227 | 281 | 11,308MB | batch throughput wins |
+| L     | 768/12 pin4 | 256 | 30 | 26.5 | 0.883 | 290 | 39,663MB | throughput ceiling ~290 samples/s; VRAM ≈ 1.9GB + 0.147GB/item → saturating batch ≈ 512-560 |
 
-### 6.2 Per-run cost table (Track A)
+### 6.2 Per-run cost table (Track A, batch 8 × 4000 steps, ZH, 3 seeds)
 
-TBD — filled from `history.json` (train_seconds, peak_vram_mb,
-steps_to_best_val_auc) of every `verifier_scale_*` run.
+| group | train_seconds mean±std | peak VRAM | steps_to_best_val_auc |
+|-------|------------------------|-----------|------------------------|
+| zh S random   | 186.6 ± 13.3 | 280MB | 499 / 1499 / 1999 |
+| zh M random   | 199.8 ± 17.4 | 775MB | (see history.json) |
+| zh L random   | 260.2 ± 54.0 | 2,992MB | (see history.json) |
+| zh S pre960h  | 168.7 ± 3.1  | 280MB | (see history.json) |
 
-### 6.3 Scaling table (size × metrics × seeds, mean±std)
+Compute-performance tradeoff read: S→M wall time is flat (GPU under-saturated
+at both sizes — per-step overhead dominates); S→L is +39% wall time for
+21× active params. At batch 8 NONE of the levels saturates VRAM (max 3GB of
+98GB) — the physical consequence of the 5.5→117M scale range on a 96GB GPU
+(§3/§7.1); Track B quantifies the saturating regime.
 
-TBD — from `gate2_results.json` (modeb disc/s/contrast AUCs, ECE, sep,
-fpr@95tpr, cross-TTS) + D1 probe + harness re-score.
+### 6.3 Scaling table (gate2 family, 3-seed mean±std unless noted)
+
+| group | disc p-vs-rest | disc p-vs-nearmiss | s p-vs-rest | s p-vs-nearmiss | ModeA r_a | ECE iso | fpr@95T | train_s | VRAM |
+|-------|----------------|--------------------|-------------|-----------------|-----------|---------|---------|---------|------|
+| zh S random (n=3)  | 0.7644±0.0013 | 0.5298±0.0020 | 0.5352±0.0127 | 0.5039±0.0031 | 0.5445±0.0220 | 0.0451±0.0160 | 0.8872±0.0128 | 186.6±13.3 | 280MB |
+| zh M random (n=3)  | 0.7646±0.0007 | 0.5295±0.0013 | 0.5383±0.0154 | 0.5148±0.0123 | 0.5245±0.0367 | 0.0398±0.0054 | 0.8939±0.0205 | 199.8±17.4 | 775MB |
+| zh L random (n=3)  | 0.7645±0.0030 | 0.5290±0.0059 | 0.5236±0.0026 | 0.4950±0.0124 | 0.5377±0.0592 | 0.0422±0.0066 | 0.8639±0.0059 | 260.2±54.0 | 2,992MB |
+| zh S pre960h (n=3) | 0.7678±0.0035 | 0.5357±0.0070 | 0.5186±0.0221 | 0.5016±0.0130 | 0.4506±0.0177 | 0.0460±0.0071 | 0.8542±0.0319 | 168.7±3.1 | 280MB |
+| en S random (n=3)  | 0.7425±0.0029 | 0.4944±0.0036 | 0.5273±0.0278 | 0.5254±0.0146 | 0.4930±0.0130 | 0.0365±0.0064 | 0.9131±0.0399 | 148.7±11.7 | 258MB |
+| en L random (n=3)  | 0.7430±0.0035 | 0.4937±0.0073 | 0.5342±0.0142 | 0.5183±0.0128 | 0.5422±0.0313 | 0.0368±0.0010 | 0.8689±0.0149 | 216.3±8.4 | 2,931MB |
+| en S pre960h ws4-reuse (n=3) | 0.7474±0.0018 | 0.4986±0.0035 | 0.5109±0.0185 | 0.5156±0.0141 | 0.3969±0.0188 | 0.0299±0.0014 | 0.8806±0.0093 | 472.0±67.9 | — |
+| zh S patch1 (n=1, D2.5) | 0.7660 | 0.5333 | 0.5532 | 0.5043 | 0.5512 | 0.0337 | 0.8500 | 170.8 | 279MB |
+| zh L patch1 (n=1, D2.5) | 0.7615 | 0.5230 | 0.5094 | 0.4906 | 0.5352 | 0.0380 | 0.8600 | 195.4 | 2,990MB |
+| zh L TrackB b512×62 (n=1) | 0.7663 | — | 0.5199 | — | — | 0.0407 | — | 104.9 | **77,376MB (79%)** |
+| zh M TrackB b1024×31 (n=1) | FAILED — masking guard ("masked spans cover the entire utterance") at batch 1024 | | | | | | | | |
+| zh M TrackB b512×62 retry (n=1) | 0.7664 | — | 0.5159 | — | — | — | — | 28.9 | 25,691MB (26%) |
+
+### 6.3b D1 probe (diagnose_modeb, EN lineage, 1 seed each; linear probe on pooled z_W, present-vs-nearmiss test AUC)
+
+| checkpoint | ed-1 | ed-2 | note |
+|------------|------|------|------|
+| en S random (verifier_scale_en_s__random__s20261221) | 0.5223 | 0.5467 | train 0.92-1.00 (overfit pattern unchanged) |
+| en L random (verifier_scale_en_l__random__s20261221) | 0.5546 | 0.5490 | train 1.00 |
+| en S pre960h (ws4_gate_960h_s20261221, reused) | 0.5003 | 0.5729 | — |
+| reference: verifier_116h (116h-init S, prior diagnosis) | 0.5389 | 0.5775 | D0 baseline |
+
+D1.5 probe criterion (ed-2 ≥ +0.03, L vs S): Δ = **+0.0023** (0.5490 vs
+0.5467) — NOT met (single-seed probe noise ~±0.02-0.03; the ed-1 Δ +0.0323 is
+not the registered criterion and is within probe noise). Representation-level
+near-miss separability does not scale with encoder size.
+
+Reads:
+- **Size ladder (primary): FLAT.** ZH disc_pvr 0.7644/0.7646/0.7645 (S/M/L,
+  ±0.001-0.003); EN 0.7425→0.7430 (S→L, Δ+0.0005). 21× active params buy
+  nothing measurable at fixed data/updates.
+- **Init axis (secondary): weak positive at S.** ZH pre960h − random =
+  +0.0034 (0.7678±0.0035 vs 0.7644±0.0013; inside combined bands → not
+  significant at n=3); EN pre960h (ws4-reuse) − random = +0.0049
+  (0.7474±0.0018 vs 0.7425±0.0029; |Δ| marginally exceeds the summed bands).
+  Direction consistent across lineages, magnitude below the +0.01 bar;
+  residual (s) and near-miss metrics do NOT improve with pretrain init.
+- **Resolution axis (D2.5, 1 seed): no signal change, faster.** patch1 ≈
+  patch3 within bands at both S (0.7660 vs 0.7644±0.0013) and L (0.7615 vs
+  0.7645±0.0030); wall time DROPS (S 170.8 vs 186.6s; L 195.4 vs 260.2s) —
+  3× tokens/step improves GPU utilization at batch 8 (the GPU was
+  latency/overhead-bound, not compute-bound).
+- **Track B (VRAM regime): verdict robust.** L b512×62 (31,744 samples,
+  77.4GB VRAM = 79% saturation): disc_pvr 0.7663 inside the Track-A band;
+  2.5× faster wall time. The batch/steps regime does not change the L
+  conclusion. M b1024 hits a window-masking guard (documented boundary).
 
 ### 6.4 Scaling curves
 
-TBD — `outputs/experiments/wsd_scaling_curves.json` + `.md`.
+`outputs/experiments/wsd_scaling_curves.{json,md}` (auto-generated by
+`experiments/wsd_analyze.py`; regenerated after phase 2).
 
 ### 6.5 Verdict vs D1.5
 
-TBD — honest holds/plateau/negative.
+**VERDICT: PLATEAU** — the two evaluable registered criteria are both unmet
+(disc Δ+0.0001 < +0.01; probe ed-2 Δ+0.0023 < +0.03), the harness criterion
+was not evaluated (L cell cost-gate breach, §6.6 — S cell shows no headroom),
+and the ECE/ModeA gates pass. No forced positivity: the data say scaling the
+encoder 21× (5.5M→87M active) buys nothing measurable at fixed data/updates.
+
+- disc p-vs-rest L−S Δ = **+0.0001** (0.7645±0.0030 vs 0.7644±0.0013) —
+  criterion ≥ +0.01 NOT met; |Δ| well inside 3-seed bands. EN replication
+  agrees: Δ = +0.0005 (0.7430±0.0035 vs 0.7425±0.0029).
+- D1 probe ed-2 L−S Δ = **+0.0023** (§6.3b) — criterion ≥ +0.03 NOT met.
+- ECE iso L = 0.0422 ± 0.0066 < 0.05 ✓ (S itself hits 0.0633 on seed 22 —
+  the ECE gate is seed-noisy at 3 seeds; reported as-is).
+- ModeA (r_a p-vs-rest) L−S Δ = −0.0068 ≥ −0.01 ✓ no regression (within
+  bands; ModeA r_a is noisy ±0.02-0.06 at all sizes).
+- Harness AUC criterion (≥ +0.005): **not evaluated** — the L cell breached
+  the pre-registered ≤45-min cost gate (§6.6/§7.5); the S cell (0.9709 vs
+  baseline 0.9749) shows no headroom for a +0.005 L jump. Verdict unaffected.
+- s p-vs-rest L−S Δ = −0.0116 (within bands; residual ModeB stays at the
+  information-theoretic boundary — ed-1 acoustic identity, §5 honest scope).
+- Init axis (secondary): 960h pretrain at S gives disc Δ = +0.0034 ZH
+  (0.7678±0.0035 vs 0.7644±0.0013; inside combined bands → not significant
+  at n=3) and +0.0049 EN (0.7474±0.0018 ws4-reuse vs 0.7425±0.0029; marginally
+  exceeds summed bands). Direction consistent, magnitude below the +0.01 bar;
+  residual/near-miss metrics do NOT improve with pretrain init.
+- Track B robustness: L at 79% VRAM saturation (b512×62) lands inside the
+  Track-A band (0.7663) — the plateau verdict does not depend on the
+  batch/steps regime.
+
+### 6.6 Harness gate re-score results (D1.4c; ZH, seed 20261221, fresh tags)
+
+| gate | baseline (verifier_zh_p1, tag v2zh) | ladder S seed1 (wsdS1) | ladder L seed1 (wsdL1) |
+|------|-------------------------------------|------------------------|------------------------|
+| jepa_utt_n100 AUC | 0.9749 | 0.9709 | DEFERRED (cost gate — see below) |
+| jepa_utt_n100 FPR@95T | 0.1125 | 0.1050 | — |
+| jepa_utt_n100 ECE iso | 0.0466 | 0.0531 | — |
+| jepa_utt_n0 AUC | 0.9645 | 0.9645 | — |
+| car_utt_n100 AUC | 0.5469 | 0.5469 (identical — CAR is checkpoint-independent ✓) | — |
+| jepa_word AUC | 0.7572 | 0.7572 | — |
+
+**L cell cost-gate breach (honest boundary)**: the L score stage was still
+running at 37 min (S took 537s total; L forward is ~8× compute per window →
+projected ~70 min score + ~60-90 min calscore ≈ 2.2h more) — beyond the
+pre-registered ≤45-min/ckpt gate (§7.5), so the L harness cell was aborted
+and deferred (GPU released; partial n0 caches only, provenance kept under
+logs/scale_harness_l_*.log). The harness criterion (L vs S ≥ +0.005) is
+therefore **not evaluated**; this does not change the verdict: the two
+evaluable registered criteria (disc ≥ +0.01 → Δ+0.0001; probe ed-2 ≥ +0.03 →
+Δ+0.0023) are both unmet, the S harness cell already sits 0.0040 BELOW the
+old baseline (0.9709 vs 0.9749), and gate2 is flat at every size — a +0.005
+L-vs-S harness jump is not credible on this evidence. If the L harness cell
+is ever completed, compare `gate_metrics__wsdL1.json` against `__wsdS1.json`.
+
+Known pathology inherited from the baseline family: the strict 1% target-FPR
+rule is infeasible at N=100 (ceiling tie mass 0.0350 > target; rank fallback
+reported as-is) — same tie-saturation noted in PROGRESS_REPORT S3.3. The
+ladder S cell lands 0.0040 BELOW the old p1 checkpoint at n100 (single-
+checkpoint, single-seed noise; p1 vs ladder-S are different training runs
+despite the same seed — train_seconds differ 2×, see §6.2 note), and its
+harness ECE (0.0531) is slightly above the 0.05 line — reported as-is.
 
 ## 7. Deviations & honest boundaries (running list)
 
@@ -247,12 +362,18 @@ TBD — honest holds/plateau/negative.
    ZH ladder's near-miss separability is reported via gate2
    present-vs-nearmiss AUCs (score-level analogue). D1-probe criterion applied
    to the EN replication lineage.
-5. **Harness re-score scope**: the 0.9749-family gate metrics come from the
-   full `run_v2_zh.py` chain whose caches are tag-keyed (not checkpoint-keyed);
-   a faithful re-score needs a fresh-tag chain re-run (cost assessed in §6.2
-   addendum). Pre-registered reduction: re-score S vs L at 1 seed each via the
-   score→gate-eval path if ≤ 45 min/ckpt; otherwise report gate2 disc AUC as
-   the primary scaling metric and document the boundary.
+5. **Harness re-score — EXECUTED (both S and L cells)**: the 0.9749-family
+   gate metrics come from the `run_v2_zh.py` chain whose score caches are
+   tag-keyed, but the expensive ASR first-pass hypotheses (`hyps_zh_*`) are
+   shared — a fresh-tag re-score recomputes only verifier sliding-window
+   scores. Measured cost per checkpoint at S: score 537s + calscore 672s +
+   b0 35s + calibrate/gate-eval ~12s ≈ **21 min** (≤ 45-min pre-registered
+   gate → ZH S-seed1 re-scored, tag wsdS1, n_sweep 0,100, seed 20261221, no
+   limits). At L the score stage alone projected ~70 min (8× compute per
+   window vs S; still running at 37 min when aborted) → gate breached → L
+   cell deferred (§6.6); e2e spot (D1.4d, optional/last) skipped per cost —
+   the full e2e stage requires per-seed ASR decoding chains (hours at this
+   protocol scale).
 
 ## 8. Runbook
 

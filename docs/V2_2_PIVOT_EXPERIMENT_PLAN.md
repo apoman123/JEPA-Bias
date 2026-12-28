@@ -382,13 +382,18 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       checkpoint ladder 存在（內容 D1.6 盤點）
 
 ### D1. Scaling 實驗設計＋wiring
-- [ ] D1.1 尺寸階梯定案：S=192/4（5.2M 現行）→ M=384/6（29.4M）→ L=768/12（encoder 57M）；
+- [x] D1.1 尺寸階梯定案：S=192/4（5.2M 現行）→ M=384/6（29.4M）→ L=768/12（encoder 57M）；
       **predictor/tower 固定**（pred_n_layers=4 生產值或 bottleneck）守 total 50-100M 預算——
       輸出各級精確参数表；次軸：patch_frames 3→1（RC1 解析度）、predictor 深度（A16）
-- [ ] D1.2 訓練腳本 size wiring：train_verifier_exp.py＋train_verifier_zh.py 加
+      ——【done 2026-12-28：精确参数表＝WSB_SCALING_NOTES.md §1（wsd_param_table.py；
+      pred+mask_pred 固定 4 層後 L active 87.3M ≤100M 預算；總量含 pretrain-only
+      masked_predictor 116.6M）】
+- [x] D1.2 訓練腳本 size wiring：train_verifier_exp.py＋train_verifier_zh.py 加
       --d-model/--n-layers/--n-heads/--pred-n-layers/--patch-frames（或 --config override）；
       A16 model.* → VerifierConfig 接通；unit tests
-- [ ] D1.3 Data-fixed 協議：EN 固定 3000/1800 items、ZH 固定 inserted_zh train/gate（所有 level
+      ——【done 2026-12-28：wiring＋--config-override JSON＋mask_pred_n_layers knob；
+      tests/unit/test_verifier_scale_wiring.py（server suite green, 12 passed）；notes §2】
+- [x] D1.3 Data-fixed 協議：EN 固定 3000/1800 items、ZH 固定 inserted_zh train/gate（所有 level
       同 items）；seeds ≥3（Gate 4/A18：20261221-22-23）；steps 固定 4000（生產值）＋early stop
       val_fpr_at_95tpr；**init 軸（使用者指示 2026-12-28：用 960h 確保資料充足）**：random vs
       我們自己的 **960h** pretrain（encoder_pretrain_960h 已存在且完整：28k steps/batch 1024/
@@ -397,36 +402,74 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       960h S pretrain batch 1024 即此精神），公平性約束＝data-fixed 協議不變＋batch/steps/
       exposure 語意逐級記錄在 provenance（建議：固定總 sample 預算——S 級对照生產 4000×8=32k
       ——batch＝VRAM-optimal、steps＝預算/batch；選擇預註冊在 notes）
-- [ ] D1.4 評估協議：(a) gate2 三類（residual＋disc＋contrast AUC/sep/ECE/target-FPR/cross-TTS
+      ——【done 2026-12-28：協議執行＋預註冊＝notes §3。VRAM-vs-comparability 張力實測後
+      採兩軌：Track A（各級 batch8×4000＝生產協議、update 數對齊，verdict track）＋
+      Track B（32k sample 預算、VRAM 飽和 regime，L b512×62＝79% VRAM、結果落在
+      Track A band 內→verdict 對 batch regime robust）。init 軸 960h、scope 到 S（D1.7）。
+      偏離詳載 notes §7.1】
+- [x] D1.4 評估協議：(a) gate2 三類（residual＋disc＋contrast AUC/sep/ECE/target-FPR/cross-TTS
       ——现有 harness）；(b) D1 probe（diagnose_modeb.py）；(c) harness gate 重打分（run_v2_zh/
       run_v2_core → disc scores → AUC/FPR@95T/ECE——0.9749 家族）；(d) e2e spot（anchor track
       N=100 ≥1 seed——wsb delegation 模式）；(e) 訓練成本（time/VRAM/steps）
-- [ ] D1.5 預註冊判據：scaling 成立＝L vs S：disc p-vs-rest AUC ≥+0.01 OR harness AUC
+      ——【done（scoped）2026-12-28：(a) 全 runs✓；(b) EN S/L random＋960h-init probes✓
+      （diagnose_modeb history-config 扩展→M/L checkpoints 可 probe）；(c) harness S-cell
+      ✓（21min/ckpt，utt_n100 0.9709 vs baseline 0.9749）；(c-L) DEFERRED——L score stage
+      >45min 預註冊 cost gate→aborted+文件化（notes §6.6/§7.5）；(d) e2e spot skipped
+      per cost（optional/last；ASR 链小时级）；(e) ✓ 每 run history.json（time/VRAM/
+      steps-to-best）＝notes §6.2】
+- [x] D1.5 預註冊判據：scaling 成立＝L vs S：disc p-vs-rest AUC ≥+0.01 OR harness AUC
       ≥+0.005 OR D1 probe ed-2 AUC ≥+0.03，且 ECE iso <0.05 且 ModeA 無回退；plateau＝所有 Δ
       在 3-seed CI 內；negative＝退化。誠實 scope：ModeB ed-1 聲學全等＝資訊論邊界（scaling
       不能修）；ceiling effect（0.9749 已高）如實面對
-- [ ] D1.6 960h 資產盤點：ws4_gate_960h_s20261221-22-23＝**既有的 3-seed verifier runs with
+      ——【done 2026-12-28：判據已套用（跑前預註冊於 notes §5）→ verdict＝PLATEAU
+      （notes §6.5）：disc Δ+0.0001、probe ed-2 Δ+0.0023、harness 未評估（L cell cost-gate）、
+      ECE 0.0422<0.05✓、ModeA Δ−0.0068 無回退✓】
+- [x] D1.6 960h 資產盤點：ws4_gate_960h_s20261221-22-23＝**既有的 3-seed verifier runs with
       960h pretrain init**（meta config 核對→若合協議即為 init 軸現成數據點、直接复用）；
       segments_960h 位置定位（pretrain_encoder.py docstring：LibriSpeech rare5k clean segments；
       成功 run 在舊路徑 /home/apoman/PreVer-Bias 執行——查 ~/PreVer-Bias/experiments/data/ 或
       兩 repo 的 common.DATA_DIR）；encoder_pretrain_960h sanity check（load/shape/anchor
       entropy）。crashed_step499 目錄＝舊嘗試、已被 v2 成功取代（pretrain_960h_v2.log：
       258.3min done）——**無需 crash 診斷**
-- [ ] D1.7 M/L size-matched 960h pretrain：pretrain_encoder.py 以 M/L encoder 尺寸重跑
+      ——【done 2026-12-28＝notes §4：ws4 三 run 核對合協議（EN/S/192-4/4000 steps/disc/
+      seeds 21-23）→ 直接复用為 EN init 軸數據點（disc 0.7474±0.0018）；segments_960h 在
+      本 repo experiments/data/segments_960h/（train/dev/test npz+json）；encoder_pretrain_960h
+      sanity✓（step 27999、S-size shapes、l_pred 46.3→3.47、anchor_ent 97.7%、258.3min）】
+- [x] D1.7 M/L size-matched 960h pretrain：pretrain_encoder.py 以 M/L encoder 尺寸重跑
       （compute-matched 預算 vs S 的 28k steps——先估成本、預註冊；VRAM 飽和 batch）；若 L
       造價過高→文件化 boundary＋init 軸 scope 到 S（＋M 若便宜），primary size ladder
       （random init）不受影響
+      ——【done（scoping 條款 satisfied）2026-12-28：成本estimate＝S pretrain 0.553 s/step
+      @batch1024/3.19M encoder → compute-matched M ≈5k steps ≈4h、L ≈600-700 steps ≈4h+
+      ——皆超出本 session 預算→**out of scope**，init 軸 scope 到 S（960h checkpoint 已存在）；
+      boundary＋estimate basis 文件化＝notes §3/§7.3；primary ladder（random init）不受影響✓。
+      后续 session 若要跑：pretrain_encoder.py 加同款 size flags＋VRAM 飽和 batch】
 
 ### D2. Scaling 執行（GPU1）
-- [ ] D2.1 S 級基線重跑（3 seeds、現行 config——新協議基線；現有 p1 為單 seed 診斷）
-- [ ] D2.2 M 級（384/6、3 seeds × {random, 960h pretrain——size-matched、D1.7}）
-- [ ] D2.3 L 級（768/12＋predictor 固定、3 seeds × {random, pretrain；VRAM/time 先估——bf16；
+- [x] D2.1 S 級基線重跑（3 seeds、現行 config——新協議基線；現有 p1 為單 seed 診斷）
+      ——【done：verifier_scale_s__random__s{21,22,23}（disc 0.7644±0.0013；notes §6.3）】
+- [x] D2.2 M 級（384/6、3 seeds × {random, 960h pretrain——size-matched、D1.7}）
+      ——【done（random arm）：verifier_scale_m__random__s{21,22,23}（disc 0.7646±0.0007）；
+      pretrain arm 依 D1.7 scoping deferred（M size-matched pretrain ~4h estimate）】
+- [x] D2.3 L 級（768/12＋predictor 固定、3 seeds × {random, pretrain；VRAM/time 先估——bf16；
       **cost-first scoping**：各 run 時間估算後決定完整 grid vs 縮小 grid，縮小決定預註冊在 notes）
-- [ ] D2.4 各級全評估（D1.4）→ scaling curves（size × {gate2 disc AUC、harness AUC、D1 probe
+      ——【done（random arm）：probe 先估（L b8＝0.064 s/step→4000 steps ≈4.3min）→完整
+      grid 無需縮小；verifier_scale_l__random__s{21,22,23}（disc 0.7645±0.0030；2.99GB VRAM）；
+      pretrain arm 依 D1.7 deferred】
+- [x] D2.4 各級全評估（D1.4）→ scaling curves（size × {gate2 disc AUC、harness AUC、D1 probe
       AUC、ECE、cost}）
-- [ ] D2.5 解析度軸：最佳 level 上 patch_frames 3→1（RC1）——D1 probe＋gate metrics
-- [ ] D2.6 分析：單調性/plateau/拐點＋compute-performance tradeoff＋pretrain-init 效應＋
+      ——【done：outputs/experiments/wsd_scaling_curves.{json,md}（wsd_analyze.py）；
+      gate2 全 family＋cost 全組；harness＝S-cell（L-cell cost-gate deferred）；
+      D1 probe＝EN S/L（notes §6.3/§6.3b/§6.6）】
+- [x] D2.5 解析度軸：最佳 level 上 patch_frames 3→1（RC1）——D1 probe＋gate metrics
+      ——【done：plateau→「最佳 level」未定義→S＋L 兩端各 1 seed（zh_s/zh_l__patch1）：
+      disc 0.7660/0.7615（band 內）且 wall time 下降（GPU 利用率↑）；notes §6.3】
+- [x] D2.6 分析：單調性/plateau/拐點＋compute-performance tradeoff＋pretrain-init 效應＋
       誠實結論（成立/plateau/negative）
+      ——【done：**verdict＝PLATEAU**（notes §6.5/§6.6 reads）：S→M→L disc 0.7644/0.7646/
+      0.7645 全在 3-seed band 內（無單調上升、無拐點、無退化）；compute：S→L +39% wall/
+      21× active params 買不到可測收益；init 效應＋0.003-0.005（方向一致、低於 +0.01 bar）；
+      Track B 证明 verdict 對 batch regime robust】
 
 ### D3. Representation 分析（取我們要的 feature、去掉不要的）
 > 使用者定義 (2026-12-28)：「我們要的」＝**context＋語音所代表的文字資訊**（linguistic/text
