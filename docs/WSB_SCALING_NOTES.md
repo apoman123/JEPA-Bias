@@ -510,6 +510,20 @@ new size flags, same wiring family as D1.2):
 - Wall-time estimate: ~4.3h each + ~20min mel/posterior prep per run
   (basis: S 0.553 s/step @ b1024, linear in trainable-param ratio; host RAM
   ~220GB per run — 460GB available, verified pre-launch).
+  **MEASURED UPDATE (07:37 UTC): the linear estimate over-stated cost ~2.3×**
+  (S@b1024 was GPU-under-saturated). M probe b2048: 20 steps OK, no OOM
+  (peak VRAM not captured — probe ran clean), 1.54 s/step → M main
+  (3,036 steps) ≈ 78min train + ~35min npz-decompress/mel/posterior prep
+  (rchar-bound ~112MB/s; RSS peaks ~180GB+, host 291GB available) → M ETA
+  ≈ 09:30 UTC. Compute-match holds by construction: 3,036×2048 samples ×
+  4.61× per-sample ≈ S's 28k×1024 FLOPs (exposure is 1/4.61 of S by design —
+  compute-matched, not sample-matched).
+  **M MAIN RUN TELEMETRY (08:05 UTC): training live at 1.557 s/step
+  (3,036 steps → ~79min, ETA ~09:19 UTC); peak VRAM 77.9GB = 79.5% of the
+  97.9GB GPU1 (VRAM-saturation directive satisfied at b2048); l_pred
+  54.96→2.98 by step 99, anchor_ent 98% — healthy; host RAM 256GB avail
+  (mel 145GB + posteriors 73GB CPU-resident, same profile as the S 960h
+  run).**
 
 **Stage 3/5 — init-axis verifier runs at M/L**: 3 seeds × {size-matched
 960h init}, Track A protocol (batch 8 × 4000, same M_ARGS/L_ARGS), dirs
