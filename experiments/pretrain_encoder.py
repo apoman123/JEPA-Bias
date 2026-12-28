@@ -11,7 +11,11 @@ The pretrained encoder is checkpointed so Phase 2 can initialize the verifier
 encoder from it. The architecture below MUST match ``EXP_CONFIG`` in
 ``train_verifier_exp.py`` (d_model=192, n_layers=4, n_heads=6, ffn_mult=2,
 patch_frames=3, n_clusters=64) so the state dict loads into
-``VerifierModel.encoder`` without reshaping.
+``VerifierModel.encoder`` without reshaping. WS-D D1.7 follow-up (2026-12-28):
+``--d-model/--n-layers/--n-heads/--ffn-mult/--patch-frames/--pred-n-layers``
+(same flags as the verifier scripts, via ``common.add_size_args``) override
+ENC/PRED for size-matched M/L pretrains; the checkpoint's recorded config
+captures the actual ENC/PRED so downstream loading stays shape-exact.
 
 Data: clean LibriSpeech rare5k segments (``experiments/data/segments/{train,
 dev}``) cropped to 4 s windows -- NO inserted hotwords (self-supervised,
@@ -234,9 +238,37 @@ def main() -> int:
                         help="segment pool dir under DATA_DIR (segments_116h for scale-up)")
     parser.add_argument("--output-dir", type=str, default="encoder_pretrain",
                         help="output dir under OUT_DIR (encoder_pretrain_116h for scale-up)")
+    # WS-D D1.7 follow-up (2026-12-28 overnight): size-matched pretrain at
+    # M/L encoder sizes (960h directive). Shared size-flag wiring; masked
+    # predictor depth follows --n-layers unless --pred-n-layers pins it.
+    common.add_size_args(parser)
     args = parser.parse_args()
-    global PRETRAIN_DIR  # allow --output-dir override (learning-curve stages)
+    global PRETRAIN_DIR, ENC, PRED  # allow --output-dir override (learning-curve stages)
     PRETRAIN_DIR = OUT_DIR / args.output_dir
+    if args.d_model is not None:
+        ENC = {**ENC, "d_model": args.d_model}
+        PRED = {**PRED, "d_model": args.d_model}
+    if args.n_layers is not None:
+        ENC = {**ENC, "n_layers": args.n_layers}
+        PRED = {**PRED, "n_layers": args.n_layers}
+    if args.pred_n_layers is not None:
+        PRED = {**PRED, "n_layers": args.pred_n_layers}
+    if args.n_heads is not None:
+        ENC = {**ENC, "n_heads": args.n_heads}
+        PRED = {**PRED, "n_heads": args.n_heads}
+    if args.ffn_mult is not None:
+        ENC = {**ENC, "ffn_mult": args.ffn_mult}
+        PRED = {**PRED, "ffn_mult": args.ffn_mult}
+    if args.patch_frames is not None:
+        ENC = {**ENC, "patch_frames": args.patch_frames}
+    if args.config_override:
+        import json as _json
+        ov = _json.loads(args.config_override)
+        if "enc" in ov:
+            ENC = {**ENC, **ov["enc"]}
+        if "pred" in ov:
+            PRED = {**PRED, **ov["pred"]}
+    log(f"pretrain arch: enc={ENC} pred={PRED}")
 
     device, gpu_name = common.get_device()
     log(f"device: {gpu_name}")

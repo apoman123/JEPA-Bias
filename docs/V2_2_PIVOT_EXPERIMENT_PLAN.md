@@ -413,10 +413,12 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       N=100 ≥1 seed——wsb delegation 模式）；(e) 訓練成本（time/VRAM/steps）
       ——【done（scoped）2026-12-28：(a) 全 runs✓；(b) EN S/L random＋960h-init probes✓
       （diagnose_modeb history-config 扩展→M/L checkpoints 可 probe）；(c) harness S-cell
-      ✓（21min/ckpt，utt_n100 0.9709 vs baseline 0.9749）；(c-L) DEFERRED——L score stage
-      >45min 預註冊 cost gate→aborted+文件化（notes §6.6/§7.5）；(d) e2e spot skipped
-      per cost（optional/last；ASR 链小时级）；(e) ✓ 每 run history.json（time/VRAM/
-      steps-to-best）＝notes §6.2】
+      ✓（21min/ckpt，utt_n100 0.9709 vs baseline 0.9749）；(c-L) 原 45min cost-gate abort
+      → **parent override（overnight window unbound） resumed 02:43 UTC**——wsdL1 chain
+      in flight（notes §9 stage 1），results fold into §6.6；(c-xTTS) cross-TTS guard
+      欄位已自既有 gate2 artifacts 補算（notes §6.3c：sep_xTTS 隨 size 上升、sep_trainV
+      下降——leakage 成長、content 平）；(d) e2e spot skipped per cost（optional/last；
+      ASR 链小时级）；(e) ✓ 每 run history.json（time/VRAM/steps-to-best）＝notes §6.2】
 - [x] D1.5 預註冊判據：scaling 成立＝L vs S：disc p-vs-rest AUC ≥+0.01 OR harness AUC
       ≥+0.005 OR D1 probe ed-2 AUC ≥+0.03，且 ECE iso <0.05 且 ModeA 無回退；plateau＝所有 Δ
       在 3-seed CI 內；negative＝退化。誠實 scope：ModeB ed-1 聲學全等＝資訊論邊界（scaling
@@ -439,11 +441,12 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       （compute-matched 預算 vs S 的 28k steps——先估成本、預註冊；VRAM 飽和 batch）；若 L
       造價過高→文件化 boundary＋init 軸 scope 到 S（＋M 若便宜），primary size ladder
       （random init）不受影響
-      ——【done（scoping 條款 satisfied）2026-12-28：成本estimate＝S pretrain 0.553 s/step
-      @batch1024/3.19M encoder → compute-matched M ≈5k steps ≈4h、L ≈600-700 steps ≈4h+
-      ——皆超出本 session 預算→**out of scope**，init 軸 scope 到 S（960h checkpoint 已存在）；
-      boundary＋estimate basis 文件化＝notes §3/§7.3；primary ladder（random init）不受影響✓。
-      后续 session 若要跑：pretrain_encoder.py 加同款 size flags＋VRAM 飽和 batch】
+      ——【done（scoping 條款 satisfied→**overnight override 執行中**）2026-12-28：成本
+      estimate＝S pretrain 0.553 s/step @batch1024/3.19M encoder → compute-matched M ≈6.1k
+      steps ≈4.3h、L ≈4.1k steps ≈4.3h——原 session 預算不足→scope 到 S；**parent
+      overnight directive（window unbound）→ size-matched M/L pretrains + init-axis runs
+      已 launch（02:43 UTC，wsd_overnight.sh；budget 預註冊＝notes §9；L 不穩定→M-only
+      fallback）**；primary ladder（random init）不受影響✓】
 
 ### D2. Scaling 執行（GPU1）
 - [x] D2.1 S 級基線重跑（3 seeds、現行 config——新協議基線；現有 p1 為單 seed 診斷）
@@ -459,8 +462,9 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 - [x] D2.4 各級全評估（D1.4）→ scaling curves（size × {gate2 disc AUC、harness AUC、D1 probe
       AUC、ECE、cost}）
       ——【done：outputs/experiments/wsd_scaling_curves.{json,md}（wsd_analyze.py）；
-      gate2 全 family＋cost 全組；harness＝S-cell（L-cell cost-gate deferred）；
-      D1 probe＝EN S/L（notes §6.3/§6.3b/§6.6）】
+      gate2 全 family＋cost 全組＋cross-TTS guard 欄；harness＝S-cell（L-cell overnight
+      resumed per notes §9）；D1 probe＝EN S/L；**init-axis-by-size（M/L 960h size-matched
+      pretrain→verifier）overnight in flight**——results fold into curves+notes §6.3/§6.5】
 - [x] D2.5 解析度軸：最佳 level 上 patch_frames 3→1（RC1）——D1 probe＋gate metrics
       ——【done：plateau→「最佳 level」未定義→S＋L 兩端各 1 seed（zh_s/zh_l__patch1）：
       disc 0.7660/0.7615（band 內）且 wall time 下降（GPU 利用率↑）；notes §6.3】
