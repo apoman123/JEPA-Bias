@@ -1115,3 +1115,10 @@ All healthy, unchanged. Zero `run_afgbias*` processes; GPU1 idle (2 MiB, 0%); GP
 - New GPU1 job at 09:30 CST: S-cell harness chain `run_v2_zh.py --stage score→b0→calibrate→gate-eval` (tag wsdS1, seed 20261221, n-sweep 0,100); GPU1 2.4 GiB / 79% at check time. Left untouched (light touch).
 - `final_v23/final_headline__v23.json` present, status=final / pending=none — but mtime 2026-12-26, i.e. not new since run 60; no change to report.
 - Git: 0 behind origin/main. Unpushed backlog now **5 commits**: `6becb81`, `ae72295`, `8aecc5a`, `b4ab01a` (run-60 log), `670a502` (WS-D D3 docs, active session). `pull --rebase` skipped (working tree dirty from active session; nothing to pull per fetch). Committed this log entry only.
+
+## Run 62 — 2026-12-28 10:31 CST (Jarvis monitoring backstop)
+- AFG tracks unchanged: zero `run_afgbias*` processes; zh/en logs FINAL (mtimes 2026-12-26 / 2026-12-25 UTC). No intervention.
+- WS-D S-cell harness chain (tag wsdS1) **COMPLETE**: all five stages rc=0 (score→calscore→b0→calibrate→gate-eval, done 01:54 UTC). Gate-eval note: strict target-FPR rule infeasible at 0.01 (ceiling tie mass 0.0350 > target, 14 negatives at ceiling) → rank fallback thr=1.0, cal_tpr=0.885 / cal_fpr=0.035, overshoot +0.025 "reported as-is"; gate_metrics__wsdS1.json/csv written. Analytical finding, not an infra error.
+- New GPU1 job at 10:02 CST: **L-cell harness chain** (tag wsdL1, seed 20261221, n-sweep 0,100) — score stage running (~31 min CPU at check), GPU1 11.5 GiB / 100%. No Traceback/error in any scale_harness_* log. Left untouched (light touch).
+- `final_v23/final_headline__v23.json` unchanged (mtime 2026-12-26); §F milestone already handled earlier — nothing to escalate.
+- Git: 0 behind origin/main. Unpushed backlog **6 commits** (`6becb81`, `ae72295`, `8aecc5a`, `b4ab01a`, `670a502`, `6ecf42a`). `pull --rebase` skipped (working tree dirty from active session — WSB notes/wsd_analyze edits + untracked _kimi_* probes; fetch confirms no divergence). Committed this log entry only.
