@@ -486,40 +486,48 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       （compute-matched 預算 vs S 的 28k steps——先估成本、預註冊；VRAM 飽和 batch）；若 L
       造價過高→文件化 boundary＋init 軸 scope 到 S（＋M 若便宜），primary size ladder
       （random init）不受影響
-      ——【done（scoping 條款 satisfied→**overnight override 執行中**）2026-12-28：成本
-      estimate＝S pretrain 0.553 s/step @batch1024/3.19M encoder → compute-matched M ≈6.1k
-      steps ≈4.3h、L ≈4.1k steps ≈4.3h——原 session 預算不足→scope 到 S；**parent
-      overnight directive（window unbound）→ size-matched M/L pretrains + init-axis runs
-      已 launch（02:43 UTC，wsd_overnight.sh；budget 預註冊＝notes §9；L 不穩定→M-only
-      fallback）**；primary ladder（random init）不受影響✓】
+      ——【done（scoping→overnight override **COMPLETE**）2026-12-28：M size-matched 960h
+      pretrain（b2048 probe-clean、3,036 compute-matched steps、79.4min、VRAM 77.9GB=79.5%、
+      stability PASS anchor 0.969）＋ L size-matched（b512、2,068 steps、**51.8min**、VRAM
+      67.5GB、stability PASS anchor 0.984）——線性成本estimate over-stated ~2.3-5×（實測
+      修正記錄＝notes §9）；init-axis M/L ×3 seeds 全 rc=0（11:31 UTC chain done）。
+      **Size×init interaction：S +0.0034 → M +0.0015 → L −0.0037（monotone decline、
+      bands 內）——960h data 不會在更大 sizes 幫助更多（相反方向）**；primary ladder
+      （random init）不受影響✓】
 
 ### D2. Scaling 執行（GPU1）
 - [x] D2.1 S 級基線重跑（3 seeds、現行 config——新協議基線；現有 p1 為單 seed 診斷）
       ——【done：verifier_scale_s__random__s{21,22,23}（disc 0.7644±0.0013；notes §6.3）】
 - [x] D2.2 M 級（384/6、3 seeds × {random, 960h pretrain——size-matched、D1.7}）
-      ——【done（random arm）：verifier_scale_m__random__s{21,22,23}（disc 0.7646±0.0007）；
-      pretrain arm 依 D1.7 scoping deferred（M size-matched pretrain ~4h estimate）】
+      ——【done（**兩 arm 全完成**）：random 0.7646±0.0007；size-matched 960h pretrain
+      （M encoder、compute-matched 3,036 steps/b2048）init 0.7661±0.0027——init effect
+      +0.0015（bands 內）；overnight 09:47 UTC】
 - [x] D2.3 L 級（768/12＋predictor 固定、3 seeds × {random, pretrain；VRAM/time 先估——bf16；
       **cost-first scoping**：各 run 時間估算後決定完整 grid vs 縮小 grid，縮小決定預註冊在 notes）
-      ——【done（random arm）：probe 先估（L b8＝0.064 s/step→4000 steps ≈4.3min）→完整
-      grid 無需縮小；verifier_scale_l__random__s{21,22,23}（disc 0.7645±0.0030；2.99GB VRAM）；
-      pretrain arm 依 D1.7 deferred】
+      ——【done（**兩 arm 全完成**）：probe 先估（L b8＝0.064 s/step→4000 steps ≈4.3min）→
+      完整 grid 無需縮小；random 0.7645±0.0030（2.99GB VRAM）；size-matched 960h pretrain
+      （L encoder、compute-matched 2,068 steps/b512、51.8min、VRAM 67.5GB）init
+      0.7608±0.0037——init effect −0.0037（bands 內、方向負）；overnight 11:31 UTC】
 - [x] D2.4 各級全評估（D1.4）→ scaling curves（size × {gate2 disc AUC、harness AUC、D1 probe
       AUC、ECE、cost}）
       ——【done：outputs/experiments/wsd_scaling_curves.{json,md}（wsd_analyze.py）；
       gate2 全 family＋cost 全組＋cross-TTS guard 欄＋harness S/L cells（composite
-      verdict 含 harness branch）；D1 probe＝EN S/L；**init-axis-by-size（M/L 960h
-      size-matched pretrain→verifier）overnight in flight（M probe 07:00 UTC 起）**
-      ——results fold into curves+notes §6.3/§6.5】
+      verdict 含 harness branch）＋D1 probe EN S/L＋**init-axis-by-size COMPLETE
+      （S/M/L × {random, 960h size-matched} 全 3-seed；init_interaction 入 curves
+      JSON）**——overnight chain 02:43→11:31 UTC 全 done】
 - [x] D2.5 解析度軸：最佳 level 上 patch_frames 3→1（RC1）——D1 probe＋gate metrics
       ——【done：plateau→「最佳 level」未定義→S＋L 兩端各 1 seed（zh_s/zh_l__patch1）：
       disc 0.7660/0.7615（band 內）且 wall time 下降（GPU 利用率↑）；notes §6.3】
 - [x] D2.6 分析：單調性/plateau/拐點＋compute-performance tradeoff＋pretrain-init 效應＋
       誠實結論（成立/plateau/negative）
-      ——【done：**verdict＝PLATEAU**（notes §6.5/§6.6 reads）：S→M→L disc 0.7644/0.7646/
-      0.7645 全在 3-seed band 內（無單調上升、無拐點、無退化）；compute：S→L +39% wall/
-      21× active params 買不到可測收益；init 效應＋0.003-0.005（方向一致、低於 +0.01 bar）；
-      Track B 证明 verdict 對 batch regime robust】
+      ——【done：**verdict＝HOLDS via registered harness OR-branch**（notes §6.5；
+      item-level gate2 3-seed 仍 flat——disc 0.7644/0.7646/0.7645 全在 bands、無單調上升、
+      無拐點、無退化）；compute：S→L +39% wall/21× active params 買不到 item-level 收益、
+      但 utt-aggregated gate 層 +0.0226（single-seed、建議 3-seed 複刻）；
+      **pretrain-init 效應＋size×init interaction：S +0.0034→M +0.0015→L −0.0037
+      （monotone decline——960h init 不隨 size 放大）**；cross-TTS guard：leakage 隨 size
+      成長、content 平（"scale buys leakage, not content"）；Track B 证明 gate2 verdict
+      對 batch regime robust；詳＝notes §6.3/§6.3c/§6.5/§9】
 
 ### D3. Representation 分析（取我們要的 feature、去掉不要的）
 > 使用者定義 (2026-12-28)：「我們要的」＝**context＋語音所代表的文字資訊**（linguistic/text

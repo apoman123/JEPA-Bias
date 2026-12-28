@@ -234,6 +234,8 @@ at both sizes — per-step overhead dominates); S→L is +39% wall time for
 | zh M random (n=3)  | 0.7646±0.0007 | 0.5295±0.0013 | 0.5383±0.0154 | 0.5148±0.0123 | 0.5245±0.0367 | 0.0398±0.0054 | 0.8939±0.0205 | 199.8±17.4 | 775MB |
 | zh L random (n=3)  | 0.7645±0.0030 | 0.5290±0.0059 | 0.5236±0.0026 | 0.4950±0.0124 | 0.5377±0.0592 | 0.0422±0.0066 | 0.8639±0.0059 | 260.2±54.0 | 2,992MB |
 | zh S pre960h (n=3) | 0.7678±0.0035 | 0.5357±0.0070 | 0.5186±0.0221 | 0.5016±0.0130 | 0.4506±0.0177 | 0.0460±0.0071 | 0.8542±0.0319 | 168.7±3.1 | 280MB |
+| zh M pre960h (n=3, overnight) | 0.7661±0.0027 | 0.5322±0.0055 | 0.5264±0.0123 | — | — | 0.0345±0.0076 | — | 308.4±1.1 | 775MB |
+| zh L pre960h (n=3, overnight) | 0.7608±0.0037 | 0.5217±0.0073 | 0.5234±0.0062 | — | — | 0.0292±0.0022 | — | 381.1±2.0 | 2,992MB |
 | en S random (n=3)  | 0.7425±0.0029 | 0.4944±0.0036 | 0.5273±0.0278 | 0.5254±0.0146 | 0.4930±0.0130 | 0.0365±0.0064 | 0.9131±0.0399 | 148.7±11.7 | 258MB |
 | en L random (n=3)  | 0.7430±0.0035 | 0.4937±0.0073 | 0.5342±0.0142 | 0.5183±0.0128 | 0.5422±0.0313 | 0.0368±0.0010 | 0.8689±0.0149 | 216.3±8.4 | 2,931MB |
 | en S pre960h ws4-reuse (n=3) | 0.7474±0.0018 | 0.4986±0.0035 | 0.5109±0.0185 | 0.5156±0.0141 | 0.3969±0.0188 | 0.0299±0.0014 | 0.8806±0.0093 | 472.0±67.9 | — |
@@ -353,7 +355,11 @@ Registered structure: HOLDS = (disc ≥ +0.01 OR harness ≥ +0.005 OR probe ed-
   at n=3) and +0.0049 EN (0.7474±0.0018 ws4-reuse vs 0.7425±0.0029; marginally
   exceeds summed bands). Direction consistent, magnitude below the +0.01 bar;
   residual/near-miss metrics do NOT improve with pretrain init.
-  Size×init interaction (M/L): overnight runs in flight (§9) — pending.
+  **Size×init interaction (overnight, §9): S +0.0034 → M +0.0015 → L −0.0037
+  (ZH disc, 3-seed bands all overlapping) — monotone decline; the 960h data
+  does NOT help more at larger sizes (opposite direction, suggestive not
+  conclusive at n=3).** L-pre960h side effects as-is: ECE iso improves
+  (0.0292 vs 0.0422), sep_cross_tts lower (0.126 vs 0.196, noisy).
 - Track B robustness: L at 79% VRAM saturation (b512×62) lands inside the
   Track-A band (0.7663) — the gate2 verdict does not depend on the
   batch/steps regime.
@@ -536,7 +542,7 @@ loads shape-exact into the M VerifierModel (verified by the init runs below).
 | group | disc p-vs-rest | s p-vs-rest | ECE iso | sep cross-TTS |
 |-------|----------------|-------------|---------|---------------|
 | zh M random (n=3) | 0.7646±0.0007 | 0.5383±0.0154 | 0.0398±0.0054 | 0.1188±0.2327 |
-| zh M pre960h (n=3) | 0.7661±0.0025 | 0.5264±0.0107 | 0.0345±0.0066 | 0.1415±0.1108 |
+| zh M pre960h (n=3) | 0.7661±0.0027 | 0.5264±0.0123 | 0.0345±0.0076 | 0.1415±0.1209 |
 | M init effect (Δ) | **+0.0015** (within bands) | −0.0119 | −0.0053 | +0.023 (noisy metric) |
 
 **Size×init interaction read (preliminary): no evidence the 960h data helps
@@ -550,6 +556,42 @@ L arm pending (stage 4/5).
 `verifier_scale_{m,l}__pre960h__s<seed>`. Tests the size×init interaction:
 does the 960h data help MORE at larger sizes? (S reference: +0.0034 ZH.)
 
+**Stage 4 RESULT — L size-matched 960h pretrain COMPLETE (11:00 UTC):**
+rc=0; probe b512 clean (npz page-cache warm from the M run → prep only
+~15min vs M's ~35min cold); batch 512 (max candidate; 67.5GB = 69% VRAM —
+b1024 projected >120GB → OOM, documented), **2,068 compute-matched steps
+(= 28k×1024×100/(512×2707))**, 51.8 min train at 1.49 s/step — the
+linear-ratio estimate (~4h) over-stated by ~5×, consistent with the M
+correction; stability gate PASS (step 1999: l_pred 2.22, anchor_frac 0.984);
+artifact `encoder_pretrain_960h_l/encoder_pretrain.pt` loads shape-exact
+into the L VerifierModel (verified by stage 5 logs).
+
+**Stage 5 RESULT — L init-axis runs COMPLETE (11:31 UTC), 3/3 rc=0.
+OVERNIGHT CHAIN ALL DONE 11:31:43.**
+
+| group (ZH) | disc p-vs-rest | disc p-vs-nm | s p-vs-rest | ECE iso | sep xTTS | train_s |
+|------------|----------------|--------------|-------------|---------|----------|---------|
+| zh L random (n=3)    | 0.7645±0.0030 | 0.5290±0.0059 | 0.5236±0.0026 | 0.0422±0.0066 | 0.1960±0.0451 | 260.2±54.0 |
+| zh L pre960h (n=3)   | 0.7608±0.0037 | 0.5217±0.0073 | 0.5234±0.0062 | 0.0292±0.0022 | 0.1263±0.1534 | 381.1±2.0 |
+| zh M pre960h (n=3)   | 0.7661±0.0027 | 0.5322±0.0055 | 0.5264±0.0123 | 0.0345±0.0076 | 0.1415±0.1209 | 308.4±1.1 |
+
+**Size×init interaction — FINAL read (disc p-vs-rest, 960h-init − random):**
+S **+0.0034** → M **+0.0015** → L **−0.0037** — a monotone decline with
+encoder size; every step is inside the 3-seed bands (n=3), so the trend is
+suggestive, not conclusive. **The directive's question ("does 960h data help
+MORE at larger sizes?") is answered: NO — the opposite direction.** Honest
+reading: at L the compute-matched pretrain (exposure = 1/27 of S's sample
+count by design) buys nothing over random init — plausibly the large encoder
+learns the small ZH insertion task as well from scratch, and the EN-acoustic
+pretrain prior is neutral-to-mismatched at that capacity. Side observations
+(as-is): L-pre960h improves ECE iso (0.0292±0.0022 vs 0.0422±0.0066) and
+lowers sep_cross_tts (0.126 vs 0.196, noisy metric); the pre960h verifier
+runs trained SLOWER than their random counterparts (M 308 vs 200s; L 381 vs
+260s — likely GPU thermal/clock state after hours of continuous overnight
+work; recorded, not investigated).
+
 **Expected total**: ~12h serial (harness ~2.5-3h + M ~4.5h + L ~4.5-5h +
-init runs ~0.5h). Results fold into `wsd_scaling_curves.{json,md}` (init
-axis by size) + notes §6.3/§6.5 + plan D1.4/D2.4 annotations.
+init runs ~0.5h). ACTUAL: 02:43→11:31 UTC = **8h48m** (pretrain linear
+estimates over-stated ~2.3-5×; harness L-cell was the long pole at 4h17m).
+Results folded into `wsd_scaling_curves.{json,md}` (init axis by size) +
+notes §6.3/§6.5 + plan D1.4/D1.7/D2.2-D2.4/D2.6 annotations.
