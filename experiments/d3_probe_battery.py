@@ -509,9 +509,13 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
     # dynamic layer sets: whatever win_* keys the extraction cached
     # (M/L-level encoders have more layers than the S default).
     def _layer_order(k: str) -> tuple:
-        return (0, k) if k == "win_embed" else (1, int(k.replace("win_L", "")))
-    win_sets = tuple(sorted((k for k in feats if k.startswith("win_")),
-                            key=_layer_order))
+        if k == "win_embed":
+            return (0, 0)
+        return (1, int(k[5:]))
+    win_sets = tuple(sorted(
+        (k for k in feats if k == "win_embed"
+         or (k.startswith("win_L") and k[5:].isdigit())),
+        key=_layer_order))
     final_win, final_utt, final_ctx = final_layer_keys(feats)
     final_sets = tuple(k for k in (final_win, final_utt, final_ctx) if k in feats)
     global_sets = global_feature_sets(feats) or LEGACY_GLOBAL_SETS
