@@ -26,22 +26,25 @@ Estimators (all LABEL-FREE unless noted; fit on TRAIN voices only):
     switched to the MEAN (the statistic B's ±0.06-0.11 "mean s varies by
     voice" claim is based on; reproduced here: EN per-voice mean spread
     0.117, ZH 0.119). Criteria unchanged.
-  - E1 (primary): off(v) = mean{s : gate items, voice v, NOT cross_tts}
-    (all classes, train-voice gate items; no labels used).
+  - E1 (primary, Wave-1 fix F3): off(v) = mean{s : inserted TRAIN items,
+    voice v} (production train s; zero gate data in the fit, no labels
+    used). Previously fit on gate items (in-sample); now train-fit and
+    evaluated on gate, like E3.
   - E2 (sensitivity): off(v) = mean{s : gate items, voice v, NOT
     cross_tts, class in {absent, nearmiss}} (negatives only; uses
     train-voice labels).
-  - E3 (sensitivity, gate-independent): off(v) = mean{s : inserted TRAIN
-    items, voice v} (production train s; zero gate data in the fit).
+  - E3 (sensitivity, gate-independent): identical formula to the
+    Wave-1-fixed E1, kept as a legacy alias so pre-fix artifacts remain
+    comparable; zero gate data in the fit.
 
 Application variants (holdout handling -- both label-safe):
   - V-STRICT: the fit never sees holdout-voice data. Holdout voices get
-    off(holdout) = median of the train-voice offsets (default centering).
+    off(holdout) = mean of the train-voice offsets (default centering).
   - V-TRANS (transductive, label-free): the holdout voice's offset is
-    estimated from its OWN UNLABELLED gate s values (median over all its
+    estimated from its OWN UNLABELLED gate s values (mean over all its
     items, class-blind). Uses holdout FEATURES, never holdout labels.
   Both are reported; the delta isolates the value of holdout offset
-  estimation. s_cal = s - off(v) + median_v(off) over the fitted voices.
+  estimation. s_cal = s - off(v) + mean_v(off) over the fitted voices.
 
 Evaluation (pre-registered criteria):
   1. offset removal: per-voice median-s deviation from the global median
@@ -182,23 +185,23 @@ def _apply_correction(s: np.ndarray, voice: np.ndarray, cross: np.ndarray,
     collapses onto the s==0 clip-saturation point mass -- see module
     docstring).
     """
-    fit_mask = ~cross  # train-voice gate items only
+    fit_mask = ~cross  # train-voice gate items only (E2 fit mask)
     off: dict[str, float] = {}
-    if estimator == "E1":
-        for v in sorted(set(voice[fit_mask].tolist())):
-            m = fit_mask & (voice == v)
-            off[v] = float(np.mean(s[m]))
+    if estimator in ("E1", "E3"):
+        # Wave-1 fix F3: fit on INSERTED TRAIN items only (E3-style),
+        # evaluate on gate. E1 is the primary; E3 is the legacy alias.
+        # Label-free: inserted flag only, no gate data in the fit.
+        if tr_s is None:
+            raise ValueError(f"{estimator} needs the train extraction (tr_s)")
+        ins = np.asarray(tr_inserted)
+        for v in sorted(set(np.asarray(tr_voice).tolist())):
+            m = (np.asarray(tr_voice) == v) & ins
+            if m.sum():
+                off[v] = float(np.mean(tr_s[m]))
     elif estimator == "E2":
         for v in sorted(set(voice[fit_mask].tolist())):
             m = fit_mask & (voice == v) & np.isin(cls, ["absent", "nearmiss"])
             off[v] = float(np.mean(s[m]))
-    elif estimator == "E3":
-        if tr_s is None:
-            raise ValueError("E3 needs the train extraction (tr_s)")
-        ins = np.asarray(tr_inserted)
-        for v in sorted(set(np.asarray(tr_voice).tolist())):
-            m = (np.asarray(tr_voice) == v) & ins
-            off[v] = float(np.mean(tr_s[m]))
     else:
         raise ValueError(estimator)
 
@@ -265,7 +268,7 @@ def apply_and_eval(name: str, lang: str, report: dict) -> None:
     base["mean_spread"] = round(max(base_means.values())
                                 - min(base_means.values()), 4)
     for est in ("E1", "E2", "E3"):
-        if est == "E3" and tr_s is None:
+        if est in ("E1", "E3") and tr_s is None:
             continue
         for var in ("V-STRICT", "V-TRANS"):
             s_cal, info = _apply_correction(s, voice, cross, cls,

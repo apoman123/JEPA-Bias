@@ -74,6 +74,75 @@ NM_END_PAD_S = 0.4  # rebuild_result convention for nm spans (documented)
 
 
 # --------------------------------------------------------------------------
+# Degenerate-batch repair (Wave-1 fix F6)
+# --------------------------------------------------------------------------
+
+def _spans_cover_all(spans, n_frames: int) -> bool:
+    """True when the union of full (start, end) spans covers [0, n_frames).
+
+    Mirrors score()'s guard (train_verifier.py): window_key_mask uses the
+    full span, not the win_len-truncated window.
+    """
+    covered = bytearray(n_frames)
+    for s, e in spans:
+        for f in range(max(0, s), min(n_frames, e)):
+            covered[f] = 1
+    return all(covered)
+
+
+def repair_degenerate_batch(batch: dict) -> tuple[dict, int]:
+    """Repair degenerate items in a collated batch in place-free fashion.
+
+    An item is degenerate when candidate + control spans tile the whole
+    utterance (score() raises "masked spans cover the entire utterance").
+    Wave-1 fix F6: drop the *redundant control spans* of the offending
+    item(s) (last-first, until one frame stays unmasked) instead of
+    dropping the whole batch of 8. All other items and the offending
+    item itself are retained; gmm_posteriors (mel-only) is unaffected.
+
+    Returns (repaired batch dict, number of items repaired). The input
+    batch is not mutated; span lists are copied. A batch whose candidate
+    span alone covers all frames (unreachable for real window estimates)
+    is returned unchanged so the score() guard still raises.
+    """
+    mel = batch.get("mel")
+    if mel is None or "candidate_spans" not in batch \
+            or "control_spans" not in batch:
+        return batch, 0
+    n_frames = int(mel.shape[-1])
+    repaired = dict(batch)
+    candidate_spans = [list(c) for c in batch["candidate_spans"]]
+    control_spans = [list(c) for c in batch["control_spans"]]
+    n_repaired = 0
+    for j in range(len(candidate_spans)):
+        if not _spans_cover_all(candidate_spans[j] + control_spans[j],
+                                n_frames):
+            continue
+        while len(control_spans[j]) > 1 and _spans_cover_all(
+                candidate_spans[j] + control_spans[j], n_frames):
+            control_spans[j].pop()
+        if _spans_cover_all(candidate_spans[j] + control_spans[j], n_frames):
+            # Single remaining control still tiles with the candidate:
+            # shorten it from the end until a frame stays unmasked.
+            while len(control_spans[j]) == 1 and control_spans[j][0][1] \
+                    - control_spans[j][0][0] > 1 \
+                    and _spans_cover_all(candidate_spans[j] + control_spans[j],
+                                         n_frames):
+                s0, e0 = control_spans[j][0]
+                control_spans[j][0] = (s0, e0 - 1)
+        if _spans_cover_all(candidate_spans[j] + control_spans[j], n_frames):
+            # Unrepairable by trimming (candidate alone, or a 1-frame
+            # control covering the sole free frame): restore original
+            # spans so the score() guard still raises / counts a skip.
+            control_spans[j] = list(batch["control_spans"][j])
+            continue
+        n_repaired += 1
+    repaired["candidate_spans"] = candidate_spans
+    repaired["control_spans"] = control_spans
+    return repaired, n_repaired
+
+
+# --------------------------------------------------------------------------
 # Phase A: head-only variants
 # --------------------------------------------------------------------------
 
@@ -325,15 +394,19 @@ def mode_full(names: list[str], batch_size: int) -> dict:
                     if len(pos) and len(neg) else 0.0,
                     "val_fpr_at_95tpr": float(fpr_at_tpr(v["s"], v["labels"], 0.95))}
 
-        # ---- custom training loop: SKIP degenerate batches ----------------
+        # ---- custom training loop: REPAIR degenerate batches (F6) -------
         # The augmented stream surfaced a latent pipeline edge the production
         # stream never hit: for one batch, a synthetic-negative candidate
         # window near the utterance end + 8 random control windows TILE the
         # whole utterance -> score()'s geometry guard raises ValueError
-        # ("masked spans cover the entire utterance"). Deviation (documented):
-        # catch the guard per step and skip that batch (counted + logged);
-        # data/seed/recipe unchanged. Verified single occurrence (geometry
-        # scan: 1 bad item in 675 batches, a production non-inserted item).
+        # ("masked spans cover the entire utterance"). Wave-1 fix F6:
+        # repair the offending item(s) in place (trim redundant control
+        # spans via repair_degenerate_batch) instead of dropping the whole
+        # batch of 8; data/seed/recipe unchanged. The ValueError catch
+        # below is a last resort for unrepairable batches (counted +
+        # logged); scheduler/lam_k advance on wall step either way.
+        # Verified single occurrence (geometry scan: 1 bad item in 675
+        # batches, a production non-inserted item).
         from jepa_bias.training.losses import anchor_weight_schedule, \
             verifier_loss
         from jepa_bias.training.train_verifier import build_param_groups, \
@@ -351,10 +424,17 @@ def mode_full(names: list[str], batch_size: int) -> dict:
                        and torch.cuda.is_available())
         import contextlib
         n_skipped = 0
+        n_repaired = 0
         model.train()
         with common.Timer() as t_train:
             for step in range(steps_cfg):
-                batch = batches[step % len(batches)]
+                batch, n_rep = repair_degenerate_batch(
+                    batches[step % len(batches)])
+                if n_rep:
+                    n_repaired += n_rep
+                    common.log(f"[hardnm full {name}] step {step}: "
+                               f"repaired {n_rep} degenerate item(s) "
+                               f"(control spans trimmed, batch kept)")
                 mel = batch["mel"].to(device)
                 try:
                     with torch.autocast("cuda", dtype=torch.bfloat16) if use_amp \
@@ -415,13 +495,15 @@ def mode_full(names: list[str], batch_size: int) -> dict:
         vram = (round(torch.cuda.max_memory_allocated() / 2**20, 1)
                 if torch.cuda.is_available() else None)
         common.log(f"[hardnm full {name}] trained in {t_elapsed:.0f}s "
-                   f"(skipped {n_skipped} degenerate batches)")
+                   f"(repaired {n_repaired} degenerate item(s); "
+                   f"skipped {n_skipped} unrepairable batches)")
         common.write_json(out_root / "history.json", {
             "history": history, "val_history": val_history,
             "config": cfg, "train_seconds": round(t_elapsed, 1),
             "peak_vram_mb": vram, "gpu": gpu_name, "lang": lang,
             "augmentation": f"hard-nm duplicates +{n_dup}",
             "n_items_augmented": len(aug_items),
+            "degenerate_items_repaired": n_repaired,
             "degenerate_batches_skipped": n_skipped})
 
         # ---- gate2 (verifier side) on the new checkpoint -----------------
@@ -447,6 +529,7 @@ def mode_full(names: list[str], batch_size: int) -> dict:
         results = {"meta": {"lang": lang, "seed": W.RUN_SEED,
                             "n_items_augmented": len(aug_items),
                             "n_hardnm_duplicates": n_dup,
+                            "degenerate_items_repaired": n_repaired,
                             "degenerate_batches_skipped": n_skipped,
                             "peak_vram_mb": vram,
                             "train_seconds": round(t_elapsed, 1)},

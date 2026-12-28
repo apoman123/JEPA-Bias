@@ -766,3 +766,45 @@ CUDA_VISIBLE_DEVICES=1 $PY experiments/train_verifier_exp.py \
 
 # logs: logs/followup_*.log ; artifacts: outputs/experiments/wsb_followup/
 ```
+
+---
+
+## 10. Wave-1 fixes (WS-D follow-ups minors — `docs/AUDIT_ws_d_followups.md`)
+
+Code + doc fixes only; the re-runs below are Wave 2 (not executed in
+Wave 1). Changelog: `docs/FIX_followups.md`.
+
+- **F4** (`wsb_followup_voicecal.py`): V-TRANS docstring "median" → "mean"
+  (code already used `np.mean`; also V-STRICT centering / `mean_v(off)`).
+- **F6** (`wsb_followup_hardnm.py`): degenerate batches are now REPAIRED —
+  `repair_degenerate_batch` trims redundant control spans of the offending
+  item only, keeping the batch of 8; the whole-batch skip is a last resort
+  for unrepairable batches. `degenerate_batches_skipped` (and
+  `degenerate_items_repaired`) are emitted unconditionally, including 0,
+  in both `history.json` and the gate2 meta.
+- **F1** (`wsb_followup_projection.py`): head-arm nuisance directions are
+  fit on the wsb TRAIN extraction (`tr_*` pools), not on gate `disc_zw`.
+  The train extraction carries no cross_tts / SNR-proxy fields, so the
+  head-arm Q is speaker (+ backend, ZH) only. Re-run head arm in Wave 2.
+- **F3** (`wsb_followup_voicecal.py`): E1 now fits offsets on inserted
+  TRAIN items only (E3-style, label-free) and is evaluated on gate; E3 is
+  kept as a legacy alias with the identical formula. Re-run in Wave 2.
+- **Tests**: `tests/unit/test_ws_d_followups_wave1.py` (8 tests: docstring
+  mean consistency, E1 train-only fit, degenerate-batch repair, train-fit
+  direction path) — pass on CPU.
+- **Incidental blocker fixed**: `experiments/d3_probe_battery.py` used
+  `SEED`/`N_PERM`/`N_BOOT` in default arguments before defining them, so
+  the module was unimportable (blocking voicecal/projection imports).
+  Constants moved above the first use.
+
+**Wave-2 re-run plan** (server, GPU1-gated where applicable):
+
+1. Projection head-arm only: `wsb_followup_projection.py --names en_p1
+   zh_p1 scale_m21 scale_l21` (head retrain now train-fit; compare
+   head-arm AUCs against the pre-fix gate-fit values in §4).
+2. Voicecal apply: `wsb_followup_voicecal.py --names en_p1 zh_p1
+   --mode apply` (E1 now train-fit; expect E1 ≈ former E3_V-STRICT, not
+   the former in-sample E1).
+3. Hard-nm full retrain is NOT a Wave-2 requirement: the repair changes
+   at most the 6 previously skipped ZH cycles; re-run only if a clean
+   repaired-batch artifact is wanted (GPU-gated, same recipe).

@@ -27,16 +27,20 @@ update:
     snr_proxy         noise-floor proxy (p10 frame log-mel): Spearman rho
                       of a linear-regression probe + median-split AUC
 
-  Feature sets: win_embed (patch+pos), win_L1..win_L4 (per transformer
-  layer, candidate-window pool), utt_L4 (whole-utterance pool), ctx_L4
-  (out-of-window pool). Layer-wise map = which layer carries presence vs
+  Feature sets: win_embed (patch+pos), win_L1..win_L{n_layers} (per
+  transformer layer, candidate-window pool), utt_L{n_layers}
+  (whole-utterance pool), ctx_L{n_layers} (out-of-window pool), with
+  n_layers inferred from the cached win_L keys (L4 only at S). The
+  win_L4 key is kept as a compat alias when present but is the final
+  layer only at S. Layer-wise map = which layer carries presence vs
   near-miss vs nuisance (RC1 resolution question).
 
   Voice slices: every binary window probe additionally reported on the
-  cross_tts (holdout-voice) slice vs the train-voice slice, plus a
-  voice-generalization delta (train probe on train-voice items, test on
-  holdout-voice items). Gate-score leakage per voice from the saved
-  disc_logit / s arrays.
+  cross_tts (holdout-voice) slice vs the train-voice slice (separately
+  fitted probes; their AUC difference is a slice delta, NOT transfer),
+  plus a true voice-transfer probe (fit on ~cross_tts -> test on
+  cross_tts, and vice versa) on the final-layer window pool. Gate-score
+  leakage per voice from the saved disc_logit / s arrays.
 
 Protocol (per diagnose_modeb.py, extended):
   - 50/50 train/test split (seed 0), standardized on train half;
@@ -69,11 +73,61 @@ import common
 from diagnose_modeb import phoneme_ed, linear_probe_auc  # noqa: F401
 from jepa_bias.eval.verifier_eval import roc_auc
 
-WIN_SETS = ("win_embed", "win_L1", "win_L2", "win_L3", "win_L4")
-GLOBAL_SETS = ("utt_L4", "ctx_L4")
+# Final-layer keys are derived from the cached win_L keys at run time
+# (see final_layer_keys); these L4 tuples are only a fallback for old
+# extractions where utt_L4/ctx_L4 already denoted the final layer.
+LEGACY_GLOBAL_SETS = ("utt_L4", "ctx_L4")
 SEED = 0
 N_PERM = 20
 N_BOOT = 200
+
+
+def final_layer_keys(feats: dict) -> tuple[str, str, str]:
+    """Return (win, utt, ctx) keys for the final layer of cached feats.
+
+    Infers n_layers from the maximum win_L{k} key. Falls back to L4 for
+    legacy extractions that only carry utt_L4/ctx_L4.
+    """
+    from d3_extract import final_layer_keys as _flk, infer_n_layers
+    n = infer_n_layers(feats)
+    if n is None:
+        return ("win_L4", "utt_L4", "ctx_L4")
+    win, utt, ctx = _flk(n)
+    # Legacy extraction: utt_L{n} missing but utt_L4 present (it was
+    # computed from the final layer regardless of depth).
+    if utt not in feats and "utt_L4" in feats:
+        utt = "utt_L4"
+    if ctx not in feats and "ctx_L4" in feats:
+        ctx = "ctx_L4"
+    return win, utt, ctx
+
+
+def global_feature_sets(feats: dict) -> tuple[str, ...]:
+    """All cached utt_*/ctx_* keys, sorted, as the global feature sets."""
+    return tuple(sorted(k for k in feats if k.startswith(("utt_", "ctx_"))))
+
+
+def grouped_split_indices(groups: np.ndarray, seed: int = SEED,
+                          frac_train: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
+    """Group-disjoint train/test split: no group appears in both halves.
+
+    Groups (seg_id / word / voice) are shuffled deterministically and
+    accumulated until the train fraction is reached; the remainder is
+    test. Returns (tr, te) index arrays.
+    """
+    uniq = list(dict.fromkeys(np.asarray(groups).tolist()))
+    rng = np.random.default_rng(seed)
+    rng.shuffle(uniq)
+    target = int(round(frac_train * len(groups)))
+    tr_groups: list = []
+    n_tr = 0
+    for g in uniq:
+        if n_tr >= target:
+            break
+        tr_groups.append(g)
+        n_tr += int((np.asarray(groups) == g).sum())
+    is_tr = np.isin(np.asarray(groups), tr_groups)
+    return np.where(is_tr)[0], np.where(~is_tr)[0]
 
 
 # --------------------------------------------------------------------------
@@ -86,22 +140,30 @@ def _std_fit(X: torch.Tensor, y: torch.Tensor, tr: np.ndarray):
 
 
 def probe_binary(X: np.ndarray, y: np.ndarray, seed: int = SEED,
-                 epochs: int = 400, n_perm: int = N_PERM) -> dict:
+                 epochs: int = 400, n_perm: int = N_PERM,
+                 groups: np.ndarray | None = None) -> dict:
     """Standard linear probe with permutation null + bootstrap CI.
 
     Args:
         X: (N, d) features.
         y: (N,) 0/1 labels.
-        seed: split seed.
+        seed: split seed (also seeds torch probe init).
         epochs: Adam steps.
+        n_perm: permutation null count.
+        groups: optional group labels (seg_id/word/voice) for a
+            group-disjoint train/test split (F10 sensitivity check).
 
     Returns:
         Dict with test/train AUC, CI, permutation stats, n.
     """
-    rng = np.random.default_rng(seed)
-    idx = rng.permutation(len(X))
-    half = len(idx) // 2
-    tr, te = idx[:half], idx[half:]
+    if groups is not None:
+        tr, te = grouped_split_indices(np.asarray(groups), seed=seed)
+    else:
+        rng = np.random.default_rng(seed)
+        idx = rng.permutation(len(X))
+        half = len(idx) // 2
+        tr, te = idx[:half], idx[half:]
+    torch.manual_seed(seed)
     if len(np.unique(y[tr])) < 2 or len(np.unique(y[te])) < 2:
         return {"n": int(len(X)), "note": "degenerate split"}
     Xt = torch.tensor(X, dtype=torch.float32)
@@ -146,6 +208,7 @@ def probe_binary(X: np.ndarray, y: np.ndarray, seed: int = SEED,
         if len(np.unique(yp[tr2])) < 2 or len(np.unique(yp[te2])) < 2:
             continue
         Xp = _std_fit(torch.tensor(X, dtype=torch.float32), None, tr2)
+        torch.manual_seed(seed + 1000 + len(perms))
         prb = torch.nn.Linear(X.shape[1], 1)
         optp = torch.optim.Adam(prb.parameters(), lr=1e-2, weight_decay=1e-4)
         ytp = torch.tensor(yp, dtype=torch.float32)
@@ -185,6 +248,40 @@ def _spearman(a: np.ndarray, b: np.ndarray) -> float:
     return float((ra * rb).sum() / denom) if denom > 0 else 0.0
 
 
+def probe_transfer(X: np.ndarray, y: np.ndarray,
+                   train_mask: np.ndarray, test_mask: np.ndarray,
+                   seed: int = SEED, epochs: int = 400) -> dict:
+    """True transfer probe: fit ONLY on train_mask, test on test_mask.
+
+    Unlike separately-fitted slice probes, the test items never enter
+    fitting or standardization. Use with e.g. train_mask=~cross_tts and
+    test_mask=cross_tts (and vice versa) for voice generalization.
+    """
+    tr = np.where(np.asarray(train_mask, dtype=bool))[0]
+    te = np.where(np.asarray(test_mask, dtype=bool))[0]
+    if len(np.unique(y[tr])) < 2 or len(np.unique(y[te])) < 2:
+        return {"n_train": int(len(tr)), "n_test": int(len(te)),
+                "note": "degenerate mask"}
+    Xt = torch.tensor(X, dtype=torch.float32)
+    yt = torch.tensor(y, dtype=torch.float32)
+    Xt = _std_fit(Xt, yt, tr)
+    torch.manual_seed(seed)
+    probe = torch.nn.Linear(X.shape[1], 1)
+    opt = torch.optim.Adam(probe.parameters(), lr=1e-2, weight_decay=1e-4)
+    for _ in range(epochs):
+        opt.zero_grad()
+        loss = F.binary_cross_entropy_with_logits(
+            probe(Xt[tr]).squeeze(-1), yt[tr])
+        loss.backward()
+        opt.step()
+    with torch.no_grad():
+        p_te = torch.sigmoid(probe(Xt[te]).squeeze(-1)).numpy()
+        p_tr = torch.sigmoid(probe(Xt[tr]).squeeze(-1)).numpy()
+    return {"n_train": int(len(tr)), "n_test": int(len(te)),
+            "train_auc": round(float(roc_auc(p_tr, y[tr])), 4),
+            "test_auc": round(float(roc_auc(p_te, y[te])), 4)}
+
+
 def probe_regression(X: np.ndarray, y: np.ndarray, seed: int = SEED,
                      epochs: int = 400) -> dict:
     """Linear-regression probe: Spearman rho on the test half + median-split AUC."""
@@ -198,6 +295,7 @@ def probe_regression(X: np.ndarray, y: np.ndarray, seed: int = SEED,
     Xt = (Xt - mu) / sd
     ymu, ysd = yt[tr].mean(), yt[tr].std() + 1e-8
     ytn = (yt - ymu) / ysd
+    torch.manual_seed(seed)
     probe = torch.nn.Linear(X.shape[1], 1)
     opt = torch.optim.Adam(probe.parameters(), lr=1e-2, weight_decay=1e-4)
     for _ in range(epochs):
@@ -207,23 +305,32 @@ def probe_regression(X: np.ndarray, y: np.ndarray, seed: int = SEED,
     with torch.no_grad():
         p_te = probe(Xt[te]).squeeze(-1).numpy()
     rho = _spearman(p_te, y[te])
-    med = float(np.median(y))
+    # Train-half median only: a full-data median leaks test labels into
+    # the binarization threshold (F9).
+    med = float(np.median(y[tr]))
     ybin = (y > med).astype(int)
     split = probe_binary(X, ybin, seed=seed, epochs=epochs)
     return {
         "n": int(len(X)),
         "spearman_rho_test": round(rho, 4),
         "median_split": split,
+        "median_split_threshold": round(med, 6),
+        "median_split_source": "train_half",
     }
 
 
 def probe_multiclass(X: np.ndarray, y: np.ndarray, seed: int = SEED,
-                     epochs: int = 400) -> dict:
+                     epochs: int = 400,
+                     groups: np.ndarray | None = None) -> dict:
     """Softmax linear probe: accuracy + macro OvR AUC + permutation accuracy null."""
-    rng = np.random.default_rng(seed)
-    idx = rng.permutation(len(X))
-    half = len(idx) // 2
-    tr, te = idx[:half], idx[half:]
+    if groups is not None:
+        tr, te = grouped_split_indices(np.asarray(groups), seed=seed)
+    else:
+        rng = np.random.default_rng(seed)
+        idx = rng.permutation(len(X))
+        half = len(idx) // 2
+        tr, te = idx[:half], idx[half:]
+    torch.manual_seed(seed)
     classes = np.unique(y)
     K = len(classes)
     cmap = {c: i for i, c in enumerate(classes)}
@@ -262,6 +369,7 @@ def probe_multiclass(X: np.ndarray, y: np.ndarray, seed: int = SEED,
         tr2, te2 = i2[:h2], i2[h2:]
         if len(np.unique(yp[tr2])) < 2:
             continue
+        torch.manual_seed(seed + 2000 + len(perm_acc))
         prb = torch.nn.Linear(X.shape[1], K)
         optp = torch.optim.Adam(prb.parameters(), lr=1e-2, weight_decay=1e-4)
         ytp = torch.tensor(yp, dtype=torch.long)
@@ -283,7 +391,8 @@ def probe_multiclass(X: np.ndarray, y: np.ndarray, seed: int = SEED,
 
 
 def probe_multilabel(X: np.ndarray, Y: np.ndarray, seed: int = SEED,
-                     epochs: int = 400, min_pos: int = 30) -> dict:
+                     epochs: int = 400, min_pos: int = 30,
+                     groups: np.ndarray | None = None) -> dict:
     """One-vs-rest logistic probes per label; report mean/median test AUC.
 
     Args:
@@ -307,7 +416,8 @@ def probe_multilabel(X: np.ndarray, Y: np.ndarray, seed: int = SEED,
         if y.sum() < min_pos:
             continue
         kept += 1
-        r = probe_binary(X, y.astype(int), seed=seed, epochs=epochs, n_perm=5)
+        r = probe_binary(X, y.astype(int), seed=seed, epochs=epochs, n_perm=5,
+                         groups=groups)
         if "test_auc" not in r:
             continue
         aucs.append(r["test_auc"])
@@ -356,8 +466,14 @@ def load_extract(path: Path) -> tuple[dict, dict]:
 
 
 def run_battery(feats: dict, meta: dict, lang: str, name: str,
-                out_dir: Path, quick: bool = False) -> dict:
-    """Run every probe target x feature set; write + return the report."""
+                out_dir: Path, quick: bool = False,
+                grouped: bool = False) -> dict:
+    """Run every probe target x feature set; write + return the report.
+
+    grouped=True adds a group-disjoint (seg_id) sensitivity section for
+    presence / seg-identity / bg-word probes (F10 harness; main random-
+    split protocol is unchanged).
+    """
     cls = np.asarray(meta["cls"])
     voice = np.asarray(meta["voice"])
     cross = np.asarray(meta["cross_tts"]).astype(bool)
@@ -396,25 +512,53 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
         return (0, k) if k == "win_embed" else (1, int(k.replace("win_L", "")))
     win_sets = tuple(sorted((k for k in feats if k.startswith("win_")),
                             key=_layer_order))
+    final_win, final_utt, final_ctx = final_layer_keys(feats)
+    final_sets = tuple(k for k in (final_win, final_utt, final_ctx) if k in feats)
+    global_sets = global_feature_sets(feats) or LEGACY_GLOBAL_SETS
+    report["meta"]["final_layer_keys"] = {"win": final_win, "utt": final_utt,
+                                          "ctx": final_ctx}
+    report["meta"]["grouped_sensitivity"] = bool(grouped)
 
     results: dict = {}
 
     # ---- 1. presence (present vs rest), per feature set -----------------
     pres_res: dict = {}
-    for fs in win_sets + GLOBAL_SETS:
+    for fs in win_sets + global_sets:
         X = F_set(fs)
         r = probe_binary(X, presence)
-        # voice slices
+        # Voice slices: SEPARATELY FITTED probes on disjoint subsets --
+        # their AUC difference is a slice delta, not voice transfer.
         r["slice_train_voices"] = probe_binary(X[~cross], presence[~cross])
         r["slice_cross_tts"] = probe_binary(X[cross], presence[cross])
-        # voice generalization: train on train-voice, test on holdout-voice
         d_cross = r["slice_cross_tts"].get("test_auc")
         d_train = r["slice_train_voices"].get("test_auc")
-        r["voice_gen_delta"] = (round(d_cross - d_train, 4)
+        r["slice_auc_delta_separately_fitted"] = (round(d_cross - d_train, 4)
                                 if d_cross is not None and d_train is not None
                                 else None)
+        r["voice_gen_delta"] = r["slice_auc_delta_separately_fitted"]  # legacy alias
         pres_res[fs] = r
     results["presence_rest"] = pres_res
+    # True voice-transfer probes (fit on one side, test on the other).
+    if final_win in feats:
+        Xf = F_set(final_win)
+        results["voice_transfer"] = {
+            final_win: {
+                "train_voices_to_cross_tts": probe_transfer(
+                    Xf, presence, ~cross, cross),
+                "cross_tts_to_train_voices": probe_transfer(
+                    Xf, presence, cross, ~cross),
+            },
+            "note": "fit on one voice partition only; test partition never "
+                    "enters fitting/standardization",
+        }
+        # Leave-one-voice-out presence transfer (every voice held out).
+        lovo = {}
+        for v in sorted(set(voice.tolist())):
+            m = voice == v
+            if len(np.unique(presence[m])) < 2 or len(np.unique(presence[~m])) < 2:
+                continue
+            lovo[v] = probe_transfer(Xf, presence, ~m, m)
+        results["leave_one_voice_out_presence"] = lovo
 
     # ---- 2. gate ED strata (present vs nearmiss, item's own ED) ---------
     pm = np.isin(cls, ["present", "nearmiss"])
@@ -427,7 +571,7 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
             gate_ed[sname] = {"n": int(m.sum()), "note": "insufficient"}
             continue
         y = (cls[m] == "present").astype(int)
-        for fs in ("win_L4", "utt_L4", "ctx_L4"):
+        for fs in final_sets:
             r = probe_binary(F_set(fs)[m], y)
             gate_ed.setdefault(sname, {})[fs] = r
     results["gate_nearmiss_ed"] = gate_ed
@@ -460,7 +604,7 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
         rngp = np.random.default_rng(7)
         # pool position map: global item index -> position in pres_idx
         pos_map = {int(g): p for p, g in enumerate(pres_idx)}
-        Xa_pool = {fs: F_set(fs)[pres_idx] for fs in win_sets + GLOBAL_SETS}
+        Xa_pool = {fs: F_set(fs)[pres_idx] for fs in win_sets + global_sets}
         for K in (1, 2, 3, 4, 5):
             diff_a, diff_b = [], []
             attempts = 0
@@ -490,7 +634,7 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
             pa = np.asarray([pos_map[int(i)] for i in all_a])
             pb = np.asarray([pos_map[int(i)] for i in all_b])
             ep: dict = {"n_same": len(same_a), "n_diff": len(diff_a)}
-            for fs in win_sets + GLOBAL_SETS:
+            for fs in win_sets + global_sets:
                 ep[fs] = pair_difference_probe(Xa_pool[fs][pa], Xa_pool[fs][pb], y)
             ed_pairs[f"ed{K}"] = ep
         results["ed_pair_same_vs_diff"] = ed_pairs
@@ -524,7 +668,7 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
                 if s in p:
                     Y[r, s_pos] = 1
         phn_res: dict = {}
-        for fs in ("win_L4", "utt_L4"):
+        for fs in (final_win, final_utt):
             phn_res[fs] = probe_multilabel(F_set(fs)[phn_mask_idx], Y)
         results["phoneme_identity"] = phn_res
 
@@ -550,16 +694,16 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
                 j = bg_idx.get(w)
                 if j is not None:
                     Ybg[r_i, j] = 1
-        for fs in ("utt_L4", "ctx_L4", "win_L4"):
+        for fs in (final_utt, final_ctx, final_win):
             ctx_res.setdefault("bg_word_identity", {})[fs] = \
                 probe_multilabel(F_set(fs), Ybg)
     # (b) background text word count: regression + median split
-    for fs in ("utt_L4", "ctx_L4"):
+    for fs in (final_utt, final_ctx):
         ctx_res.setdefault("text_nwords", {})[fs] = \
             probe_regression(F_set(fs), text_nw.astype(float))
     # (c) presence leakage into the out-of-window context pool
-    ctx_res.setdefault("ctx_presence_leak", {})["ctx_L4"] = \
-        probe_binary(F_set("ctx_L4"), presence)
+    ctx_res.setdefault("ctx_presence_leak", {})[final_ctx] = \
+        probe_binary(F_set(final_ctx), presence)
     # (d) segment identity: only segments with >= 4 items (the gate
     # segments are mostly singletons -- 1035 unique over 1800 items --
     # so this is a coarse channel-mixture probe, skipped when sparse).
@@ -569,7 +713,7 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
         seg_idx = {s: i for i, s in enumerate(top_segs)}
         keep = np.asarray([seg[i] in seg_idx for i in range(len(seg))])
         y_seg = np.asarray([seg_idx[seg[i]] for i in range(len(seg)) if keep[i]])
-        for fs in ("utt_L4", "ctx_L4"):
+        for fs in (final_utt, final_ctx):
             ctx_res.setdefault("seg_identity", {})[fs] = \
                 probe_multiclass(F_set(fs)[keep], y_seg)
     results["context"] = ctx_res
@@ -584,7 +728,7 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
     if len(uniq_w) >= 8:
         w_idx = {w: i for i, w in enumerate(uniq_w)}
         y_w = np.asarray([w_idx[word[i]] for i in pres_w])
-        for fs in ("win_L4", "utt_L4"):
+        for fs in (final_win, final_utt):
             word_res[fs] = probe_multiclass(F_set(fs)[pres_w], y_w)
     results["word_identity"] = word_res
 
@@ -592,25 +736,30 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
     nuis: dict = {}
     speakers_idx = {s: i for i, s in enumerate(speakers)}
     y_spk = np.asarray([speakers_idx[v] for v in voice.tolist()])
-    for fs in win_sets + GLOBAL_SETS:
+    for fs in win_sets + global_sets:
         nuis.setdefault("speaker_5class", {})[fs] = \
             probe_multiclass(F_set(fs), y_spk)
-    # holdout-vs-train binary (cross_tts flag == holdout voice)
-    for fs in ("utt_L4", "ctx_L4", "win_L4"):
-        nuis.setdefault("speaker_holdout_binary", {})[fs] = \
+    # Holdout-voice LABEL decodability: random-split probe with label
+    # cross_tts; the holdout voice is in the train half. Decodability,
+    # not holdout generalization (see voice_transfer above).
+    for fs in final_sets:
+        nuis.setdefault("holdout_voice_label_decodability", {})[fs] = \
             probe_binary(F_set(fs), cross.astype(int))
+    nuis["speaker_holdout_binary"] = nuis["holdout_voice_label_decodability"]  # legacy alias
     if lang == "zh":
         backend = np.asarray([0 if str(v).startswith("piper:") else 1
                               for v in voice.tolist()])
-        for fs in ("utt_L4", "ctx_L4", "win_L4"):
+        for fs in final_sets:
             nuis.setdefault("backend_binary", {})[fs] = \
                 probe_binary(F_set(fs), backend)
     else:
         nuis["backend_binary"] = {"note": "EN gate is all-piper; backend probe n/a"}
     snr_proxy = feats["noise_p10"]
-    for fs in ("utt_L4", "ctx_L4", "win_L4"):
-        nuis.setdefault("snr_proxy", {})[fs] = \
+    for fs in final_sets:
+        # noise-floor (mel-statistic) proxy decodability, not SNR leakage
+        nuis.setdefault("noise_floor_proxy", {})[fs] = \
             probe_regression(F_set(fs), snr_proxy.astype(float))
+    nuis["snr_proxy"] = nuis["noise_floor_proxy"]  # legacy alias
     results["nuisance"] = nuis
 
     # ---- 7. headline: captured vs leakage gap ----------------------------
@@ -620,20 +769,20 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
         return d.get("test_auc") if isinstance(d, dict) else None
 
     captured = {
-        "presence_rest_winL4": _auc(results["presence_rest"], "win_L4"),
-        "gate_ed2_winL4": _auc(results["gate_nearmiss_ed"], "ed2", "win_L4"),
-        "phoneme_id_mean_winL4": (results.get("phoneme_identity", {}).get("win_L4") or {}).get("mean_auc"),
-        "bg_word_ctx_L4": (results.get("context", {}).get("bg_word_identity", {}).get("ctx_L4") or {}).get("mean_auc"),
-        "word_id_acc_winL4": (results.get("word_identity", {}).get("win_L4") or {}).get("accuracy"),
+        f"presence_rest_{final_win}": _auc(results["presence_rest"], final_win),
+        f"gate_ed2_{final_win}": _auc(results["gate_nearmiss_ed"], "ed2", final_win),
+        f"phoneme_id_mean_{final_win}": (results.get("phoneme_identity", {}).get(final_win) or {}).get("mean_auc"),
+        f"bg_word_{final_ctx}": (results.get("context", {}).get("bg_word_identity", {}).get(final_ctx) or {}).get("mean_auc"),
+        f"word_id_acc_{final_win}": (results.get("word_identity", {}).get(final_win) or {}).get("accuracy"),
     }
     captured = {k: v for k, v in captured.items() if v is not None}
     leaked = {
-        "speaker_5class_acc_winL4": (nuis["speaker_5class"]["win_L4"] or {}).get("accuracy"),
-        "speaker_holdout_auc_uttL4": _auc(nuis["speaker_holdout_binary"], "utt_L4"),
-        "snr_rho_uttL4": (nuis["snr_proxy"]["utt_L4"] or {}).get("spearman_rho_test"),
+        f"speaker_5class_acc_{final_win}": (nuis["speaker_5class"].get(final_win) or {}).get("accuracy"),
+        f"holdout_voice_auc_{final_utt}": _auc(nuis["holdout_voice_label_decodability"], final_utt),
+        f"noise_floor_rho_{final_utt}": (nuis["noise_floor_proxy"].get(final_utt) or {}).get("spearman_rho_test"),
     }
     if "backend_binary" in nuis and isinstance(nuis["backend_binary"], dict):
-        leaked["backend_auc_uttL4"] = _auc(nuis["backend_binary"], "utt_L4")
+        leaked[f"backend_auc_{final_utt}"] = _auc(nuis["backend_binary"], final_utt)
     leaked = {k: v for k, v in leaked.items() if v is not None}
     results["headline"] = {"captured": captured, "leaked": leaked}
 
@@ -661,6 +810,29 @@ def run_battery(feats: dict, meta: dict, lang: str, name: str,
                     round(float(s_arr[m].mean()), 4)
     results["gate_score_voice_leakage"] = score_leak
 
+    if grouped:
+        gs: dict = {}
+        # presence by seg-grouped split (final window + global pools)
+        for fs in final_sets:
+            gs.setdefault("presence_grouped_seg", {})[fs] = probe_binary(
+                F_set(fs), presence, groups=seg)
+        # seg identity by seg-grouped split: disjoint segs -> identity
+        # is not directly decodable by construction; reported as a
+        # sensitivity bound (unique-seg test segs are unseen in train).
+        if top_segs:
+            for fs in (final_utt, final_ctx):
+                gs.setdefault("seg_identity_grouped_seg", {})[fs] = \
+                    probe_multiclass(F_set(fs)[keep], y_seg, groups=seg[keep])
+        # bg-word by seg-grouped split
+        if bg_words and not quick:
+            for fs in (final_utt, final_ctx, final_win):
+                gs.setdefault("bg_word_grouped_seg", {})[fs] = \
+                    probe_multilabel(F_set(fs), Ybg, groups=seg)
+        gs["note"] = ("Group-disjoint (seg_id) splits: no seg_id appears "
+                      "in both halves. Compare against random-split "
+                      "presence_rest/context values in this report.")
+        results["grouped_sensitivity"] = gs
+
     report["results"] = results
     out_dir.mkdir(parents=True, exist_ok=True)
     common.write_json(out_dir / f"d3_probe_battery_{name}.json", report)
@@ -679,10 +851,13 @@ def main() -> int:
     parser.add_argument("--quick", action="store_true",
                         help="skip ED-pair/phoneme/seg-identity sections "
                              "(for anchor-variant comparisons)")
+    parser.add_argument("--grouped", action="store_true",
+                        help="add seg-grouped split sensitivity section "
+                             "(F10 harness; run in Wave 2)")
     args = parser.parse_args()
     feats, meta = load_extract(Path(args.extract))
     report = run_battery(feats, meta, args.lang, args.name, Path(args.output_dir),
-                         quick=args.quick)
+                         quick=args.quick, grouped=args.grouped)
     # compact summary print
     r = report["results"]
     print("=" * 78)
@@ -695,11 +870,12 @@ def main() -> int:
         print(f"  {fs:10s} test={v.get('test_auc')}  train={v.get('train_auc')}  "
               f"CI={v.get('ci95')}  perm={v.get('perm_mean')}  "
               f"cross_slice={cs}  train_voices={tv}")
-    print("\n-- gate near-miss ED strata (win_L4) --")
+    _fw, _fu, _fc = final_layer_keys(feats)
+    print(f"\n-- gate near-miss ED strata ({_fw}) --")
     for sname, d in r["gate_nearmiss_ed"].items():
-        if isinstance(d, dict) and "win_L4" in d:
-            print(f"  {sname:8s} n={d['win_L4'].get('n'):>4}  "
-                  f"test={d['win_L4'].get('test_auc')}  perm={d['win_L4'].get('perm_mean')}")
+        if isinstance(d, dict) and _fw in d:
+            print(f"  {sname:8s} n={d[_fw].get('n'):>4}  "
+                  f"test={d[_fw].get('test_auc')}  perm={d[_fw].get('perm_mean')}")
     print("\n-- speaker 5-class (accuracy / macro OvR AUC) --")
     for fs, v in r["nuisance"]["speaker_5class"].items():
         print(f"  {fs:10s} acc={v.get('accuracy')}  chance={v.get('chance')}  "

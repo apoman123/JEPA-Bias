@@ -29,9 +29,11 @@ Protocol:
   segment identity conflates speaker+channel+content per B §1.3).
 - re-probe: full protocol refit on the PROJECTED train half, evaluated on
   the test half; drops = baseline(unprojected) - projected.
-- head retrain on projected disc_zw-space states uses the shared wsb
+- head retrain on projected final-layer states uses the shared wsb
   extraction (truncation-aware final-layer pools; sanity: extraction
   z_final == score() target, checked in wsb_followup_common.extract).
+  Wave-1 fix F1: head-arm nuisance directions are fit on the wsb TRAIN
+  extraction (tr_* pools), never on gate data.
 
 Usage (server, CPU):
     ~/JEPA-Bias/.venv-gpu/bin/python experiments/wsb_followup_projection.py \
@@ -78,8 +80,23 @@ def _std(X: np.ndarray, tr: np.ndarray):
     return (X - mu) / sd, sd
 
 
+def _load_train_meta(name: str) -> dict:
+    """Train-extraction meta for head-arm direction fitting (Wave-1 F1).
+
+    Returns the wsb train meta with a ``cross_tts`` field added (all
+    False: train voices only, no holdout) so the shared fit_directions
+    interface is satisfied; head-arm callers pass fit_cross=False and
+    discard the cross direction.
+    """
+    _, meta_t = W.load_wsb_extract(name, "train")
+    meta = dict(meta_t)
+    meta.setdefault("cross_tts", [False] * len(meta["voice"]))
+    return meta
+
+
 def fit_directions(X: np.ndarray, meta: dict, lang: str,
-                   tr: np.ndarray) -> dict[str, np.ndarray]:
+                   tr: np.ndarray, fit_cross: bool = True) \
+        -> dict[str, np.ndarray]:
     """Fit nuisance probes on the train half; return raw-space directions.
 
     Args:
@@ -107,17 +124,21 @@ def fit_directions(X: np.ndarray, meta: dict, lang: str,
         Fn.cross_entropy(probe(Xt[tr]), yt[tr]).backward()
         opt.step()
     dirs["speaker"] = torch.tensor(probe.weight.detach().numpy() / sd[None, :])
-    # cross-TTS holdout binary
-    y_cross = np.asarray(meta["cross_tts"]).astype(int)
-    p = torch.nn.Linear(X.shape[1], 1)
-    opt = torch.optim.Adam(p.parameters(), lr=1e-2, weight_decay=1e-4)
-    yct = torch.tensor(y_cross, dtype=torch.float32)
-    for _ in range(400):
-        opt.zero_grad()
-        Fn.binary_cross_entropy_with_logits(p(Xt[tr]).squeeze(-1),
-                                            yct[tr]).backward()
-        opt.step()
-    dirs["cross"] = torch.tensor(p.weight.detach().numpy()[0] / sd)
+    # cross-TTS holdout binary (skipped for train-extraction fits: the
+    # wsb train set has no holdout voices, so the label is constant)
+    if fit_cross:
+        y_cross = np.asarray(meta["cross_tts"]).astype(int)
+        p = torch.nn.Linear(X.shape[1], 1)
+        opt = torch.optim.Adam(p.parameters(), lr=1e-2, weight_decay=1e-4)
+        yct = torch.tensor(y_cross, dtype=torch.float32)
+        for _ in range(400):
+            opt.zero_grad()
+            Fn.binary_cross_entropy_with_logits(p(Xt[tr]).squeeze(-1),
+                                                yct[tr]).backward()
+            opt.step()
+        dirs["cross"] = torch.tensor(p.weight.detach().numpy()[0] / sd)
+    else:
+        dirs["cross"] = None
     # backend binary (ZH only; EN gate is all-piper -> n/a)
     if lang == "zh":
         y_be = np.asarray([0 if str(v).startswith("piper:") else 1
@@ -362,13 +383,18 @@ def run(name: str, lang: str, report: dict, head_retrain: bool) -> None:
         summary = common.read_json(W.FOLLOWUP_DIR /
                                    f"wsb_extract_{name}_summary.json")
         final_key = summary["layer_keys"][-1]  # L4 (S) / L6 (M) / L12 (L)
-        # directions in the exact z_W space (disc_zw, train half)
-        zw_tr, _ = _split(len(zw))
-        _, sd_zw = _std(zw, zw_tr)
-        dirs_zw = fit_directions(zw, meta, lang, zw_tr)
-        dirs_zw["snr"] = fit_snr_direction(zw, snr, zw_tr, sd_zw)
-        Q_zw = orthogonalize([dirs_zw["speaker"], dirs_zw["cross"],
-                              dirs_zw["backend"], dirs_zw["snr"]])
+        # Wave-1 fix F1: fit head-arm directions on the wsb TRAIN
+        # extraction (tr_* pools), NOT on gate disc_zw. All train items
+        # are legitimate fit data (the heads train on them too); gate
+        # items are eval-only. The train extraction carries voice labels
+        # but no cross_tts / SNR-proxy fields, so the head-arm Q is
+        # speaker (+ backend, ZH) only -- cross/SNR directions cannot be
+        # fit without gate data and are omitted rather than leaked.
+        trf_meta = _load_train_meta(name)
+        X_tr = trf[f"tr_{final_key}"].astype(np.float64)
+        dirs_tr = fit_directions(
+            X_tr, trf_meta, lang, np.arange(len(X_tr)), fit_cross=False)
+        Q_zw = orthogonalize([dirs_tr["speaker"], dirs_tr["backend"]])
         cls = np.asarray(meta_g["cls"])
         voice = np.asarray(meta_g["voice"])
         cross = np.asarray(meta_g["cross_tts"]).astype(bool)
@@ -386,8 +412,9 @@ def run(name: str, lang: str, report: dict, head_retrain: bool) -> None:
             logits = W.head_logits(head, z_g, gtf["g_eh_pos"], gtf["g_eh_nm"])
             heads[vname] = W.gate_metrics(logits, cls, voice, cross)
         entry["head_retrain"] = {
-            "note": "frozen-state head protocol (task 1); directions fit on "
-                    "disc_zw train half (P_full set)",
+            "note": "frozen-state head protocol (task 1); Wave-1 fix F1: "
+                    "directions fit on wsb train extraction tr_* pools "
+                    "(speaker + backend ZH only; no gate data in fit)",
             "rank_zw": int(Q_zw.shape[1]),
             "heads": heads,
         }
