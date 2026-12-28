@@ -583,11 +583,17 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 > constrained boosting、B1.2 AED dyn_vocab（FireRedASR-AED 取得＋wiring＋attribution 驗證）。
 > **Phase 2（Agent A 夜間 runs 完成、估今晚 ~21:00-24:00）**：L-cell harness metrics at L＋
 > M/L 960h size-matched init axis＋cross-TTS guard → 折入 D4 各節（report 更新輪）。
-> **Phase 3**：final integration——全部結果折入 report §H/§I pending cells＋D4.4 打勾＋誠實
-> 邊界總結。**論文撰寫延後（用戶指示 2026-12-28：所有實驗做完再寫論文——先決定放什麼/不放
-> 什麼）**：A 夜間 runs＋C follow-ups＋D plan 剩餘全部完成後，先做 paper content selection
-> （與用戶對齊取捨），再動筆論文本體；docs/PAPER_ANALYSIS_SCALING_REPRESENTATION.md 等現有
-> 文件視為 working material（數字可追溯、供論文取用）、非最終論文文本。
+> **Phase 3**：final integration——**用戶指示 2026-12-28：實驗全部做完→update final report**
+> （REPORT_V2_FINAL.html）：A 的 pending cells（L-cell harness＋M/L 960h init、经
+> wsd_scaling_followup.json/auto-parse）＋C/D 全部結果（mid-layer readout、per-voice
+> calibration、nuisance removal 系、conformal guarantees、LM arm/prefix-trie/AED 等 injection
+> 變體）折入——新 subsection 或 §H/§I 擴充由 builder owner（Edith）決定＋D4.4 打勾＋誠實
+> 邊界總結。**觸發機制**：各 agent completion report 回來→review＋tick（中間轮、不动 final
+> report）；**最後一個 agent 完成→final report update 轮（Edith）**。
+> **論文撰寫延後（用戶指示 2026-12-28：所有實驗做完再寫論文——先決定放什麼/不放什麼）**：
+> 全部完成後先做 paper content selection（與用戶對齊取捨），再動筆論文本體；
+> docs/PAPER_ANALYSIS_SCALING_REPRESENTATION.md 等現有文件視為 working material（數字可追溯、
+> 供論文取用）、非最終論文文本。
 > **GPU 規則（所有 agents）**：GPU 工作前必查 nvidia-smi/ps；A 的 M/L 960h pretrain＝VRAM
 > 飽和（standing 使用者指示）→ 重Allocation 延後；light probes ≤10GB 当 used <60GB 可行；
 > 重訓 ≥20GB 当 used <40GB 且無 pretrain 在跑。禁止長 sleep 乾等——被阻擋者先做其他項目、
