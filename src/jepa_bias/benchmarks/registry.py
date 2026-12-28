@@ -253,10 +253,24 @@ BASELINES: tuple[BaselineSpec, ...] = (
       "decoding_side_boosting", 1, "public",
       reported="NGPU-LM 消除 greedy/beam >50% 差距、overhead <7%；cbias：唯一跨模型＋跨域穩定改善 ⚠ 不可比",
       notes="NeMo 生態；M1 驗證確切 repo"),
-    _b("CTC-Assisted LLM (X-LANCE)", "arXiv 2024-11", 2024, "speechllm_ctc_filter", 1, "public",
-      url="https://github.com/SLAM-LLM",
+    _b("CTC-Assisted LLM (X-LANCE)", "SLT 2024 (arXiv 2411.06437)", 2024,
+      "speechllm_ctc_filter", 3, "public",
+      url="https://github.com/X-LANCE/SLAM-LLM/tree/main/examples/contextual_asr",
       reported="LibriSpeech WER/B-WER 1.27/3.67 (clean)、2.72/8.02 (other)；2000 詞表仍穩 ⚠ 不可比",
-      notes="SLAM-LLM 組織公開；M1 驗證確切 repo"),
+      notes="C2.5 decision (2026-12-28): Tier-1 rerun promise DEMOTED to Tier-3 "
+            "cite-only — faithful rerun infeasible under the frozen-backbone clause: the "
+            "recipe is a TRAINED stack (CTC-finetuned WavLM-Large encoder + projector + "
+            "Vicuna-7B; Yang/Ma/Gao/Zhang/Chen, \"CTC-Assisted LLM-Based Contextual ASR\", "
+            "Proc. IEEE SLT 2024, doi:10.1109/slt61566.2024.10832154, arXiv:2411.06437). "
+            "Code verified public (MIT; X-LANCE/SLAM-LLM examples/contextual_asr, recipe "
+            "supported since 2024-11) — old url github.com/SLAM-LLM corrected. Mechanism "
+            "(coarse CTC Viterbi pass → 2-gram index → edit-distance filter → prompt "
+            "inject) is covered in-harness by the CTC-evidence gate family (ctc_ws_gate "
+            "score gating + dvpa_conf_gate §2.3 activation + C2.3 first-pass variants); a "
+            "frozen-backbone adapted filtering arm (off-the-shelf CTC spotter + "
+            "edit-distance filter + standard injection path) stays a documented feasible "
+            "extension (docs/WSB_PLAN_REMAINING_NOTES.md §C2.5). Their bias-list protocol "
+            "= the Le-2021 rare+distractor family (N={100..2000})."),
     _b("Whisper-large-v3 (base)", "open source", 2023, "base_model", 1, "public",
       url="https://github.com/openai/whisper",
       notes="cbias 協议 base 之一"),
@@ -281,18 +295,37 @@ BASELINES: tuple[BaselineSpec, ...] = (
     _b("Trie deep biasing + SF", "Interspeech 2021 (Meta)", 2021, "trie_deep_biasing", 2,
       "open_paper",
       url="https://www.isca-archive.org/interspeech_2021/le21_interspeech.html",
-      notes="Meta 未公開碼；ISCA OA spec；串流設計（link 来自 survey v3，M1 複驗）"),
+      notes="C2.5 code-note fix (2026-12-28, verified): old note 'Meta 未公開碼' "
+            "INACCURATE — facebookresearch/fbai-speech (MIT; repo now ARCHIVED, default "
+            "branch main; the paper's footnote-1 'master' path redirects) contains "
+            "is21_deep_bias: evaluation-protocol assets ONLY (words/all_rare_words.txt "
+            "1.8MB rare-word vocab; ref/ per-utterance bias lists with N={100,500,1000,"
+            "2000} distractors from the 209.2K rare vocab — Wenet PR 1982 reuses these "
+            "lists), NOT a runnable implementation (the deep-biasing module f_bias trains "
+            "jointly with their internal Conformer-streaming RNN-T, unreleased). "
+            "Attribution: Le/Jain/Keren/Kim/Shi/Mahadeokar/Chan/Shangguan/Fuegen/"
+            "Kalinli/Saraf/Seltzer, Interspeech 2021, arXiv:2104.02194, "
+            "doi:10.21437/interspeech.2021-1566. Frozen-backbone analog = C2.2 "
+            "prefix-trie-constrained boosting (audit §2.1(d)/§2.5: one implementation "
+            "serves both fixes); the trained deep-biasing half is out of frozen-backbone "
+            "scope — documented deviation."),
     _b("動態詞表激活 (Dyn Vocab)", "Interspeech 2025", 2025, "dynamic_vocab", 2, "open_paper",
       url="https://www.isca-archive.org/interspeech_2025/lin25g_interspeech.html",
       reported="相對 WER -28.31% (LibriSpeech) / -23.49% (WenetSpeech)、短語 WER -72.04%/-75.69% ⚠ 他們的協議（與摘要逐字吻合；§1 內文作 28.26%/71.16%，以摘要/表2為準）",
       notes="M1 venue 已確認 (2026-12-26)：Lin/Huang/Ren/Yang/Xie, \"Contextualized Automatic "
             "Speech Recognition with Dynamic Vocabulary Prediction and Activation\", Proc. "
             "Interspeech 2025, pp. 3174-3178, doi:10.21437/Interspeech.2025-1785（ISCA lin25g；"
-            "arXiv:2505.23077）。統一 harness 臂 dvpa_conf_gate 實作 §2.3 confidence-activated "
-            "decoding（EN track；frozen-backbone 適配——§2.1-2.2 trained bias module 不可在凍結"
-            "骨幹下重現，偏差 D1-D3 見 src/jepa_bias/integration/dyn_vocab.py + "
-            "docs/DVPA_ARM_NOTES.md）；ZH track 阻塞於中文 CTC posteriors 資產（FireRedASR-LLM/"
-            "Whisper 無 CTC head）"),
+            "arXiv:2505.23077）。Attribution RE-VERIFIED 2026-12-28 (C2.5, task-7 coordination): "
+            "arXiv:2505.23077 metadata matches the citation block (Lin/Huang/Ren/Yang/Xie ✓; "
+            "docs/DVPA_ARM_NOTES.md numbers match the abstract verbatim)。統一 harness 臂 "
+            "dvpa_conf_gate 實作 §2.3 confidence-activated decoding（EN track；frozen-backbone "
+            "適配——§2.1-2.2 trained bias module 不可在凍結骨幹下重現，偏差 D1-D4 見 "
+            "src/jepa_bias/integration/dyn_vocab.py + docs/DVPA_ARM_NOTES.md；registry 舊註 "
+            "'D1-D3' 已修正為 D1-D4——actuation deviation 為 D4）。B1.2 (AED)  coordination: "
+            "dyn_vocab.py 的 span-boost 路徑是 JEPA-Bias 自己的 CTC/AED injection 路徑"
+            "（proposal §4.3 path b），非 DVPA paper 机制——DVPA attribution 只涵蓋 §2.3 "
+            "activation 臂；AED wiring 文件必須維持此區分。ZH track 阻塞於中文 CTC "
+            "posteriors 資產（FireRedASR-LLM/Whisper 無 CTC head）"),
     _b("PRISM", "EMNLP 2023", 2023, "inference_time_adaptation", 2, "open_paper",
       url="https://aclanthology.org/2023.emnlp-main.916/",
       reported="免重訓、實體錯誤最多相對 -36%（RNN-T track；Whisper track ≤19.3%）⚠ 不可比",
