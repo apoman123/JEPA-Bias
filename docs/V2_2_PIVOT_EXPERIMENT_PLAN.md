@@ -476,7 +476,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 > content）；「不要的」＝speaker/TTS 音色、channel、SNR/noise 等聲學 nuisance。方向：表徵保留
 > context＋文字內容、抑制 nuisance 洩漏——v1.5 pivot 哲學（聲學全等邊界由語言 context 解決、
 > 不追聲學細節）的 representation 層落地。
-- [ ] D3.1 Probe battery extension：linear probe 目標＝{presence (p-vs-rest)、nearmiss 可分性
+- [x] D3.1 Probe battery extension：linear probe 目標＝{presence (p-vs-rest)、nearmiss 可分性
       （ED 1-5）、**context 可解性、phoneme/syllable/word identity（文字內容）**、speaker/TTS
       backend 洩漏、SNR/channel}——captured vs rejected（**保留軸＝context＋文字內容；抑制軸＝
       nuisance 洩漏**——headline metric＝content captured-AUC vs nuisance leakage-AUC）；
@@ -484,20 +484,57 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       layer-wise probe（哪一層帶信號→RC1 解析度問題）；Agent A 的 verifier_scale_* checkpoint
       出現後對其跑同一 battery（scaling × captured/rejected——size 是否增加內容捕捉、減少
       nuisance 洩漏）
-- [ ] D3.2 Attribution：disc head 輸入 occlusion/gradient——哪些表徵維度驅動 presence 決策
+      ——**完成（B report 2026-12-28、14 checkpoints）**：CAPTURED（使用者「要的」都在）：
+      presence 0.73-0.77、word identity macro-OvR 0.82-0.85（EN 84 cls）、phoneme identity
+      0.71-0.75、background-word context decode 0.67-0.73——文字內容＋context 皆被捕捉
+      （window pool＝word/phoneme、context pool＝bg-word、空間分離如預期）；**LEAKED（nuisance
+      未被抑制）**：speaker 5-class 0.78-0.86、**TTS backend 高達 0.91（ZH）**、SNR proxy
+      ρ 0.87-0.95、segment identity 0.95+；layer map：presence 自 patch-embed 即有、S 大致平坦、
+      **M/L 衰減（mid-layer 0.72-0.73 > last-layer readout 0.69-0.73——mid-layer readout
+      候選）**；nearmiss 信號所有層皆無；voice slices：presence holdout-voice 僅衰 −0.03…−0.06、
+      disc-score voice-invariant（EN Δ≈0.001）、**Mode-B s 有 voice-dependent offsets
+      ±0.06-0.11——calibration risk 註冊**；ED-pair probe 發現 confounded（shared TTS renders＋
+      67% same-voice）——排除於結論、gate-ED-strata＋word-identity 為誠實.measurements；
+      **scaling×taxonomy headline：content capture 平坦 S→M→L 而 nuisance leakage 增長
+      （speaker-holdout 0.65-0.73 → 0.73-0.79 → 0.79-0.81）——更大的 encoder 保留更多
+      nuisance、買不到內容**
+- [x] D3.2 Attribution：disc head 輸入 occlusion/gradient——哪些表徵維度驅動 presence 決策
       （disc-head carries precision 0.981-0.992——其輸入空間＝「要的 feature」；对照使用者
       定義：輸入中 context/文字內容維度 vs nuisance 維度的貢獻比）
-- [ ] D3.3 Anchor 分析：GMM entropy/utilization（觀測 3.93-4.0）＋A15 軸（n_clusters
+      ——**完成（B report）**：exact autograd＋block occlusion（sanity：rebuilt logits ≤6e-6）；
+      **z_W occlusion 使 p-vs-rest  collapses to chance**（EN 0.745→0.500、ZH 0.761→0.500）；
+      e_h interaction blocks saliency ≈0（combined mass 0.03-0.12 vs z_W 0.82-0.88）——
+      **disc head＝z_W-only acoustic presence detector**，解釋 p-vs-nearmiss chance＋C3.3
+      precision；near-miss precision 需要 hard-nm-negatives 經 head 訓練、非表徵變更
+- [x] D3.3 Anchor 分析：GMM entropy/utilization（觀測 3.93-4.0）＋A15 軸（n_clusters
       16/64/128/none）——anchor capacity vs collapse vs 表徵結構
+      ——**完成（B report）**：A15 ladder 重訓（k16/k128/none、p1 recipe、~3min each；
+      "none"＝anchor-loss-off、documented deviation——DiagonalGMM 無法定-fit K=0）；
+      **anchor capacity 不移動 gate metrics**（disc 0.744±0.001  across ladder；probes
+      0.732-0.748）；grounding 塑形 anchor-head utilization（grounded effective clusters
+      12-75、norm-util 0.89-0.90 EN；anchor-off 集中 10.8/0.57）；GMM-side 健康全 K
+      （0.94-0.97、無 collapse）
 - [ ] D3.4 Nuisance 移除實驗（若 D3.1 顯示 speaker/TTS 洩漏）：adversarial speaker-invariance
       （gradient reversal on nuisance probes）或 nuisance-subspace projection 或
       speaker-invariance contrast（同文字跨 voice 拉近、不同文字推開）→ 重訓 → gate metrics＋
       probe battery 變化——目標函數＝maximize context/text capture、minimize nuisance leakage
       （使用者的「去掉不要的」之 representation 層落地）
-- [ ] D3.5 ModeB 邊界在更大 sizes 複驗：M/L 是否擠出 ed-2+ 信號（ed-2 微可分 0.5775）？
+      ——**findings 已報、機制決策 pending（B 建議 2026-12-28）**：leakage 屬實（speaker/TTS/
+      SNR）但 **对 disc head 不急切（已 voice-invariant）**——B priority order：(1) per-voice
+      calibration for s-offsets（calibration risk）、(2) hard near-miss negatives 經 disc head
+      （near-miss precision 杠杆）、(3) 若仍 Pursue removal：nuisance-subspace projection 先
+      （hours、無重訓；criteria：content ≤−0.02 而 nuisance ≥−0.15）、再 GRL adversarial、
+      speaker-invariance contrast 最後。待 parent/user 決定。
+- [x] D3.5 ModeB 邊界在更大 sizes 複驗：M/L 是否擠出 ed-2+ 信號（ed-2 微可分 0.5775）？
       ed-1 全等邊界維持（誠實）
+      ——**完成（B report、representation 層回答）**：ed-2+ 未被擠出——ED-strata probes 全
+      checkpoints 在 chance（EN ed1 0.50-0.51、ed2 0.47-0.54；ZH ed0-homophone 0.51；train
+      AUC 0.86-1.0＝overfitting）；**M/L 上 ed-1  fall 到 chance 之下（0.36-0.42、train 1.0
+      ＝memorization signature）**——ed-1 資訊論邊界確認且加固；scaling 不產生 fine-grained
+      聲學信號
 - [ ] D3.6 Representation engineering follow-up（若 D3.4 正面）：winning manipulation 整合進
       生產 gate；否則負結果存檔
+      ——依赖 D3.4 決定（B 建議：对 disc head 不急切；priority order 見 D3.4 註）
 
 ### D4. 報告與論文整合
 - [ ] D4.1 Scaling law findings 節（成立/plateau/negative＋curves＋cost 表）
