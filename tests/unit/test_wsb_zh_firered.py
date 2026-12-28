@@ -188,12 +188,15 @@ def _synthetic_thresholds(tmp_path, monkeypatch, feasible: bool):
         # 8 negatives pinned at the 1.0 ceiling -> tie mass 1.0 > 0.01
         c_disc = [0.95, 0.9, 0.85, 0.8] + [1.0] * 8
     c_car = [v - 0.01 for v in c_disc]
-    single = {"classes": classes, "c_disc": c_disc, "c_car": c_car}
+    single = {"classes": classes, "c_disc": c_disc, "c_car": c_car,
+              "tag": "v2zh", "checkpoint": "unknown"}
     hybrid = {"classes": classes,
               "car": [[0.5, 0.2, 0.3] for _ in range(n_items)],
-              "disc": [[0.6, 0.2, 0.3] for _ in range(n_items)]}
-    blobs = {f"cal_scores_zh_n{n_items}.json": single,
-             f"hybrid_zh_n20_s777_cal{n_items}.json": hybrid}
+              "disc": [[0.6, 0.2, 0.3] for _ in range(n_items)],
+              "tag": "v2zh", "checkpoint": "unknown"}
+    ctx = {"tag": "v2zh", "cal_items": [{} for _ in range(n_items)]}
+    blobs = {V2Z.cal_single_cache_name(ctx): single,
+             V2Z.hybrid_cache_name(ctx): hybrid}
     for name, blob in blobs.items():
         (tmp_path / name).write_text(json.dumps(blob), encoding="utf-8")
     monkeypatch.setattr(V2Z, "_cache_path",

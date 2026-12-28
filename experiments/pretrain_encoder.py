@@ -215,6 +215,23 @@ def anchor_utilization_entropy(anchor_logits: torch.Tensor) -> float:
         return float(-(p * (p + 1e-12).log()).sum().item())
 
 
+def peak_vram_mb(allocated_bytes: int | None = None) -> float | None:
+    """Peak CUDA memory allocated so far, in MB (F2).
+
+    Args:
+        allocated_bytes: Explicit byte count to convert (test seam);
+            ``None`` queries ``torch.cuda.max_memory_allocated()``.
+
+    Returns:
+        Peak VRAM in MB, or ``None`` when CUDA is unavailable.
+    """
+    if allocated_bytes is None:
+        if not torch.cuda.is_available():
+            return None
+        allocated_bytes = torch.cuda.max_memory_allocated()
+    return round(float(allocated_bytes) / 1e6, 1)
+
+
 def main() -> int:
     """Run S-JEPA encoder pretraining.
 
@@ -325,6 +342,8 @@ def main() -> int:
     ckpt_path = PRETRAIN_DIR / "encoder_pretrain.pt"
     history: list[dict] = []
     t0 = time.time()
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
     encoder.train()
     masked_predictor.train()
 
@@ -402,12 +421,15 @@ def main() -> int:
             )
             log(f"checkpoint -> {ckpt_path} (step {step})")
 
+    peak_vram = peak_vram_mb()
     common.write_json(
         PRETRAIN_DIR / "history.json",
         {"history": history, "config": vars(args), "n_params": n_params,
-         "gpu": gpu_name, "total_seconds": round(time.time() - t0, 1)},
+         "gpu": gpu_name, "total_seconds": round(time.time() - t0, 1),
+         "peak_vram_mb": peak_vram},
     )
-    log(f"pretraining done in {(time.time()-t0)/60:.1f} min")
+    log(f"pretraining done in {(time.time()-t0)/60:.1f} min "
+        f"(peak_vram_mb={peak_vram})")
     return 0
 
 

@@ -87,6 +87,12 @@ run seed, same at every level).
 
 **Seeds**: 20261221, 20261222, 20261223 (≥3, Gate 4/A18). Mean±std reported.
 
+**Data-fixed, precisely**: same item set at every level; batch *order* is
+seed-dependent (`build_training_batches(..., seed=int(cfg["seed"]))`) —
+matched-seed comparisons across levels are exact, cross-seed order differs
+by construction. **Checkpoint selection: final checkpoint only**;
+`steps_to_best_val_auc` is diagnostic and is never used for selection.
+
 **Steps/batch/exposure — the VRAM-vs-comparability tension (deviation, reasoned)**:
 User directives: (a) D1.3 original — steps fixed 4000 (production value);
 (b) standing VRAM directive — "把 vram 用滿才有最好的效率", batch tuned to
@@ -134,7 +140,7 @@ mutually exclusive at this parameter scale (5-117M params on a 96GB GPU).
     pretrain asset that exists; noted as a limitation).
 - **M/L size-matched 960h pretrain (D1.7): OUT OF SCOPE this session** —
   pre-registered boundary with measured-basis estimate: S pretrain = 28k steps
-  × batch 1024 in 15,499s (0.553 s/step, 3.19M encoder). Compute-matched
+  × batch 1024 in 15,499s (0.553 s/step, 3.19M encoder). Param-scaled (compute-proxy)
   budget for M (encoder 7.28M, ~5-6× per-step FLOPs at batch 1024) ≈ 5k steps
   ≈ **~4h**; for L (45× params) ≈ 600-700 steps ≈ **~4h+**. Both exceed the
   session budget that the primary ladder (≈2h) plus evaluation needs. The plan
@@ -295,6 +301,11 @@ mean±std:
 | zh S pre960h | 0.0729±0.0801 | 0.0642±0.1568 |
 | en S pre960h (ws4-reuse) | 0.1303±0.0968 | 0.0312±0.0361 |
 
+**Descriptive, not inferential**: every guard value above is a 3-seed
+(n=3) mean±std — quote n and std alongside any guard claim; per-seed stds
+(±0.05–0.23) dwarf the size trend, so this is a nuisance-leakage flag,
+not a powered test.
+
 **Pattern (consistent across BOTH lineages):** cross-TTS-slice separation
 GROWS with encoder size (ZH 0.066→0.119→0.196; EN 0.122→0.211) while
 train-voice separation is flat-to-shrinking (ZH 0.111→0.092→0.026). Read:
@@ -429,7 +440,7 @@ training runs despite the same seed — train_seconds differ 2×, §6.2 note).
    ~146M (over budget). Active params (the trainable-in-verifier-training set)
    are the budget-relevant quantity: L = 87.3M ≤ 100M.
 3. **Init axis scoped to S** (D1.7): M/L size-matched 960h pretrain estimated
-   ~4h each compute-matched — out of session budget; boundary documented with
+   ~4h each param-scaled (compute-proxy) — out of session budget; boundary documented with
    the estimate basis (§3). ZH init axis uses the EN-data 960h encoder
    (cross-lingual; only asset that exists).
 4. **D1 probe lineage**: `diagnose_modeb.py` is EN-only (EN g2p/vocab); the
@@ -496,7 +507,8 @@ PLATEAU→HOLDS via the harness branch (Δ +0.0226, single-seed caveat).
 
 **Stage 2/4 — M/L size-matched 960h pretrains** (`pretrain_encoder.py` +
 new size flags, same wiring family as D1.2):
-- Budget rule (compute-matched, registered): total FLOPs == S 960h pretrain
+- Budget rule (param-scaled (compute-proxy), registered; param-count proxy,
+  not measured FLOPs): total FLOPs == S 960h pretrain
   (28k steps × batch 1024 @ S per-sample cost). Trainable-param ratios vs S
   (3.192M), masked predictor PINNED to 4 layers at M/L (matches the
   verifier-side mask_pred pin; S semantics at S): M = 14.72M/3.192M = 4.61×,
@@ -523,7 +535,7 @@ new size flags, same wiring family as D1.2):
   (rchar-bound ~112MB/s; RSS peaks ~180GB+, host 291GB available) → M ETA
   ≈ 09:30 UTC. Compute-match holds by construction: 3,036×2048 samples ×
   4.61× per-sample ≈ S's 28k×1024 FLOPs (exposure is 1/4.61 of S by design —
-  compute-matched, not sample-matched).
+  param-scaled (compute-proxy), not sample-matched).
   **M MAIN RUN TELEMETRY (08:05 UTC): training live at 1.557 s/step
   (3,036 steps → ~79min, ETA ~09:19 UTC); peak VRAM 77.9GB = 79.5% of the
   97.9GB GPU1 (VRAM-saturation directive satisfied at b2048); l_pred
@@ -532,7 +544,7 @@ new size flags, same wiring family as D1.2):
   run).**
 
 **Stage 2 RESULT — M size-matched 960h pretrain COMPLETE (09:20 UTC):**
-rc=0; batch 2048 (probe-clean), 3,036 compute-matched steps, 79.4 min train
+rc=0; batch 2048 (probe-clean), 3,036 param-scaled (compute-proxy) steps, 79.4 min train
 (+~35min prep); final stability gate PASS (step 2999: l_pred 3.03,
 anchor_frac 0.969 > 0.5); artifact `encoder_pretrain_960h_m/encoder_pretrain.pt`
 loads shape-exact into the M VerifierModel (verified by the init runs below).
@@ -559,7 +571,8 @@ does the 960h data help MORE at larger sizes? (S reference: +0.0034 ZH.)
 **Stage 4 RESULT — L size-matched 960h pretrain COMPLETE (11:00 UTC):**
 rc=0; probe b512 clean (npz page-cache warm from the M run → prep only
 ~15min vs M's ~35min cold); batch 512 (max candidate; 67.5GB = 69% VRAM —
-b1024 projected >120GB → OOM, documented), **2,068 compute-matched steps
+b1024 projected (unprobed) >120GB → OOM: linear extrapolation from the
+single b512 point only, never probed (probe pending, Wave 2/3)), **2,068 param-scaled (compute-proxy) steps
 (= 28k×1024×100/(512×2707))**, 51.8 min train at 1.49 s/step — the
 linear-ratio estimate (~4h) over-stated by ~5×, consistent with the M
 correction; stability gate PASS (step 1999: l_pred 2.22, anchor_frac 0.984);
@@ -580,7 +593,7 @@ S **+0.0034** → M **+0.0015** → L **−0.0037** — a monotone decline with
 encoder size; every step is inside the 3-seed bands (n=3), so the trend is
 suggestive, not conclusive. **The directive's question ("does 960h data help
 MORE at larger sizes?") is answered: NO — the opposite direction.** Honest
-reading: at L the compute-matched pretrain (exposure = 1/27 of S's sample
+reading: at L the param-scaled (compute-proxy) pretrain (exposure = 1/27 of S's sample
 count by design) buys nothing over random init — plausibly the large encoder
 learns the small ZH insertion task as well from scratch, and the EN-acoustic
 pretrain prior is neutral-to-mismatched at that capacity. Side observations

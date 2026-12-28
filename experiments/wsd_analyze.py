@@ -216,6 +216,48 @@ def load_harness(tag_s: str = "wsdS1", tag_l: str = "wsdL1") -> dict:
     return out
 
 
+def load_d1probe(base: Path | None = None) -> dict:
+    """Source the D1-probe ed-2 delta from diagnose_modeb artifacts (F3).
+
+    Scans ``<base>/diagnose_modeb_wsd*/diagnose_modeb_results.json`` and
+    identifies the EN random-init S/L cells by ``meta.checkpoint``
+    (``verifier_scale_en_{s,l}__random__``), reading
+    ``D1_encoder_probe.ed2.probe_test_auc_present_vs_nearmiss``.
+
+    Returns:
+        {\"S\":, \"L\":, \"delta\":, \"sources\": {...}} with ``None`` values
+        (and ``status: \"uncomputed\"``) when either cell is missing — the
+        criterion is then reported as uncomputed, never hard-coded.
+    """
+    base = base or OUT_DIR
+    found: dict[str, dict] = {}
+    for d in sorted(base.glob("diagnose_modeb_wsd*")):
+        report_path = d / "diagnose_modeb_results.json"
+        if not report_path.exists():
+            continue
+        try:
+            report = json.loads(report_path.read_text())
+            ckpt = str(report.get("meta", {}).get("checkpoint", ""))
+            auc = report["D1_encoder_probe"]["ed2"][
+                "probe_test_auc_present_vs_nearmiss"]
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+            continue
+        if auc is None:
+            continue
+        for cell, marker in (("S", "verifier_scale_en_s__random__"),
+                             ("L", "verifier_scale_en_l__random__")):
+            if marker in ckpt:
+                found[cell] = {"auc": float(auc), "source": str(report_path),
+                               "checkpoint": ckpt}
+    s, l = found.get("S"), found.get("L")
+    if s and l:
+        return {"S": s["auc"], "L": l["auc"],
+                "delta": round(l["auc"] - s["auc"], 4),
+                "sources": found, "status": "computed"}
+    return {"S": s["auc"] if s else None, "L": l["auc"] if l else None,
+            "delta": None, "sources": found, "status": "uncomputed"}
+
+
 def verdict(groups: dict) -> dict:
     """Apply the pre-registered D1.5 criteria to ZH L vs ZH S (Track A).
 
@@ -270,11 +312,15 @@ def verdict(groups: dict) -> dict:
     # harness ECE cells are reported in notes (not a registered gate branch)
     calls["harness_ece_iso"] = {"S": h["n100_ece_iso"].get("S"),
                                 "L": h["n100_ece_iso"].get("L")}
-    # D1-probe criterion (EN lineage, 1 seed each) is carried in the notes
-    # (§6.3b): ed-2 delta +0.0023 < +0.03 -> unmet; encoded here for the
-    # composite call.
-    calls["d1probe_ed2_delta"] = 0.0023
-    calls["d1probe_criterion_>=+0.03"] = False
+    # D1-probe criterion (EN lineage, 1 seed each): sourced from the
+    # diagnose_modeb artifacts when present, else uncomputed (F3).
+    probe = load_d1probe()
+    calls["d1probe_ed2_auc"] = {"S": probe["S"], "L": probe["L"]}
+    calls["d1probe_ed2_delta"] = probe["delta"]
+    calls["d1probe_status"] = probe["status"]
+    calls["d1probe_sources"] = probe["sources"]
+    calls["d1probe_criterion_>=+0.03"] = bool(
+        probe["delta"] is not None and probe["delta"] >= 0.03)
     any_criterion = bool(calls["disc_pvr_criterion_>=+0.01"]
                          or calls["harness_criterion_>=+0.005"]
                          or calls["d1probe_criterion_>=+0.03"])

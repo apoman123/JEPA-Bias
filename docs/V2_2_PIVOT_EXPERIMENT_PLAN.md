@@ -483,11 +483,11 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       本 repo experiments/data/segments_960h/（train/dev/test npz+json）；encoder_pretrain_960h
       sanity✓（step 27999、S-size shapes、l_pred 46.3→3.47、anchor_ent 97.7%、258.3min）】
 - [x] D1.7 M/L size-matched 960h pretrain：pretrain_encoder.py 以 M/L encoder 尺寸重跑
-      （compute-matched 預算 vs S 的 28k steps——先估成本、預註冊；VRAM 飽和 batch）；若 L
+      （param-scaled (compute-proxy) 預算 vs S 的 28k steps（曝光 1/4.61 of S，param-count proxy 非實測 FLOPs）——先估成本、預註冊；VRAM 飽和 batch）；若 L
       造價過高→文件化 boundary＋init 軸 scope 到 S（＋M 若便宜），primary size ladder
       （random init）不受影響
       ——【done（scoping→overnight override **COMPLETE**）2026-12-28：M size-matched 960h
-      pretrain（b2048 probe-clean、3,036 compute-matched steps、79.4min、VRAM 77.9GB=79.5%、
+      pretrain（b2048 probe-clean、3,036 param-scaled (compute-proxy) steps、79.4min、VRAM 77.9GB=79.5%、
       stability PASS anchor 0.969）＋ L size-matched（b512、2,068 steps、**51.8min**、VRAM
       67.5GB、stability PASS anchor 0.984）——線性成本estimate over-stated ~2.3-5×（實測
       修正記錄＝notes §9）；init-axis M/L ×3 seeds 全 rc=0（11:31 UTC chain done）。
@@ -500,13 +500,13 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       ——【done：verifier_scale_s__random__s{21,22,23}（disc 0.7644±0.0013；notes §6.3）】
 - [x] D2.2 M 級（384/6、3 seeds × {random, 960h pretrain——size-matched、D1.7}）
       ——【done（**兩 arm 全完成**）：random 0.7646±0.0007；size-matched 960h pretrain
-      （M encoder、compute-matched 3,036 steps/b2048）init 0.7661±0.0027——init effect
+      （M encoder、param-scaled (compute-proxy) 3,036 steps/b2048）init 0.7661±0.0027——init effect
       +0.0015（bands 內）；overnight 09:47 UTC】
 - [x] D2.3 L 級（768/12＋predictor 固定、3 seeds × {random, pretrain；VRAM/time 先估——bf16；
       **cost-first scoping**：各 run 時間估算後決定完整 grid vs 縮小 grid，縮小決定預註冊在 notes）
       ——【done（**兩 arm 全完成**）：probe 先估（L b8＝0.064 s/step→4000 steps ≈4.3min）→
       完整 grid 無需縮小；random 0.7645±0.0030（2.99GB VRAM）；size-matched 960h pretrain
-      （L encoder、compute-matched 2,068 steps/b512、51.8min、VRAM 67.5GB）init
+      （L encoder、param-scaled (compute-proxy) 2,068 steps/b512、51.8min、VRAM 67.5GB）init
       0.7608±0.0037——init effect −0.0037（bands 內、方向負）；overnight 11:31 UTC】
 - [x] D2.4 各級全評估（D1.4）→ scaling curves（size × {gate2 disc AUC、harness AUC、D1 probe
       AUC、ECE、cost}）
@@ -635,7 +635,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 - [x] D4.4 Plan 打勾＋誠實邊界總結
       ——完成（Edith final round、0978972）：§H verdict flip PLATEAU→HOLDS via registered
       harness OR-branch（computed in code、artifact call_partial cross-checked）；H.3 init
-      interaction（S +0.0034 → M +0.0015 → L −0.0037）；H.4b compute-matched pretrain
+      interaction（S +0.0034 → M +0.0015 → L −0.0037）；H.4b param-scaled (compute-proxy) pretrain
       telemetry；H.5 L-cell flip paragraph；§I.9 Agent C wave；§J new Agent D wave；paper md
       verdict update（+225/−102）。Rebuilt REPORT_V2_FINAL.html 1,863,121 B（pending cells
       resolved、nan leaks 0——pending-cell grep hit = CSS class def only）。誠實邊界總結：

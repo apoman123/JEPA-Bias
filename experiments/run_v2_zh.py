@@ -134,6 +134,53 @@ def _cache_path(name: str) -> Path:
     return V2_ZH_DIR / "cache" / name
 
 
+def _checkpoint_stem(ctx: dict) -> str:
+    """Checkpoint directory stem identifying the model behind a cache blob."""
+    ckpt_dir = ctx.get("ckpt_dir")
+    return Path(ckpt_dir).name if ckpt_dir else "unknown"
+
+
+def _cache_provenance(ctx: dict) -> str:
+    """Tag + checkpoint-stem suffix for model-dependent cache keys (F1)."""
+    return f"__{ctx.get('tag', 'v2zh')}__{_checkpoint_stem(ctx)}"
+
+
+def cal_single_cache_name(ctx: dict) -> str:
+    """Tag/checkpoint-keyed name for the single-candidate calibration cache."""
+    return f"cal_scores_zh_n{len(ctx['cal_items'])}{_cache_provenance(ctx)}.json"
+
+
+def hybrid_cache_name(ctx: dict) -> str:
+    """Tag/checkpoint-keyed name for the hybrid calibration cache."""
+    return (f"hybrid_zh_n{HYBRID_N_DISTRACT}_s{HYBRID_SEED}"
+            f"_cal{len(ctx['cal_items'])}{_cache_provenance(ctx)}.json")
+
+
+def _verify_cache_provenance(blob: dict, ctx: dict, path: Path,
+                             *, strict: bool) -> None:
+    """Assert a cache blob was scored by this ctx's tag/checkpoint (F1).
+
+    When ``strict`` (model not loaded, e.g. ``need_model=False`` stages),
+    provenance fields are mandatory; otherwise a present-but-mismatched
+    field still fails, while legacy blobs without fields are accepted only
+    because a loaded model can re-score on a miss.
+    """
+    if not isinstance(blob, dict):
+        raise RuntimeError(f"cache provenance check: non-dict blob at {path}")
+    tag = blob.get("tag")
+    checkpoint = blob.get("checkpoint")
+    if tag is None or checkpoint is None:
+        if strict:
+            raise RuntimeError(
+                f"cache provenance unverified (no tag/checkpoint fields): {path}")
+        return
+    if tag != ctx.get("tag") or checkpoint != _checkpoint_stem(ctx):
+        raise RuntimeError(
+            f"cache provenance mismatch at {path}: blob tag={tag!r} "
+            f"checkpoint={checkpoint!r}, ctx tag={ctx.get('tag')!r} "
+            f"checkpoint={_checkpoint_stem(ctx)!r}")
+
+
 # ---------------------------------------------------------------------------
 # shared context
 # ---------------------------------------------------------------------------
@@ -405,9 +452,11 @@ def cal_single_zh(ctx: dict) -> dict:
     Returns:
         Dict with ``classes``, ``c_disc``, ``c_car`` (cached on disk).
     """
-    path = _cache_path(f"cal_scores_zh_n{len(ctx['cal_items'])}.json")
+    path = _cache_path(cal_single_cache_name(ctx))
     if path.exists():
-        return load_json(path)
+        blob = load_json(path)
+        _verify_cache_provenance(blob, ctx, path, strict=ctx.get("model") is None)
+        return blob
     if ctx.get("model") is None:
         raise RuntimeError("calibration cache missing and no model loaded")
     cal_words = [[it["word"]] for it in ctx["cal_items"]]
@@ -425,6 +474,7 @@ def cal_single_zh(ctx: dict) -> dict:
         "classes": [it["class"] for it in ctx["cal_items"]],
         "c_disc": [float(x[0]) for x in disc],
         "c_car": [float(x[0]) for x in car],
+        "tag": ctx.get("tag"), "checkpoint": _checkpoint_stem(ctx),
     }
     save_json(path, blob)
     log(f"zh cal single-candidate: cached -> {path.name}")
@@ -514,10 +564,11 @@ def hybrid_zh(ctx: dict) -> dict:
     Raises:
         RuntimeError: When the model is needed but not loaded and no cache hit.
     """
-    path = _cache_path(
-        f"hybrid_zh_n{HYBRID_N_DISTRACT}_s{HYBRID_SEED}_cal{len(ctx['cal_items'])}.json")
+    path = _cache_path(hybrid_cache_name(ctx))
     if path.exists():
-        return load_json(path)
+        blob = load_json(path)
+        _verify_cache_provenance(blob, ctx, path, strict=ctx.get("model") is None)
+        return blob
     if ctx.get("model") is None:
         raise RuntimeError(f"hybrid cache missing: {path} and no model loaded")
     vocab = ctx["vocab"]
@@ -549,6 +600,7 @@ def hybrid_zh(ctx: dict) -> dict:
         "disc": [x.tolist() for x in disc],
         "car": [x.tolist() for x in car],
         "classes": [it["class"] for it in ctx["cal_items"]],
+        "tag": ctx.get("tag"), "checkpoint": _checkpoint_stem(ctx),
     }
     save_json(path, blob)
     log(f"zh hybrid: cached -> {path.name}")
@@ -716,17 +768,21 @@ def compute_gate_thresholds_zh(ctx: dict, deploy_fpr: float = DEPLOY_FPR,
         RuntimeError: When a calibration cache is missing.
     """
     tag = ctx["tag"]
-    single_path = _cache_path(f"cal_scores_zh_n{len(ctx['cal_items'])}.json")
+    single_path = _cache_path(cal_single_cache_name(ctx))
     if not single_path.exists():
         raise RuntimeError(f"single-candidate calibration cache missing: "
                            f"{single_path}")
     single = load_json(single_path)
+    _verify_cache_provenance(single, ctx, single_path,
+                             strict=ctx.get("model") is None)
     c_car = np.asarray(single["c_car"])
     labels0 = np.asarray([1 if c == "present" else 0 for c in single["classes"]])
     if len(labels0) != len(c_car):
         raise RuntimeError("pivot_cal class/meta length mismatch")
-    hyb = load_json(_cache_path(
-        f"hybrid_zh_n{HYBRID_N_DISTRACT}_s{HYBRID_SEED}_cal{len(labels0)}.json"))
+    hyb_path = _cache_path(hybrid_cache_name(ctx))
+    hyb = load_json(hyb_path)
+    _verify_cache_provenance(hyb, ctx, hyb_path,
+                             strict=ctx.get("model") is None)
     classes = hyb["classes"]
     if len(classes) != len(hyb["disc"]):
         raise RuntimeError("hybrid class length mismatch")
