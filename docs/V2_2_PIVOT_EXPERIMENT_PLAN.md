@@ -547,6 +547,30 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 - [ ] D4.3 圖表 → report（§ 新節）＋ paper analysis 節
 - [ ] D4.4 Plan 打勾＋誠實邊界總結
 
+### 排程（使用者指示 2026-12-28：報告整合先做、follow-up 實驗都做、mid-layer readout 做、
+### plan 剩餘全做、cron 殺掉）
+> **Phase 0（now、GPU-light 并行）**：**D4 報告整合（Edith）**——scaling findings 節＋
+> representation 分析節入 report/paper（數字只從 artifacts/notes、pending 格標 pending 不捏造）；
+> **Agent C**——mid-layer readout probe、per-voice calibration for s-offsets、nuisance-subspace
+> projection（B 判據：content ≤−0.02 而 nuisance ≥−0.15）；**Agent D**——C3.4 conformal
+> LTT/CRC、C2.5 registry hygiene、C2.3 CTC first-pass comparison、C2.4 zh LM（＋zh CTC
+> spotter 可得性檢查→若仍不可得则 EN-only scope 文件化）。
+> **Phase 1（memory-permitting／A 的 960h pretrain 之後）**：**Agent C**——hard near-miss
+> negatives 經 disc head 重訓、GRL adversarial、speaker-invariance contrast；**Agent D**——
+> C2.1 LM arm（β grid＋anti-inclusive＋magnitude-match/tradeoff curve）、C2.2 prefix-trie
+> constrained boosting、B1.2 AED dyn_vocab（FireRedASR-AED 取得＋wiring＋attribution 驗證）。
+> **Phase 2（Agent A 夜間 runs 完成、估今晚 ~21:00-24:00）**：L-cell harness metrics at L＋
+> M/L 960h size-matched init axis＋cross-TTS guard → 折入 D4 各節（report 更新輪）。
+> **Phase 3**：final integration——全部結果 → report §H＋paper analysis 節；D4.4 打勾＋
+> 誠實邊界總結。
+> **GPU 規則（所有 agents）**：GPU 工作前必查 nvidia-smi/ps；A 的 M/L 960h pretrain＝VRAM
+> 飽和（standing 使用者指示）→ 重Allocation 延後；light probes ≤10GB 当 used <60GB 可行；
+> 重訓 ≥20GB 当 used <40GB 且無 pretrain 在跑。禁止長 sleep 乾等——被阻擋者先做其他項目、
+> 回頭再試。
+> **Ownership**：agents commit locally NO push；agents 不改本 plan 檔（parent 自報告打勾）；
+> parent push＋tick。Cron 2c8b51322d11 已依使用者指示刪除（monitoring 改由 agent reports＋
+> parent 接手）。
+
 ---
 
 ## 6. 算力與 GPU 使用策略（nano4 H200 — 現行）
