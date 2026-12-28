@@ -666,6 +666,11 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 > 變體）折入——新 subsection 或 §H/§I 擴充由 builder owner（Edith）決定＋D4.4 打勾＋誠實
 > 邊界總結。**觸發機制**：各 agent completion report 回來→review＋tick（中間轮、不动 final
 > report）；**最後一個 agent 完成→final report update 轮（Edith）**。
+> **Fix wave 順序（用戶指示 2026-12-28：最後才 update final report）**：source-code validity
+> audit（deleg_2d15c90e，無 BLOCKER）→ Fix Wave 1 code+doc（done、pushed）→ Fix Wave 2
+> re-runs（含 Tier 3：harness logits wiring、L b1024 probe、L-cell 3-seed replication）→
+> **最後才 update final report**（Edith 修正輪：折入所有 re-run 結果＋audit MAJOR 修正），
+> 如此用戶看到的才是**最正確的結果**；Wave 1/2 期間不动 final report（中間轮只 review＋tick）。
 > **論文撰寫延後（用戶指示 2026-12-28：所有實驗做完再寫論文——先決定放什麼/不放什麼）**：
 > 全部完成後先做 paper content selection（與用戶對齊取捨），再動筆論文本體；
 > docs/PAPER_ANALYSIS_SCALING_REPRESENTATION.md 等現有文件視為 working material（數字可追溯、
