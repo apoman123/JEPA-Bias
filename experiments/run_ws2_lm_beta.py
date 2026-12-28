@@ -166,24 +166,39 @@ def stage_full(args: argparse.Namespace) -> int:
     ctx = _en_ctx(args)
     asr, vocab, lm = ctx["asr"], ctx["vocab"], ctx["lm_scores"]
     seed = args.seeds[0]
-    betas = [MAGNITUDE_MATCH_BETA]
-    # beta=8.0 is cache-hit territory (the recorded ws2 runs decoded it) --
-    # a free same-protocol reproduction row. A selected beta outside {4, 8}
-    # is covered by the selection curve (select.json), not re-decoded full.
-    sel_path = OUT_DIR / "select.json"
-    if sel_path.exists():
-        sel = json.loads(sel_path.read_text())
-        if float(sel["selected_beta"]) in (4.0, 8.0):
-            betas.append(float(sel["selected_beta"]))
-    betas = sorted(set(betas) | {8.0})
+    if getattr(args, "betas", ""):
+        betas = sorted({float(x) for x in args.betas.split(",")})
+    else:
+        betas = [MAGNITUDE_MATCH_BETA]
+        # beta=8.0 is cache-hit territory (the recorded ws2 runs decoded it) --
+        # a free same-protocol reproduction row. A selected beta outside {4, 8}
+        # is covered by the selection curve (select.json), not re-decoded full.
+        sel_path = OUT_DIR / "select.json"
+        if sel_path.exists():
+            sel = json.loads(sel_path.read_text())
+            if float(sel["selected_beta"]) in (4.0, 8.0):
+                betas.append(float(sel["selected_beta"]))
+        betas = sorted(set(betas) | {8.0})
+    ns_sweep = ([int(x) for x in args.full_n_sweep.split(",")]
+                if getattr(args, "full_n_sweep", "") else list(FULL_N_SWEEP))
+    # MERGE semantics: keep existing rows (other betas / other N cells) in
+    # full.json -- a --betas extension run must not destroy the completed
+    # magnitude-match results.
     results: dict = {"meta": {
         "created_utc": datetime.now(timezone.utc).isoformat(),
-        "seed": seed, "betas": betas, "n_sweep": list(FULL_N_SWEEP),
+        "seed": seed, "betas": betas, "n_sweep": ns_sweep,
         "magnitude_match_beta": MAGNITUDE_MATCH_BETA,
         "protocol": "full EN harness sets + bias_lists_for protocol; "
                     "compared against recorded ws2 beta=8 results",
     }, "by_n": {}}
-    for n_bias in FULL_N_SWEEP:
+    prev_full = OUT_DIR / "full.json"
+    if prev_full.exists():
+        try:
+            old = json.loads(prev_full.read_text())
+            results["by_n"] = old.get("by_n", {})
+        except Exception:  # noqa: BLE001
+            pass
+    for n_bias in ns_sweep:
         k_pos, k_anti = v2.subset_for(n_bias, len(ctx["pos_waves"]),
                                       len(ctx["anti_waves"]))
         pos_w, anti_w = ctx["pos_waves"][:k_pos], ctx["anti_waves"][:k_anti]
@@ -196,7 +211,7 @@ def stage_full(args: argparse.Namespace) -> int:
                                               f"b0_pos_n{k_pos}__v2")
         hyps_anti0 = rpe.first_pass_hypotheses(asr, anti_w,
                                                f"b0_anti_n{k_anti}__v2")
-        block: dict = {}
+        block: dict = dict(results["by_n"].get(str(n_bias), {}))
         for beta in betas:
             ww_pos = [ws2.lm_rel_weights(bl, lm) for bl in bias_pos]
             ww_anti = [ws2.lm_rel_weights(bl, lm) for bl in bias_anti]
@@ -287,6 +302,11 @@ def main() -> int:
     ap.add_argument("--limit-anti", type=int, default=None)
     ap.add_argument("--checkpoint-dir", default=None)
     ap.add_argument("--no-cache", action="store_true")
+    ap.add_argument("--betas", default="",
+                    help="comma-separated beta override for --stage full "
+                         "(merge semantics: existing rows preserved)")
+    ap.add_argument("--full-n-sweep", default="",
+                    help="comma-separated N override for --stage full")
     args = ap.parse_args()
     args.seeds = [int(s) for s in args.seeds.split(",")]
     args.tag = "ws2lm-beta"

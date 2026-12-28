@@ -157,7 +157,31 @@ def stage_cal(args: argparse.Namespace) -> int:
     log(f"blank_id={blank_id}; vocab={len(vocab_chars)}")
 
     # --- sanity: blank-scan decode CER on a few cal items ---------------
+    # NOTE (2026-12-28 diagnostic, experiments/_diag_blank_scan.py): this
+    # scan is only identifiable for candidate blanks that actually appear
+    # in the argmax stream -- xlsr-53's argmax is dominated by <pad>(0)
+    # (317/344 frames on the probe item) while <s>(1)/</s>(2) essentially
+    # never occur, so blanks 1/2 collapse identically and the scan cannot
+    # discriminate them. The load-bearing validation is therefore
+    # resolve_blank_id (<pad> convention, same as the EN 960h spotter) +
+    # the gate sanity/control AUCs below (a wrong blank scrambles the
+    # Viterbi alignment scores and collapses the AUCs). CER here uses
+    # proper Levenshtein (the first version was position-based and
+    # overstated errors after any insertion offset).
     from jepa_bias.integration.dyn_vocab import ctc_greedy_decode
+
+    def _levenshtein(a: str, b: str) -> int:
+        if len(a) < len(b):
+            a, b = b, a
+        prev = list(range(len(b) + 1))
+        for i, ca in enumerate(a, 1):
+            cur = [i]
+            for j, cb in enumerate(b, 1):
+                cur.append(min(prev[j] + 1, cur[j - 1] + 1,
+                               prev[j - 1] + (ca != cb)))
+            prev = cur
+        return prev[-1]
+
     scan_items = ctx["cal_items"][:6]
     scan_waves = ctx["cal_waves"][:6]
     cer_by_blank = {}
@@ -175,13 +199,11 @@ def stage_cal(args: argparse.Namespace) -> int:
             with torch.inference_mode():
                 logits = model(**inputs).logits[0]
             ids = ctc_greedy_decode(logits.float(), cand)
-            hyp = processor.tokenizer.decode(ids, skip_special_tokens=True)
+            hyp = processor.tokenizer.decode(list(ids), skip_special_tokens=True)
             ref = str(it.get("text", "")).replace(" ", "")
-            hyp_c = hyp.replace(" ", "")
-            e = abs(len(hyp_c) - len(ref))
-            m = min(len(hyp_c), len(ref))
-            e += sum(1 for a, b in zip(hyp_c[:m], ref[:m]) if a != b)
-            errs += e
+            hyp_c = "".join(c for c in hyp.replace(" ", "")
+                            if "\u4e00" <= c <= "\u9fff")
+            errs += _levenshtein(hyp_c, ref)
             tot += max(len(ref), 1)
         cer_by_blank[cand] = round(errs / max(tot, 1), 4)
     best_blank = min(cer_by_blank, key=cer_by_blank.get)

@@ -16,10 +16,10 @@
 > | C2.5 registry hygiene | DONE | src/jepa_bias/benchmarks/registry.py |
 > | C2.3 CTC first-pass comparison | DONE | outputs/experiments/ws2/ctc_firstpass/ |
 > | C2.4 zh LM parity | DONE | outputs/experiments/ws2/zh_lm/ |
-> | C2.4 zh CTC availability | DONE (spotter acquired + wired) | outputs/experiments/ws2/zh_ctc/ |
-> | C2.1 LM arm enhancement | results below | outputs/experiments/ws2/lm_beta_en/ |
-> | C2.2 prefix-trie boosting | results below | outputs/experiments/ws2/trie_boost/ |
-> | B1.2 AED dyn_vocab | results below | outputs/experiments/wsb_aed/ |
+> | C2.4 zh CTC spotter + gates | DONE (acquired + wired + evaluated) | outputs/experiments/ws2/zh_ctc/ |
+> | C2.1 LM arm enhancement | DONE | outputs/experiments/ws2/lm_beta_en/ |
+> | C2.2 prefix-trie boosting | DONE (measured null on FA-suppression — see §) | outputs/experiments/ws2/trie_boost/ |
+> | B1.2 AED dyn_vocab | DONE (acquired + wired + evaluated) | outputs/experiments/wsb_aed/ |
 
 ---
 
@@ -76,9 +76,10 @@ attributions did not match and are corrected here)**:
 
 **Results** (`experiments/run_conformal_threshold.py`, server run;
 `outputs/experiments/conformal_threshold/{results.json,summary.md,summary.csv}`,
-log `logs/planrem_conformal.log`; 50 gate2 tags × 5 score keys × 5 targets ×
-{gate2-half-split (rng 7, the calibrate_and_report protocol), 5-fold
-crossfit (rng 11)} × 4 rules {strict, rank, conformal, ltt}):
+log `logs/planrem_conformal.log`; 49 gate2 tags × 5 score keys × 5 targets
+(0.005-0.05) × 2 protocols {gate2-half-split (rng 7, the calibrate_and_report
+protocol), 5-fold crossfit (rng 11)} × 4 rules {strict, rank, conformal,
+ltt} + the 2 harness utt tags):
 
 1. **Harness replication EXACT**: v2zh `jepa_utt_n100` rank overshoot
    +0.0125 (tie mass 9/400 = 2.25% > 1% target) and wsdS1 +0.025 (tie mass
@@ -300,8 +301,10 @@ AUC, per-item spoken-vs-random control AUC ≥ 0.65); OOV chars floored
 (the zh spotter is off-the-shelf, D1 role).
 
 **Calibration results** (`outputs/experiments/ws2/zh_ctc/cal.json`):
-blank_id=0 (scan-verified), vocab 3,503; thresholds ctc_score ≥ −9.2431 /
-dvpa log_tau = −19.8757; sanity + control AUCs recorded in the artifact.
+blank_id=0 (scan-verified), vocab 3,503; pool OOV 44/2,500 words (floored,
+never fire); sanity AUC (pooled query-vs-distractor) 0.7349; per-item
+control AUC 0.7409 (gate ≥0.65 PASS); thresholds ctc_score ≥ −9.2431 /
+dvpa log_tau = −19.8757.
 
 **e2e results** (harness protocol N∈{0,100}, 400/300, seed 20261221,
 Whisper-zh decode via harness convention + `evaluate_block_zh`;
@@ -395,7 +398,9 @@ built-in sanity check). β=8 buys recall (+0.03…+0.35 across N) at rising
 anti_fa (0→0.07 @2000); β=4 holds anti_fa=0.0 at every N. Cross-arm recall/
 B-WER comparisons in the paper must state the operating magnitude per arm
 (or use these curves); the recorded β=8 numbers remain valid as the
-higher-magnitude point of the curve.
+higher-magnitude point of the curve. Extension row (for the C2.2 trie
+comparison): unconstrained β=12 @ N=100 = 0.405 / 0.0867 / F1 0.1601 /
+b_wer 2.07 (`full.json` beta_12, via `--betas 12 --full-n-sweep 100`).
 
 **zh side**: the same protocol ran for zh (C2.4 above) — selected β=4.0
 (also interior), FA explodes at β≥8 (0.067→0.417); the zh LM prior is
@@ -439,33 +444,51 @@ activation vectors over WordPiece sequences):
   token length) via a prefix map keyed by (j, token-tuple).
 
 **Results** (`experiments/run_ws2_trie_boost.py`; EN harness protocol,
-seed 20261221; `outputs/experiments/ws2/trie_boost/{results.json,summary.md}`,
-log `logs/planrem_trie.log`). Magnitude-matched β=4.0 (= α):
+seed 20261221, full 400/300 sets; `outputs/experiments/ws2/trie_boost/
+{results.json,summary.md}`, log `logs/planrem_trie.log`). Same-protocol
+unconstrained lm rows from C2.1 (`lm_beta_en/full.json`; β=12@N=100 added
+via the runner's `--betas` extension with merge semantics):
 
-| run (N, variant, β) | recall | F1 | anti_fa | b_wer |
+| run (N=100 unless noted) | recall | anti_fa | F1 | b_wer |
 |---|---|---|---|---|
-| (100, lm_weights, 4) | 0.23 | 0.2178 | 0.0 | 0.7975 |
-| (100, uniform, 4) | 0.325 | 0.2735 | 0.0 | 1.005 |
-| (500, lm_weights, 4) | 0.244 | 0.2349 | 0.0 | 0.768 |
-| (100, lm_weights, 8) | PENDING sweep | | | |
-| (100, lm_weights, 12) | PENDING sweep | | | |
+| trie lm_weights β=4 | 0.23 | 0.0 | 0.2178 | 0.7975 |
+| unconstrained lm β=4 (C2.1) | 0.2375 | 0.0 | 0.2253 | 0.7925 |
+| trie lm_weights β=8 | 0.41 | 0.0 | 0.2488 | 1.2725 |
+| unconstrained lm β=8 (C2.1) | 0.4025 | 0.0 | 0.2511 | 0.965 |
+| trie lm_weights β=12 | 0.42 | 0.1033 | 0.1685 | 2.07 |
+| unconstrained lm β=12 | 0.405 | 0.0867 | 0.1601 | 2.07 |
+| trie uniform β=4 | 0.325 | 0.0 | 0.2735 | 1.005 |
+| trie lm_weights (N=500, β=4) | 0.244 | 0.0 | 0.2349 | 0.768 |
 
-**Magnitude sweep rationale** (the decisive comparison): at β=4 the
-UNCONSTRAINED lm arm already holds anti_fa=0.0 (C2.1 curve) — the constraint
-has no FA headroom to demonstrate at that magnitude. The incumbent's
-breakdown is at β≥8 (unconstrained anti_fa 0.017@8 subset / 0.117@12 /
-0.35@16; full-protocol β=8: 0.0-0.07 rising with N). The sweep runs the
-trie arm at β=8/12: if anti_fa holds ~0 there while unconstrained does not,
-the prefix constraint is doing its job (the TurboBias/Harding23 claim,
-reproduced in-harness). FIRST-PASS observations at β=4:
-- trie-constrained recall (0.23-0.325) ≈ the unconstrained lm arm at the
-  same magnitude (0.2375-0.248) — the constraint costs ~nothing in recall;
-- **uniform beats LM-weighted** under the constraint (0.325 vs 0.23 recall):
-  the LM prior down-weights rare hotwords (same mechanism as the zh finding
-  in C2.4) — the constraint removes the FA penalty of unweighted boosting,
-  so uniform weighting becomes viable again;
-- b_wer under the trie arm (0.77-1.0) ≈ the unconstrained arm's (0.77-0.80)
-  — background degradation unchanged at β=4.
+**Verdict — measured null on the FA-suppression hypothesis** (the audit's
+"strongest form" question answered with measurements, not assumption):
+- At matched magnitudes the prefix constraint is **recall- and
+  FA-neutral** (β=4: −0.0075 recall, FA 0/0; β=8: +0.0075, FA 0/0; β=12:
+  +0.015 recall / +0.0166 FA — the latter ≈ 5 items of 300 anti items =
+  single-seed noise; b_wer IDENTICAL 2.07/2.07 at β=12).
+- The predicted TurboBias/Harding23-style FA suppression did NOT
+  materialize. Failure analysis (documented for the paper): (a) at high
+  magnitudes FA is driven by **ENTRY over-boosting** — common first-token
+  subwords carry β×weight unconditionally at every step, which
+  continuation-gating cannot fix; (b) post-entry, the gated continuations
+  make distractor words complete MORE reliably (stray-token noise removed)
+  — which can nudge FA up, not down; (c) a faithful entry gate would
+  condition on boundary context (boost w[0] only where a word may start) —
+  this implementation boosts entry unconditionally to preserve recall
+  without context modeling; a boundary-gated-entry variant is documented
+  future work if a reviewer asks.
+- **The LM prior — not the constraint — is the recall limiter**: under the
+  constraint, uniform weighting beats LM-weighted (0.325 vs 0.23 recall at
+  β=4; best F1 among trie variants 0.2735) and matches the recorded
+  always_boost arm (0.32) — the constraint removes the FA penalty that
+  made unweighted boosting risky, so uniform becomes viable. (Same
+  down-weighting-rare-hotwords mechanism as the zh LM finding, C2.4.)
+- **Value delivered**: (1) quantification that the incumbent's high-β FA
+  rise is entry-driven and NOT fixable by continuation gating; (2) the
+  uniform-recovers-recall finding; (3) a tested, reusable Le-2021-trie-query
+  analog implementation (`trie_boost.py`, 8 unit tests); (4) an honest
+  negative result against the audit's hypothesis — no promotion case for
+  `lm_boost_constrained` as an arm at matched magnitudes.
 
 ---
 
