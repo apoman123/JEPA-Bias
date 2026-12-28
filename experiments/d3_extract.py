@@ -5,13 +5,23 @@ features the D3 probe battery consumes, plus the nuisance/content metadata
 labels. GPU-light single pass over the 1800-item gate set (~seconds); all
 probe/attribution analysis then runs from the cached .npz on CPU.
 
-Per item we store (final layer = L4 unless noted):
+Per item we store (final layer = L{n_layers}, derived from the checkpoint
+config -- NOT hardcoded L4):
 - win pools: mean of encoder states over the item's candidate span, for the
-  patch+pos embedding ("embed") and each transformer layer output L1..L4;
-- utt_pool / ctx_pool: mean over ALL frames / over frames OUTSIDE the
-  candidate span (final layer) -- global speaker/channel/context features;
+  patch+pos embedding ("embed") and each transformer layer output
+  L1..L{n_layers}; `win_L4` is present whenever n_layers >= 4 and is kept
+  as a compat alias, but it is the final layer only at S (n_layers=4);
+- utt_L{n_layers} / ctx_L{n_layers}: mean over ALL frames / over frames
+  OUTSIDE the candidate span at the final layer -- global
+  speaker/channel/context features;
 - disc-head input blocks exactly as VerifierModel.score builds them
-  (z_w_pooled [score()-truncated window], e_h_pos, e_h_nm, diff) + disc_logit;
+  (z_w_pooled [score()-truncated window], e_h_pos, e_h_nm, diff) + disc_logit.
+  score() truncates every window in a batch to the batch-minimum span
+  length, so `disc_zw` is batch-dependent and is NOT equal to the
+  per-item `win_L{n_layers}` pool even at S; the per-item truncation
+  length is recorded as `win_len` so the discrepancy is auditable.
+  `win_L{n_layers}` (full candidate span, per-item deterministic) is the
+  deterministic per-item equivalent.
 - anchor-head per-frame posteriors summary (mean entropy, argmax histogram);
 - gate scores recomputed with the gate2 protocol (seed 11+77+b) for the
   voice-slice leakage analysis;
@@ -44,6 +54,31 @@ from common import DATA_DIR, log
 from diagnose_modeb import phoneme_ed
 
 HOP = 160
+
+
+def final_layer_keys(n_layers: int) -> tuple[str, str, str]:
+    """Return (win, utt, ctx) feature keys for the final encoder layer.
+
+    Args:
+        n_layers: Encoder depth from the checkpoint config.
+
+    Returns:
+        Keys derived from ``n_layers`` (e.g. L6/L12 for M/L), never a
+        hardcoded L4.
+    """
+    return (f"win_L{n_layers}", f"utt_L{n_layers}", f"ctx_L{n_layers}")
+
+
+def infer_n_layers(feats: dict) -> int | None:
+    """Infer encoder depth from cached ``win_L{k}`` keys, else None."""
+    layers = []
+    for k in feats:
+        if k.startswith("win_L"):
+            try:
+                layers.append(int(k[5:]))
+            except ValueError:
+                pass
+    return max(layers) if layers else None
 
 
 def setup_lang(lang: str):
@@ -133,6 +168,11 @@ def extract(name: str, lang: str, checkpoint: str, out_dir: Path,
             hop=HOP, sample_rate=common.SAMPLE_RATE, rng=rng, g2p_fn=g2p,
         )
         cand_spans = batch["candidate_spans"]  # per item: [(s, e)]
+        ctrl_spans = batch.get("control_spans", [[] for _ in cand_spans])
+        # score() truncates every span in the batch to this batch-min length.
+        _all_lens = [e - s for spans in list(cand_spans) + list(ctrl_spans)
+                     for (s, e) in spans]
+        win_len = max(1, min(_all_lens)) if _all_lens else 1
         batch = {k: (v.to(device) if isinstance(v, torch.Tensor) else v)
                  for k, v in batch.items()}
         mel = batch["mel"]
@@ -170,10 +210,16 @@ def extract(name: str, lang: str, checkpoint: str, out_dir: Path,
             # global pools (final layer)
             mask_ctx = torch.ones(t, dtype=torch.bool, device=device)
             mask_ctx[s:e] = False
-            acc["utt_L4"].append(final[j].mean(dim=0).cpu().numpy())
-            acc["ctx_L4"].append(
+            # Final-layer pools derived from n_layers (no L4 alias: for
+            # M/L an utt_L4/ctx_L4 key would mislabel layer 4 as final).
+            _fw, _fu, _fc = final_layer_keys(n_layers)
+            acc[_fu].append(final[j].mean(dim=0).cpu().numpy())
+            acc[_fc].append(
                 (final[j, mask_ctx, :].sum(dim=0) / max(1, int(mask_ctx.sum()))).cpu().numpy())
-            # disc-head input blocks (exact score() construction)
+            acc["win_len"].append(int(win_len))
+            acc["span_len"].append(int(e - s))
+            # disc-head input blocks (exact score() construction; z_w uses
+            # the batch-min win_len truncation above, hence != win_L{n})
             z_w = out["target"][j].mean(dim=0)  # (d,) score()-truncated window
             e_pos = out["e_h_pos"][j]
             e_nm = out["neg_embs"][j, 0]

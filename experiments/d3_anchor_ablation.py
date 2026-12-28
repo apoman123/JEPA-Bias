@@ -13,16 +13,22 @@ GMM anchor capacity:
           implemented as anchor-off because DiagonalGMM cannot fit
           K=0 -- documented deviation)
 
-For each variant: gmm utilization entropy (same estimator as the
-training log), a quick gate-score evaluation (disc/s AUCs), checkpoint +
-history saved under outputs/experiments/d3_anchor_<variant>/.
+Replication harness (Wave 1, run in Wave 2): >=3 seeds per variant
+including a same-session k64 control, with per-seed gate metrics and a
+replication_summary.json (mean/std/range). A single --variant run still
+works and now uses seeds args.seed..args.seed+seeds-1.
+
+For each run: gmm utilization entropy (same estimator as the training
+log), a quick gate-score evaluation (disc/s AUCs), checkpoint + history
+saved under outputs/experiments/d3_anchor_<variant>_s<seed>/.
 
 GPU: short S-size bursts only (~5 min/run). Check nvidia-smi first and
 keep runs sequential.
 
 Usage (server, GPU1):
+    CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python experiments/d3_anchor_ablation.py
     CUDA_VISIBLE_DEVICES=1 .venv-gpu/bin/python experiments/d3_anchor_ablation.py \
-        --variant k16
+        --variant k16 --seeds 3
 """
 
 from __future__ import annotations
@@ -55,35 +61,65 @@ from train_verifier_exp import (
 )
 
 VARIANTS = ("k16", "k64", "k128", "none")
+# Default replication seeds: >=3 per variant, k64 included as a
+# same-session control (the production k64 checkpoint is from a
+# different session and is NOT a control).
+DEFAULT_SEEDS = (20261221, 20261222, 20261223)
 
 
-def main() -> int:
-    """Train one anchor variant and run the quick gate evaluation."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", required=True, choices=VARIANTS)
-    parser.add_argument("--steps", type=int, default=4000)
-    parser.add_argument("--seed", type=int, default=20261221)
-    parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--output-dir", default=None)
-    args = parser.parse_args()
+def aggregate_seed_metrics(runs: list[dict]) -> dict:
+    """Aggregate per-seed gate metrics: mean / std / range / n.
 
-    out_dir = Path(args.output_dir) if args.output_dir else \
-        OUT_DIR / f"d3_anchor_{args.variant}"
+    Args:
+        runs: list of dicts with ``seed`` and ``gate_metrics``.
+
+    Returns:
+        Per-metric summary keyed by metric name; ``range`` is
+        [min, max] across seeds (not an uncertainty interval).
+    """
+    import statistics
+    out: dict = {"n_seeds": len(runs), "seeds": [r["seed"] for r in runs]}
+    keys = sorted({k for r in runs for k in r.get("gate_metrics", {})})
+    for k in keys:
+        vals = [r["gate_metrics"][k] for r in runs if k in r.get("gate_metrics", {})]
+        if vals:
+            out[k] = {"mean": round(float(statistics.mean(vals)), 4),
+                      "std": round(float(statistics.pstdev(vals)), 4) if len(vals) > 1 else 0.0,
+                      "range": [min(vals), max(vals)], "n": len(vals)}
+    return out
+
+
+def run_variant(variant: str, seed: int, steps: int = 4000,
+                batch_size: int = 8, output_dir: Path | None = None) -> dict:
+    """Train one anchor variant at one seed; write checkpoint + metrics.
+
+    Args:
+        variant: k16 / k64 / k128 / none.
+        seed: training seed.
+        steps, batch_size: training budget.
+        output_dir: destination (default d3_anchor_<variant>_s<seed>).
+
+    Returns:
+        The written d3_anchor_metrics.json payload.
+    """
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown variant {variant}")
+    out_dir = Path(output_dir) if output_dir else OUT_DIR / f"d3_anchor_{variant}_s{seed}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     device, gpu_name = common.get_device()
-    log(f"device: {gpu_name} variant={args.variant}")
+    log(f"device: {gpu_name} variant={variant} seed={seed}")
 
     cfg = dict(EXP_CONFIG)
-    cfg["seed"] = args.seed
-    cfg["training"]["steps"] = args.steps
+    cfg["seed"] = seed
+    cfg["training"]["steps"] = steps
     # p1_improved recipe
     cfg["training"]["disc_head"] = True
     cfg["training"]["include_negatives"] = True
     cfg["training"]["lam_disc"] = 1.0
-    n_clusters = {"k16": 16, "k64": 64, "k128": 128, "none": 64}[args.variant]
+    n_clusters = {"k16": 16, "k64": 64, "k128": 128, "none": 64}[variant]
     cfg["gmm"]["n_clusters"] = n_clusters
-    use_anchor = args.variant != "none"
+    use_anchor = variant != "none"
     common.set_seed(int(cfg["seed"]))
 
     vocab = common.read_json(DATA_DIR / "vocab" / "vocab.json")
@@ -103,7 +139,7 @@ def main() -> int:
 
     batches = scoring.build_training_batches(
         train_waves, train_items, frontend, phoneme_vocab, char_vocab, g2p,
-        control_windows=vcfg.control_windows, batch_size=args.batch_size,
+        control_windows=vcfg.control_windows, batch_size=batch_size,
         nm_fallback=vocab["distractors"], seed=int(cfg["seed"]),
         include_negatives=True,
     )
@@ -134,7 +170,7 @@ def main() -> int:
         "history": hist["history"], "val_history": [],
         "config": cfg, "n_params": n_params,
         "train_seconds": round(t.elapsed, 1), "gpu": gpu_name,
-        "variant": args.variant, "anchor": use_anchor,
+        "variant": variant, "anchor": use_anchor,
         "gmm_entropy": round(float(gmm_entropy), 4) if gmm_entropy is not None else None,
     })
 
@@ -161,14 +197,50 @@ def main() -> int:
     log(f"quick gate metrics: {metrics}")
 
     common.write_json(out_dir / "d3_anchor_metrics.json", {
-        "variant": args.variant, "n_clusters": n_clusters, "anchor": use_anchor,
-        "steps": args.steps, "seed": args.seed,
+        "variant": variant, "n_clusters": n_clusters, "anchor": use_anchor,
+        "steps": steps, "seed": seed,
         "gmm_utilization_entropy": round(float(gmm_entropy), 4) if gmm_entropy is not None else None,
         "log_K": round(float(np.log(n_clusters)), 4),
         "train_seconds": round(t.elapsed, 1), "n_params_M": round(n_params / 1e6, 2),
         "gate_metrics": metrics,
     })
     log(f"results -> {out_dir}")
+    return {"variant": variant, "seed": seed, "output_dir": str(out_dir),
+            "gate_metrics": metrics}
+
+
+def main() -> int:
+    """Replication harness: >=3 seeds per variant, incl. same-session k64."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--variant", default=None, choices=VARIANTS,
+                        help="single variant (default: all four)")
+    parser.add_argument("--variants", default=None,
+                        help="comma-separated variants (default: k16,k64,k128,none)")
+    parser.add_argument("--steps", type=int, default=4000)
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEEDS[0],
+                        help="first seed (default: first of DEFAULT_SEEDS)")
+    parser.add_argument("--seeds", type=int, default=3,
+                        help="number of seeds per variant (>=3 recommended)")
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--output-dir", default=None)
+    args = parser.parse_args()
+    variants = [args.variant] if args.variant else (
+        [v.strip() for v in args.variants.split(",")] if args.variants else list(VARIANTS))
+    seeds = list(range(args.seed, args.seed + max(1, args.seeds)))
+    base = Path(args.output_dir) if args.output_dir else OUT_DIR
+    for variant in variants:
+        runs = []
+        for seed in seeds:
+            out = run_variant(variant, seed, steps=args.steps,
+                              batch_size=args.batch_size,
+                              output_dir=base / f"d3_anchor_{variant}_s{seed}")
+            runs.append(out)
+        summary = {"variant": variant, "seeds": seeds, "runs": runs,
+                   "aggregate": aggregate_seed_metrics(runs)}
+        agg_dir = base / f"d3_anchor_{variant}"
+        agg_dir.mkdir(parents=True, exist_ok=True)
+        common.write_json(agg_dir / "replication_summary.json", summary)
+        log(f"replication summary -> {agg_dir / 'replication_summary.json'}")
     return 0
 
 

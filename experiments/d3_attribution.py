@@ -65,6 +65,39 @@ def build_disc_head(checkpoint: Path, device: str = "cpu"):
     return model.disc_head, cfg, model
 
 
+def occlude_blocks(X: np.ndarray, offsets: dict, mean_blocks: dict,
+                   names: tuple[str, ...], mode: str, head) -> np.ndarray:
+    """Return logits with the given blocks occluded (zeros or dataset mean).
+
+    Args:
+        X: (N, D) head inputs.
+        offsets: name -> (lo, hi) column span.
+        mean_blocks: name -> per-block dataset mean (1, d).
+        names: blocks to occlude (one or several, e.g. all e_h blocks).
+        mode: "zeros" or "mean".
+        head: disc-head module.
+
+    Returns:
+        (N,) occluded logits.
+    """
+    Xocc = X.numpy().astype(np.float64).copy() if torch.is_tensor(X) else X.astype(np.float64).copy()
+    for name in names:
+        lo, hi = offsets[name]
+        Xocc[:, lo:hi] = 0.0 if mode == "zeros" else mean_blocks[name]
+    with torch.no_grad():
+        return head(torch.tensor(Xocc, dtype=torch.float32)).squeeze(-1).numpy().astype(np.float64)
+
+
+def _occlusion_result(lg, saved_logit, y_rest, pm, y_pm, baseline) -> dict:
+    return {
+        "auc_present_vs_rest": round(float(roc_auc(lg, y_rest)), 4),
+        "auc_drop_vs_rest": round(baseline["present_vs_rest"] - float(roc_auc(lg, y_rest)), 4),
+        "auc_present_vs_nearmiss": round(float(roc_auc(lg[pm], y_pm)), 4),
+        "auc_drop_vs_nearmiss": round(baseline["present_vs_nearmiss"] - float(roc_auc(lg[pm], y_pm)), 4),
+        "mean_abs_delta_logit": round(float(np.abs(lg - saved_logit).mean()), 4),
+    }
+
+
 def main() -> int:
     """Run occlusion + gradient attribution; write JSON report."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -146,26 +179,18 @@ def main() -> int:
     # ---- block occlusion --------------------------------------------------
     occ: dict = {}
     mean_blocks = {k: v.mean(axis=0, keepdims=True) for k, v in blocks.items()}
+    # Single-block occlusions (unchanged) + JOINT occlusion of all three
+    # e_h blocks: diff is a deterministic function of e_h_pos/e_h_nm, so
+    # single-block occlusion leaves redundant interaction copies in the
+    # input; only the joint test shows whether the e_h pathway as a
+    # whole is inert.
+    targets: list[tuple[str, tuple[str, ...]]] = [(n, (n,)) for n in blocks]
+    targets.append(("joint_eh", ("e_h_pos", "e_h_nm", "diff")))
     for mode in ("zeros", "mean"):
-        for name in blocks:
-            lo, hi = offsets[name]
-            Xocc = X.numpy().astype(np.float64).copy()
-            if mode == "zeros":
-                Xocc[:, lo:hi] = 0.0
-            else:
-                Xocc[:, lo:hi] = mean_blocks[name]
-            with torch.no_grad():
-                lg = head(torch.tensor(Xocc, dtype=torch.float32)).squeeze(-1).numpy().astype(np.float64)
-            auc_rest = float(roc_auc(lg, y_rest))
-            auc_pm = float(roc_auc(lg[pm], y_pm))
-            dlog = np.abs(lg - saved_logit)
-            occ[f"{mode}_{name}"] = {
-                "auc_present_vs_rest": round(auc_rest, 4),
-                "auc_drop_vs_rest": round(report["baseline_auc"]["present_vs_rest"] - auc_rest, 4),
-                "auc_present_vs_nearmiss": round(auc_pm, 4),
-                "auc_drop_vs_nearmiss": round(report["baseline_auc"]["present_vs_nearmiss"] - auc_pm, 4),
-                "mean_abs_delta_logit": round(float(dlog.mean()), 4),
-            }
+        for label, names in targets:
+            lg = occlude_blocks(X, offsets, mean_blocks, names, mode, head)
+            occ[f"{mode}_{label}"] = _occlusion_result(
+                lg, saved_logit, y_rest, pm, y_pm, report["baseline_auc"])
     report["occlusion"] = occ
 
     out_dir = Path(args.output_dir)

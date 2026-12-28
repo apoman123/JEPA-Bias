@@ -27,28 +27,37 @@ Scripts (committed): `experiments/d3_extract.py`, `d3_probe_battery.py`,
    0.67–0.73 mean AUC from out-of-window pools.
 2. **It also CAPTURES nuisance strongly — it does not suppress it**: speaker
    5-class macro-OvR 0.78–0.84, TTS-backend binary up to **0.91** (ZH),
-   noise-floor proxy Spearman ρ 0.87–0.95, background-segment identity macro
+   noise-floor (mel-statistic) proxy decodability, Spearman ρ 0.87–0.95,
+   background-segment identity macro
    OvR 0.95–0.98. Captured-vs-leaked is roughly a TIE at the representation
    level: the soft-grounded JEPA encoder keeps both.
 3. **Nuisance suppression happens at the HEAD, not the representation**: the
    disc head's presence decision is voice-invariant (EN disc AUC train-voices
    0.7453 vs cross-TTS 0.7445, Δ≈0.001; ZH 0.7535 vs 0.7947) even though the
    representation it reads encodes voice/backend heavily. Attribution: the
-   head is a **z_W-only acoustic presence detector** — occluding z_W drops
-   AUC 0.745→0.50 (EN) / 0.761→0.50 (ZH); occluding the e_h interaction
-   blocks moves AUC by ≤0.001 (saliency mass: z_W 0.82–0.88 vs e_h blocks
-   0.03–0.12 combined).
+   head is **z_W-necessary** (occluding z_W drops AUC 0.745→0.50 (EN) /
+   0.761→0.50 (ZH)); the e_h interaction blocks are individually inert
+   (single-block occlusion moves AUC by ≤0.001; saliency mass per e_h
+   block 0.03–0.09, combined 0.12 EN / 0.18 ZH vs z_W 0.82–0.88). Joint
+   e_h occlusion was not run in the reported batteries (harness added in
+   Wave 1, run in Wave 2), so "e_h as a whole is inert" is unproven.
 4. **Near-miss / ModeB boundary reproduced at representation level**: pooled
-   z_W present-vs-nearmiss probes sit at chance in every ED stratum and at
-   every layer (EN ed1 0.50–0.51, ed2 0.47–0.54; ZH ed0-homophone 0.51,
-   ed1 0.45; train AUCs 0.86–1.0 = pure overfitting). Coarse word/phoneme
-   content IS captured; the fine phonetic detail separating ED1–2 near-misses
-   is NOT — consistent with RC1 + the information-theoretic ed-1 boundary.
-   8k-step (116h) and the M/L ladder do not change this; at M/L the ed-1
-   probe even falls BELOW chance with train AUC 1.0 (memorization, §5).
-5. **Anchor capacity (A15) is not a gate-metric lever at S-size/4000 steps**:
-   disc p-vs-rest 0.744 (k16) / 0.745 (k64 prod) / 0.744 (k128) / 0.744
-   (anchor-off); presence-probe AUC 0.732–0.748 across all variants. What
+   z_W present-vs-nearmiss probes sit at chance in every ED stratum tested
+   (EN ed1 0.50–0.51, ed2 0.47–0.54; ZH ed0-homophone 0.51, ed1 0.45;
+   train AUCs 0.86–1.0 = pure overfitting). Only `win_L4`/`utt_L4`/`ctx_L4`
+   were swept for ED strata (not every layer). Coarse word/phoneme content
+   IS captured; the fine phonetic detail separating ED1–2 near-misses is
+   NOT — consistent with RC1 + the information-theoretic ed-1 boundary.
+   8k-step (116h) and the M/L ladder do not change this; the ed-1 probe
+   falls BELOW chance with train AUC 1.0 at M/L **and at S** (S s21 0.460)
+   — a win_L4 probe artifact, not a ModeB `s` result (§5).
+5. **Anchor capacity (A15) is not a gate-metric lever at S-size/4000 steps**
+   (single seed per variant; k64 is the pre-existing production checkpoint,
+   not a same-session control): disc p-vs-rest spans 0.744–0.745 across
+   k16/k64-prod/k128/anchor-off — a 3-run range, not ±0.001 uncertainty;
+   presence-probe AUC 0.732–0.748 across all variants. Replication
+   (≥3 seeds/variant + same-session k64) is a Wave 1 harness, run in
+   Wave 2. What
    anchor grounding DOES shape is the anchor head's own utilization
    structure: grounded heads spread over 12–75 effective clusters
    (anchor-head normalized utilization 0.89–0.90 EN); anchor-off
@@ -56,8 +65,10 @@ Scripts (committed): `experiments/d3_extract.py`, `d3_probe_battery.py`,
    utilization is healthy at every K (normalized 0.94–0.97; no collapse).
 6. **Scaling×taxonomy (Agent A ZH ladder, S×3/M×3/L×3 seeds)**: content
    capture is FLAT across S→M→L (presence 0.713–0.739, word-id ~0.60,
-   phoneme/bg-word flat) while nuisance leakage GROWS (speaker-holdout
-   AUC 0.65–0.73 → 0.73–0.79 → 0.79–0.81; speaker macro-OvR 0.84 → 0.86).
+   phoneme/bg-word flat) while nuisance decodability GROWS under random
+   splits (holdout-voice *label* decodability 0.65–0.73 → 0.73–0.79 →
+   0.79–0.81; speaker macro-OvR 0.84 → 0.86) — decodability, not
+   holdout generalization (the holdout voice is in the probe train half).
    At M/L the presence signal also decays with depth (best mid-layer 0.72–0.73
    vs last-layer readout 0.69–0.73), and ed-1 near-miss probes fall BELOW
    chance with train AUC 1.0 (memorization, no generalizable acoustic-detail
@@ -88,11 +99,16 @@ EN gate is all-piper → backend probe n/a (reported honestly).
 
 Per gate item, from the CLEAN encoder pass (layer-by-layer capture):
 
-- `win_embed`, `win_L1..L4` (`win_L5/L6` for M): mean of encoder states over
-  the item's candidate span, at the patch+pos embedding and each transformer
-  layer output. `win_L4` ≡ the z_W source the disc head reads.
-- `utt_L4`: mean over ALL frames (final layer) — global speaker/channel.
-- `ctx_L4`: mean over frames OUTSIDE the candidate span — context pool.
+- `win_embed`, `win_L1..L{n_layers}`: mean of encoder states over the
+  item's candidate span, at the patch+pos embedding and each transformer
+  layer output. `win_L4` is kept as a compat alias but is the final layer
+  only at S (n_layers=4); at M/L the disc head reads `win_L6`/`win_L12`.
+  `disc_zw` is NOT equal to any `win_L*`: `VerifierModel.score()` truncates
+  every window in a batch to the batch-minimum span length, so `disc_zw`
+  is batch-dependent (per-item `win_len` is now recorded); `win_L{n_layers}`
+  is the per-item-deterministic full-span equivalent.
+- `utt_L{n_layers}`: mean over ALL frames (final layer) — global speaker/channel.
+- `ctx_L{n_layers}`: mean over frames OUTSIDE the candidate span — context pool.
 - disc-head input blocks exactly as `VerifierModel.score` builds them
   (`z_w_pooled`, `e_h_pos`, `e_h_nm`, diff) + `disc_logit` (sanity-checked:
   rebuilt logits match saved to ≤6e-6).
@@ -118,10 +134,13 @@ by item ED incl. ZH ed0 homophones), phoneme/syllable identity (multi-label,
 symbols with ≥30 support), word identity (multiclass over present-gate
 words), background-word identity (multi-label, ≥30-count words, from
 utt/ctx pools), text word count, segment identity (top-40 segs ≥4 items),
-ctx presence-leak control. LEAKAGE side: speaker 5-class, speaker holdout
-binary (cross_tts), TTS backend binary (ZH), SNR/noise-floor proxy.
+ctx presence-leak control. LEAKAGE side: speaker 5-class, holdout-voice label decodability
+(cross_tts, random split), TTS backend binary (ZH), noise-floor
+(mel-statistic) proxy decodability.
 Voice slices: every binary window probe also reported on cross-TTS vs
-train-voice slices + `voice_gen_delta`.
+train-voice slices (separately fitted; their difference is a slice
+delta, not transfer) + a true voice-transfer probe on the final-layer
+window pool (Wave 1 harness).
 
 **Known probe caveats (honest)**:
 - The ED-pair same-vs-diff probe (§3.4) is **confounded and excluded from
@@ -131,8 +150,10 @@ train-voice slices + `voice_gen_delta`.
 - ZH word identity: 297 classes over 600 items (~2/class) → accuracy is
   uninformative (~chance); only macro-OvR (0.61) is usable.
 - `seg_identity` conflates background speaker + channel + content.
-- Torch probe init is not seeded per-probe → run-to-run AUC jitter ~±0.01
-  (observed between two battery runs); conclusions are robust at that scale.
+- Torch probe init is now seeded per-probe (Wave 1 fix; older runs
+  were unseeded and showed run-to-run AUC jitter ~±0.01); conclusions
+  are robust at that scale. `probe_regression` median-split uses the
+  train-half median (Wave 1 fix; was the full-data median).
 
 ### 1.4 Attribution (`d3_attribution.py`, CPU)
 
@@ -167,15 +188,15 @@ estimator), quick gate metrics, checkpoint + extraction + quick battery.
 | near-miss ed1 (win_L4) | 0.513 | 0.450 (ed1 n=160) | 0.498 | — | — |
 | near-miss ed2 (win_L4) | 0.468 | — (ed0 n=1040: 0.510) | 0.539 | — | — |
 | **speaker 5-class** (macro OvR, win_L4) | 0.796 | **0.842** | 0.805 | — | — |
-| **speaker holdout binary** (win_L4 / utt_L4) | 0.733 / 0.598 | **0.822** / 0.655 | 0.756 / 0.629 | 0.65–0.73 (utt) | **0.790** (utt) |
+| **holdout-voice label decodability** (win_L4 / utt_L4, random split) | 0.733 / 0.598 | **0.822** / 0.655 | 0.756 / 0.629 | 0.65–0.73 (utt) | **0.790** (utt) |
 | **TTS backend binary** (win_L4, ZH only) | n/a (all-piper) | **0.915** | n/a | 0.84–0.87* | **0.880** (utt) |
-| **SNR/noise proxy** (ρ, utt_L4) | 0.920 | 0.872 | **0.955** | 0.85–0.88 | 0.885 |
+| **noise-floor (mel-statistic) proxy** (ρ, utt_L4) | 0.920 | 0.872 | **0.955** | 0.85–0.88 | 0.885 |
 | segment identity (macro OvR, ctx_L4) | 0.980 | 0.963 | 0.968 | — | — |
 
 \* scale_s backend numbers are utt_L4 from quick runs; the FULL S/M/L ladder
 (with phoneme/bg-word/ed-strata at M/L) is tabulated in §5. All nuisance
 probes sit far above their permutation/null baselines (speaker perm-acc ≈0.20 =
-chance; backend perm ≈0.50; SNR split-AUC 0.95+ vs perm 0.50).
+chance; backend perm ≈0.50; noise-floor split-AUC 0.95+ vs perm 0.50).
 
 **Reading**: content capture (rows 1–4) and nuisance capture (rows 7–11) are
 both strong; the representation does not filter nuisance. The near-miss rows
@@ -195,8 +216,9 @@ Presence (test AUC, win_embed→L4):
   depth** (+0.01–0.03 embed→L4). Depth is NOT where presence lives →
   feeds the RC1 resolution question: the lever is patch/resolution
   (D2.5 patch_frames 3→1), not layers.
-- **Near-miss signal: absent at EVERY layer** (ed1/ed2 chance-level in all
-  strata × {win_L4, utt_L4, ctx_L4}; train AUCs 0.86–1.0 = memorization).
+- **Near-miss signal: absent in the strata × pools tested** (ed1/ed2
+  chance-level × {win_L4, utt_L4, ctx_L4} only — presence/speaker were
+  swept per layer, ED strata were not; train AUCs 0.86–1.0 = memorization).
 - **Nuisance grows mildly with depth**: speaker macro-OvR embed→L4
   (en_p1 0.780→0.796; zh_p1 0.805→0.842). Speaker/backend/SNR information
   is retained (and slightly refined) at every layer.
@@ -237,9 +259,11 @@ Linguistic-context disambiguation (v1.5 pivot) remains the right road.
 
 Presence probe, cross-TTS (holdout-voice) slice vs train-voice slice
 (win_L4): en_p1 0.710 vs 0.750 (Δ−0.040); zh_p1 0.707 vs 0.736 (Δ−0.029);
-en_116h 0.717 vs 0.778 (Δ−0.061). **Presence generalizes across unseen
-voices with a small (−0.03…−0.06) degradation** — the content signal is
-mostly voice-invariant even though voice itself is heavily encoded.
+en_116h 0.717 vs 0.778 (Δ−0.061). These are two **separately fitted**
+probes on disjoint subsets — the Δ is a slice difference, not a
+voice-generalization measurement. A true transfer probe (fit on
+train voices → test on holdout voice, and vice versa) is implemented in
+Wave 1 and runs in Wave 2; until then, generalization is unclaimed.
 
 Gate-score leakage (recomputed disc_logit / s, gate2 protocol):
 
@@ -301,8 +325,8 @@ is driven almost entirely by the acoustic window pool. Top saliency dims
 
 ### 3.4 Interpretation
 
-- The disc head learned a **z_W-only acoustic presence detector** (Mode A
-  domain): "does this window look like speech containing A hotword-like
+- The disc head is a **z_W-necessary acoustic presence detector** (Mode A
+  domain; e_h blocks individually inert, joint occlusion pending Wave 2): "does this window look like speech containing A hotword-like
   event", not "does this window match THIS hotword". This explains (a) the
   C3.3/P4.2 precision 0.981–0.992 on presence-style discrimination, (b)
   p-vs-nearmiss at chance (0.500/0.524): the word-identity interaction
@@ -349,15 +373,18 @@ observed 3.93–4.0 range. Ladder: k16 2.596 (norm 0.94), k128 4.575
 | none (anchor-off) | — | 0.7438 | 0.5154 | 0.063 | 0.743 | 0.133 (0.806) |
 
 ¹ prod k64 disc recomputed from the D3 extraction (gate2 log recorded 0.744;
-bf16/scoring jitter ±0.001). Ladder rows are same-session retrains.
+bf16/scoring jitter ±0.001). k64 is the pre-existing production run
+(different session), NOT a same-session control; ladder rows are single
+seeds. The 0.744–0.745 span is a 3-run range, not ±0.001 uncertainty.
 
 ### 4.3 Findings
 
-- **Anchor capacity does not move gate metrics at S-size/4000 steps**: disc
-  p-vs-rest is 0.744±0.001 across the whole ladder; presence-probe AUC
-  0.732–0.748 (within probe jitter); s-based metrics are noise-level
-  everywhere (|sep| ≤ 0.15σ, ModeB boundary). Single seed each — treat
-  deltas ≤0.01 as noise.
+- **Anchor capacity does not move gate metrics at S-size/4000 steps**:
+  disc p-vs-rest spans 0.744–0.745 across the whole ladder (3-run range,
+  single seed each, no same-session k64 control — replication harness
+  added in Wave 1, run in Wave 2); presence-probe AUC 0.732–0.748
+  (within probe jitter); s-based metrics are noise-level everywhere
+  (|sep| ≤ 0.15σ, ModeB boundary). Treat deltas ≤0.01 as noise.
 - **What anchor grounding shapes is the anchor head's utilization
   structure**: grounded heads (k16/k64/k128) distribute over 12–75 effective
   clusters (anchor-head normalized utilization 0.89–0.90 on EN, 0.78 on ZH
@@ -384,18 +411,18 @@ set identical across levels.
 
 | metric | S s21 | S s22 | S s23 | M s21 | M s22 | M s23 | L s21 | L s22 | L s23 |
 |---|---|---|---|---|---|---|---|---|---|
-| presence win_L4 (disc-head layer) | 0.729 | 0.739 | 0.725 | 0.731 | 0.719 | 0.713 | 0.731 | 0.720 | 0.721 |
+| presence win_L4 (layer 4; final layer only at S) | 0.729 | 0.739 | 0.725 | 0.731 | 0.719 | 0.713 | 0.731 | 0.720 | 0.721 |
 | presence best layer | embed≈L4 | L1 (0.743) | L2 (0.731) | L5 (0.731) | L3 (0.721) | L1 (0.728) | L3 (0.732) | L3 (0.722) | L5 (0.722) |
 | presence LAST layer | 0.729 (L4) | 0.739 (L4) | 0.725 (L4) | 0.726 (L6) | 0.709 (L6) | 0.709 (L6) | **0.693 (L12)** | **0.702 (L12)** | **0.695 (L12)** |
 | speaker macro OvR (last win layer) | 0.841 | 0.834 | 0.844 | 0.861 | 0.853 | 0.856 | 0.858 | 0.860 | **0.863** |
-| speaker holdout AUC (utt) | 0.649 | 0.733 | 0.705 | 0.790 | 0.779 | 0.733 | **0.809** | 0.796 | 0.792 |
+| holdout-voice label decodability (utt, random split) | 0.649 | 0.733 | 0.705 | 0.790 | 0.779 | 0.733 | **0.809** | 0.796 | 0.792 |
 | backend AUC (utt) | 0.841 | 0.865 | 0.864 | 0.880 | 0.879 | 0.870 | 0.879 | **0.887** | 0.883 |
-| SNR ρ (utt) | 0.876 | 0.849 | 0.853 | 0.885 | 0.890 | 0.896 | 0.864 | 0.895 | 0.910 |
+| noise-floor (mel-statistic) proxy ρ (utt) | 0.876 | 0.849 | 0.853 | 0.885 | 0.890 | 0.896 | 0.864 | 0.895 | 0.910 |
 | word-id macro (win_L4) | 0.609 | 0.612 | 0.601 | 0.613 | 0.610 | 0.605 | 0.599 | 0.605 | 0.609 |
 | phoneme mean AUC (win_L4) | — | — | — | — | — | — | 0.728 | 0.747 | 0.731 |
 | bg-word ctx (ctx_L4) | — | — | — | — | — | — | 0.724 | 0.718 | 0.732 |
-| ed0 homophone (win_L4) | — | — | — | — | 0.494 | 0.493 | 0.513 | 0.507 | 0.519 |
-| ed1 (win_L4, n=160) | — | — | — | — | **0.361** | **0.386** | **0.416** | **0.405** | **0.415** |
+| ed0 homophone (win_L4) | — | — | — | 0.493 | 0.494 | 0.493 | 0.513 | 0.507 | 0.519 |
+| ed1 (win_L4, n=160) | 0.460 | — | — | **0.404** | **0.361** | **0.386** | **0.416** | **0.405** | **0.415** |
 
 **Findings (3 seeds/level for S, M, and L — treat ≤0.01 deltas as
 noise):**
@@ -403,7 +430,7 @@ noise):**
 1. **Content capture does NOT improve with scale**: presence 0.713–0.739 at
    every level (S/M/L overlap); word-id macro flat ~0.60–0.61; phoneme/bg-word
    flat. The scaling axis buys no content-capture gain on this taxonomy.
-2. **Nuisance leakage GROWS with scale**: speaker-holdout AUC (utt pool)
+2. **Nuisance decodability GROWS with scale**: holdout-voice label decodability (utt pool, random split)
    S 0.649–0.733 → M 0.733–0.790 → L 0.792–0.809; speaker macro-OvR
    (last layer) S 0.834–0.844 → L 0.858–0.863; backend ~0.84–0.89
    everywhere with L at the top. Bigger encoders keep MORE acoustic-identity
@@ -415,13 +442,15 @@ noise):**
    0.693–0.702, i.e. −0.02…−0.04 vs best mid layer). At S the stack is
    shallow enough that L4 ≈ best. Feeds RC1/D2: deeper ≠ better readout;
    consider mid-layer readout or presence-friendly pooling at M/L.
-4. **ed-1 near-miss at M/L falls BELOW chance with train AUC 1.0**
-   (0.361–0.416, CIs [0.25, 0.55]): the bigger models memorize the
-   present-vs-nearmiss split on the train half instead of generalizing an
-   acoustic-detail direction. The ModeB ed-1 boundary is not merely held at
-   M/L — the representation actively fails to generalize it (D3.5
-   representation-level answer: no ed-2+ signal is squeezed out; ed-1 stays
-   information-theoretically out of reach and now shows overfit signature).
+4. **ed-1 near-miss falls BELOW chance with train AUC 1.0 at M/L and at S**
+   (M/L 0.361–0.416, CIs [0.25, 0.55]; S s21 0.460): the models memorize
+   the present-vs-nearmiss split on the train half instead of generalizing
+   an acoustic-detail direction. This is a win_L4 probe artifact — not a
+   ModeB `s` result (ModeB `s` is at chance, §6.3). The ModeB ed-1 boundary
+   is not merely held at M/L — the representation actively fails to
+   generalize it (D3.5 representation-level answer: no ed-2+ signal is
+   squeezed out; ed-1 stays information-theoretically out of reach and now
+   shows overfit signature).
 5. **Recommendation to Agent A**: the scaling ladder's success criteria
    (D1.5: disc AUC / harness AUC / D1 probe ed-2) should be paired with this
    taxonomy check — if gate metrics improve while nuisance leakage grows,
@@ -434,17 +463,18 @@ noise):**
 ## 6. Honest boundaries
 
 1. **ModeB ed-1 / homophone acoustic identity is information-theoretic** —
-   reproduced here at representation level (chance in every stratum, every
-   layer, every checkpoint incl. 8k-step and the M/L ladder; at M/L the
-   ed-1 probe even falls below chance with train AUC 1.0 = memorization,
-   §5). No scaling or anchor manipulation in this study moves it.
+   reproduced here at representation level (chance in every stratum tested
+   — win_L4/utt_L4/ctx_L4 only, not every layer — every checkpoint incl.
+   8k-step and the M/L ladder; the ed-1 probe falls below chance with
+   train AUC 1.0 at M/L and at S = memorization, §5). No scaling or anchor manipulation in this study moves it.
    Linguistic-context disambiguation (v1.5 pivot) is the road; the M/L
    representation-level re-verification (D3.5) is done in §5 — gate-level
    re-verification remains Agent A's D2.4.
-2. **SNR is a proxy**: insertion SNR (5–25 dB) is not recorded per gate
-   item; we probe a waveform-derived noise-floor proxy (p10 frame log-mel).
-   High ρ (0.87–0.95) says channel/noise information survives into the
-   representation; it does not quantify gate performance vs true SNR.
+2. **Noise-floor proxy is a mel statistic, not SNR**: insertion SNR
+   (5–25 dB) is not recorded per gate item; we probe a waveform-derived
+   noise-floor proxy (p10 frame log-mel). High ρ (0.87–0.95) says
+   low-level mel statistics survive into the representation; it does not
+   quantify SNR leakage or gate performance vs true SNR.
 3. **ZH word-identity accuracy is uninformative** (297 classes / 600 items);
    only macro-OvR reported. EN (84 classes) supports both.
 4. **ED-pair probe confounded** (shared renders/voices) — excluded, caveat
@@ -452,8 +482,10 @@ noise):**
 5. **ctx presence-leak (0.71–0.73)**: insertion artifacts make presence
    decodable outside the candidate window — a shortcut cue in inserted-audio
    distributions; flagged, not exploited by our protocol.
-6. **Single seeds** for the A15 ladder and Agent A scale runs; deltas
-   ≤0.01 treated as noise. Probe jitter ±0.01 (unseeded torch init).
+6. **Single seeds** for the A15 ladder (Agent A scale runs are 3 seeds/
+   level); deltas ≤0.01 treated as noise. Probe init was unseeded in
+   the reported runs (jitter ±0.01); Wave 1 seeds it. A15 replication
+   (≥3 seeds + same-session k64) is a Wave 1 harness, run in Wave 2.
 7. en_116h has no disc head → attribution and disc-score leakage n/a.
 8. Backend probe is ZH-only (EN gate all-piper); in ZH, backend and voice
    are partially confounded (the piper holdout voice is the only piper

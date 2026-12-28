@@ -2,19 +2,16 @@
 
 D4 found emb_sim/pred_sim < 1 (embeddings and predictor outputs DO differ between
 true-word and near-miss conditioning) yet res_gap = r_nm - r_a ~= 0 at ed-1/ed-2.
-Two explanations remain:
-  (H-sim)  the near-misses are acoustically equivalent, so no residual gap is
-           possible; with a more dissimilar prior a gap WOULD appear.
-  (H-ign)  the predictor ignores the hotword conditioning e_h (context-dominated),
-           so swapping e_h for ANY word leaves prediction-target alignment
-           unchanged and res_gap stays ~0 regardless of ED.
+Two explanations were considered (H-sim / H-ign); this script no longer
+adjudicates between them -- see the trend-summary note below.
 
 This probe holds the audio fixed (present items: the query word IS in the
 utterance) and sweeps the near-miss word's phoneme edit distance from 1 to 5,
-re-scoring each time. If res_gap / |s| grows with ED -> H-sim (acoustic
-equivalence is the ed-1/ed-2 limit; the mechanism responds to dissimilarity).
-If res_gap stays ~0 across all ED -> H-ign (the predictor does not use e_h; the
-counterfactual mechanism is structurally dead).
+re-scoring each time. It REPORTS res_gap (signed mean and std), |s|, and
+pred_sim vs ED descriptively. No binary H-sim/H-ign verdict is issued:
+signed-mean flatness alone does not establish "predictor ignores e_h"
+(|s| and pred_sim can move with ED while the signed res_gap mean stays
+~0), and any 1.5x threshold on a signed mean is arbitrary.
 
 Usage:
     CUDA_VISIBLE_DEVICES=1 python experiments/diagnose_modeb_edsweep.py \
@@ -46,6 +43,21 @@ from diagnose_modeb import phoneme_ed
 
 HOP = 160
 ED_LEVELS = (1, 2, 3, 4, 5)
+
+
+def load_checkpoint_config(checkpoint: Path) -> tuple[dict, str]:
+    """Return (config, source) for a checkpoint.
+
+    Prefers ``history.json`` next to the checkpoint (carries M/L sizes);
+    falls back to the S-sized EXP_CONFIG.
+    """
+    hist_path = Path(checkpoint).parent / "history.json"
+    if hist_path.exists():
+        try:
+            return common.read_json(hist_path)["config"], str(hist_path)
+        except (KeyError, TypeError, ValueError):
+            log(f"WARN: could not read config from {hist_path}; using EXP_CONFIG")
+    return dict(EXP_CONFIG), "EXP_CONFIG (S-sized default)"
 
 
 def score_subset(
@@ -126,7 +138,8 @@ def main() -> int:
     frontend = scoring.make_frontend()
     gate_waves, gate_items = scoring.load_set("gate")
 
-    cfg = dict(EXP_CONFIG)
+    cfg, cfg_source = load_checkpoint_config(Path(args.checkpoint))
+    log(f"model config source: {cfg_source}")
     vcfg = VerifierConfig.from_dict(cfg)
     vcfg.n_phonemes = len(phoneme_vocab)
     vcfg.n_chars = len(char_vocab)
@@ -212,14 +225,22 @@ def main() -> int:
                             "r_a_mean": round(float(ra.mean()), 4),
                             "r_nm_mean": round(float(rn.mean()), 4)}
 
-    # verdict heuristic: does res_gap magnitude grow from ed1 to ed5?
+    # Descriptive trend summary only -- NO binary H-sim/H-ign verdict.
+    # Signed res_gap mean can stay flat while |s| and pred_sim move with
+    # ED; report all three so flat signed-mean is not read as "no ED
+    # response".
     ed1 = report.get("ed1", {}); ed5 = report.get("ed5", {})
-    if ed1.get("res_gap_mean") is not None and ed5.get("res_gap_mean") is not None:
-        g1 = abs(ed1["res_gap_mean"]); g5 = abs(ed5["res_gap_mean"])
-        trend = "GROWS_with_ED (H-sim: acoustic equivalence is the limit)" if g5 > g1 * 1.5 \
-            else "FLAT (H-ign: predictor ignores e_h; mechanism structurally dead)"
-        report["verdict_trend"] = trend
-        print(f"\nverdict: |res_gap| ed1={g1:.4f} -> ed5={g5:.4f}  =>  {trend}")
+    if ed1 and ed5:
+        summary = {
+            "res_gap_mean_ed1_to_ed5": [ed1.get("res_gap_mean"), ed5.get("res_gap_mean")],
+            "res_gap_std_ed1_to_ed5": [ed1.get("res_gap_std"), ed5.get("res_gap_std")],
+            "abs_s_mean_ed1_to_ed5": [ed1.get("abs_s_mean"), ed5.get("abs_s_mean")],
+            "pred_sim_mean_ed1_to_ed5": [ed1.get("pred_sim_mean"), ed5.get("pred_sim_mean")],
+        }
+        if ed1.get("abs_s_mean") and ed5.get("abs_s_mean"):
+            summary["abs_s_ed5_over_ed1"] = round(ed5["abs_s_mean"] / ed1["abs_s_mean"], 3)
+        report["trend_summary"] = summary
+        print(f"\ntrend summary (descriptive only, no H-sim/H-ign verdict): {summary}")
     print("=" * 72)
 
     common.write_json(out_dir / "diagnose_modeb_edsweep.json", report)
