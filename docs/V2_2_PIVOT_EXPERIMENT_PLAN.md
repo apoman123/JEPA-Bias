@@ -339,7 +339,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       tie mass 1.33% > 1% target）
 - [x] **C3.3** P-c framing：說「calibrated verification gate on JEPA representations」——
       **残差是 design motivation + ablated component，不是 empirically active signal**
-      （我們自己的 P4.2：残差 AUC 0.24–0.32 符號反轉、disc-head 0.981–0.992  carries precision）
+      （我們自己的 P4.2：残差 AUC 0.24–0.32 符號反轉、disc-head AUC 0.981–0.992（carries discrimination））
       ——不過度 claim JEPA residual
 - [x] **C3.4**（stretch）LTT/CRC conformal threshold selection：给「guarantee」措辭真正的
       distribution-free backing（exchangeability 假設下；ICLR 2026 LTT-GER 先例——reviewer 會問）
@@ -368,7 +368,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 > 執行平台：本地 server GPU1（2026-12-25 平台決定；GPU0 外進程絕不動）。
 
 ### 背景事實（2026-12-28 實測——code/checkpoint/log 驗證，非記憶）
-- **生產 verifier = 我們自己 random-init 從頭訓的，無任何 third-party pretrain weight**：
+- **生產 p1 verifier = 我們自己 random-init 從頭訓的，無任何 third-party pretrain weight**（scope: p1 runs only — pre960h arms 載入 960h 預訓練 encoder，非 random-init）：
   ZH `verifier_zh_p1`（train_verifier_zh.py L133 "random-init encoder (p1-matched)"、docstring
   L16-19 "the p1 reference was random-init"；5,536,097 params、4000 steps、seed 20261221、
   inserted_zh AISHELL-based TTS、pinyin g2p、vocab core 1500 + distractors 1000 + homophone-nm）
@@ -387,7 +387,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
   train 0.93-1.0 過擬合）；D2-D4；ED-sweep（pred_sim 隨 ED 0.79→0.56——predictor 有用 e_h；
   res_gap ~0.03 噪聲 0.27）；Phase-1：disc head p-vs-rest **0.744** [0.722,0.766] / p-vs-nm
   chance（0.494-0.497）；phoneme_max 無效；CED 對比無效；C3.3：殘差 AUC 0.24-0.32 符號反轉、
-  **disc-head 0.981-0.992 carries precision**（我們自己的 P4.2）→ scaling 主軸对准 disc-head
+  **disc-head AUC 0.981-0.992（carries discrimination）**（我們自己的 P4.2）→ scaling 主軸对准 disc-head
   路徑。RC1＝encoder 解析度不足（d_model 192/patch 3/軟接地）；方向 2a（更高解析度、~57M 內、
   成功準則＝D1 probe＋ModeB AUC 提升）**已提案未執行**。
 - **ModeB＝rigorous negative result**（ED-sweep＋學習曲線＋probe 三重證據）：聲學全等 ed-1
@@ -407,13 +407,13 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
   runner 之 gate-delegation 模式）。
 
 ### D0. 現狀盤點（已完成——打勾；細節見上方背景事實）
-- [x] D0.1 架構＋參數量確認：生產 192/4 ≈ 5.5M random-init（自訓、無 third-party weights）；
+- [x] D0.1 架構＋參數量確認：生產 p1 192/4 ≈ 5.5M random-init（自訓、無 third-party weights；pre960h arms 載入預訓練 encoder）；
       設計 12/768 encoder＝57.03M 實測吻合；total 預算 50-100M → predictor 需固定
 - [x] D0.2 Data 盤點：EN 3000 train/1800 gate items（CMU/piper TTS）；ZH inserted_zh（AISHELL-
       based TTS、pinyin）；pretrain segments 9h/116h/960h（crashed step499）；學習曲線已排除
       data scale（ModeB）——「data 已足夠」與現有證據一致
 - [x] D0.3 現有 representation 診斷：D1-D4＋ED-sweep＋Phase-1 快速驗證（disc/phoneme_max/CED）
-      ＋C3.3（disc-head carries precision 0.981-0.992、殘差符號反轉）——ModeB 負結果三重證據
+      ＋C3.3（disc-head AUC 0.981-0.992、殘差符號反轉）——ModeB 負結果三重證據
 - [x] D0.4 現有 gate 基線：ZH harness AUC 0.9749/FPR@95T 0.1125/ECE iso 0.0466（jepa_utt_n100）；
       EN 診斷 gate2 disc p-vs-rest 0.744 [0.722,0.766]；residual s 0.5462；CAR 0.5994
 - [x] D0.5 A16_scale 已declare未wiring；訓練腳本無 size flags；--pretrained-encoder 路徑存在
@@ -434,8 +434,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       ——【done 2026-12-28：wiring＋--config-override JSON＋mask_pred_n_layers knob；
       tests/unit/test_verifier_scale_wiring.py（server suite green, 12 passed）；notes §2】
 - [x] D1.3 Data-fixed 協議：EN 固定 3000/1800 items、ZH 固定 inserted_zh train/gate（所有 level
-      同 items）；seeds ≥3（Gate 4/A18：20261221-22-23）；steps 固定 4000（生產值）＋early stop
-      val_fpr_at_95tpr；**init 軸（使用者指示 2026-12-28：用 960h 確保資料充足）**：random vs
+      同 items）；seeds ≥3（Gate 4/A18：20261221-22-23）；steps 固定 4000（生產值）；val_fpr_at_95tpr 為 monitor-only（不 early stop、不做 checkpoint 選擇，final checkpoint 使用；Wave-1 F-4 更正）；**init 軸（使用者指示 2026-12-28：用 960h 確保資料充足）**：random vs
       我們自己的 **960h** pretrain（encoder_pretrain_960h 已存在且完整：28k steps/batch 1024/
       258.3min/anchor entropy 4.06-4.09 健康；S-size；M/L 需 size-matched 960h pretrain——
       D1.7）；**VRAM 效率（standing 使用者指示）**：各級 batch 調到飽和 VRAM（~85-95GB/96GB；
@@ -517,7 +516,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       JSON）**——overnight chain 02:43→11:31 UTC 全 done】
 - [x] D2.5 解析度軸：最佳 level 上 patch_frames 3→1（RC1）——D1 probe＋gate metrics
       ——【done：plateau→「最佳 level」未定義→S＋L 兩端各 1 seed（zh_s/zh_l__patch1）：
-      disc 0.7660/0.7615（band 內）且 wall time 下降（GPU 利用率↑）；notes §6.3】
+      disc 0.7660/0.7615（ladder patch1 run；harness default verifier_zh_p1 為 0.7637）（band 內）且 wall time 下降（GPU 利用率↑）；notes §6.3】
 - [x] D2.6 分析：單調性/plateau/拐點＋compute-performance tradeoff＋pretrain-init 效應＋
       誠實結論（成立/plateau/negative）
       ——【done：**verdict＝HOLDS via registered harness OR-branch**（notes §6.5；
@@ -557,10 +556,10 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       （speaker-holdout 0.65-0.73 → 0.73-0.79 → 0.79-0.81）——更大的 encoder 保留更多
       nuisance、買不到內容**
 - [x] D3.2 Attribution：disc head 輸入 occlusion/gradient——哪些表徵維度驅動 presence 決策
-      （disc-head carries precision 0.981-0.992——其輸入空間＝「要的 feature」；对照使用者
+      （disc-head AUC 0.981-0.992——其輸入空間＝「要的 feature」；对照使用者
       定義：輸入中 context/文字內容維度 vs nuisance 維度的貢獻比）
       ——**完成（B report）**：exact autograd＋block occlusion（sanity：rebuilt logits ≤6e-6）；
-      **z_W occlusion 使 p-vs-rest  collapses to chance**（EN 0.745→0.500、ZH 0.761→0.500）；
+      **z_W occlusion 使 p-vs-rest  collapses to chance**（EN 0.745→0.500、ZH 0.7615（ladder patch1 run；harness default verifier_zh_p1 0.7637）→0.500）；
       e_h interaction blocks saliency ≈0（combined mass 0.03-0.12 vs z_W 0.82-0.88）——
       **disc head＝z_W-only acoustic presence detector**，解釋 p-vs-nearmiss chance＋C3.3
       precision；near-miss precision 需要 hard-nm-negatives 經 head 訓練、非表徵變更
@@ -623,7 +622,7 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       （KEEP context+content / REMOVE nuisance）；computed headline「scale buys leakage, not
       content」（speaker-holdout 0.65-0.73 → 0.73-0.79 → 0.79-0.81、9 ladder batteries）；
       captured-vs-leaked taxonomy；layer map（mid-layer readout 候選——Agent C 實驗 in flight）；
-      disc-head attribution（z_W occlusion → chance EN 0.745→0.500/ZH 0.761→0.500；e_h mass
+      disc-head attribution（z_W occlusion → chance EN 0.745→0.500/ZH 0.7615（ladder patch1 run；harness default verifier_zh_p1 0.7637）→0.500；e_h mass
       ≤0.18）；anchor inertness（disc spread 0.0007）；ModeB 邊界（M/L ed-1 below chance＋train
       1.0 memorization signature）；calibration risk（disc voice-invariant vs s voice-offsets
       ±0.06-0.11——Agent C per-voice calibration in flight）；caveats。

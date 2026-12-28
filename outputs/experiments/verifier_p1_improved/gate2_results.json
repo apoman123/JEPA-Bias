@@ -1,0 +1,171 @@
+{
+  "meta": {
+    "seed": 20261221,
+    "config": {
+      "seed": 20261221,
+      "encoder": {
+        "d_model": 192,
+        "n_layers": 4,
+        "n_heads": 6,
+        "ffn_mult": 2,
+        "patch_frames": 3
+      },
+      "predictor": {
+        "max_win": 512,
+        "n_layers": 4,
+        "d_hotword": 256
+      },
+      "text_tower": {
+        "phoneme_dim": 48,
+        "char_dim": 16,
+        "d_out": 256
+      },
+      "gmm": {
+        "n_clusters": 64
+      },
+      "frontend": {
+        "n_mels": 128
+      },
+      "training": {
+        "steps": 4000,
+        "lr_predictor": 0.0005,
+        "lr_tower": 0.0005,
+        "lr_encoder": 0.0001,
+        "lam_m": 0.5,
+        "margin": 0.5,
+        "anchor_weight_start": 1.0,
+        "anchor_weight_end": 0.1,
+        "anchor_decay_frac": 0.3,
+        "grad_clip": 1.0,
+        "warmup_frac": 0.05,
+        "bf16": true,
+        "control_windows": 8,
+        "include_negatives": true,
+        "disc_head": true,
+        "lam_disc": 1.0
+      }
+    },
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+    "n_params_M": 5.48,
+    "n_train_items": 3000,
+    "n_gate_items": 1800,
+    "gmm_entropy": 3.9351
+  },
+  "per_class": {
+    "present": {
+      "mean_s": 0.0514,
+      "std_s": 0.545,
+      "mean_r_a": 0.3842,
+      "n": 600
+    },
+    "absent": {
+      "mean_s": -0.074,
+      "std_s": 0.8167,
+      "mean_r_a": 0.3597,
+      "n": 600
+    },
+    "nearmiss": {
+      "mean_s": -0.014,
+      "std_s": 0.5713,
+      "mean_r_a": 0.3954,
+      "n": 600
+    }
+  },
+  "modeb": {
+    "present_vs_rest_s": 0.5462,
+    "present_vs_nearmiss_s": 0.5354,
+    "present_vs_rest_disc_logit": 0.744,
+    "present_vs_nearmiss_disc_logit": 0.4967,
+    "present_vs_rest_s_contrast": 0.5012,
+    "present_vs_nearmiss_s_contrast": 0.4903
+  },
+  "verifier": {
+    "auc": 0.5462,
+    "fpr_at_95tpr": 0.9017,
+    "separation": 0.1514
+  },
+  "car_baseline": {
+    "auc": 0.5994,
+    "separation": 0.2727
+  },
+  "verdict": {
+    "criterion_auc": "verifier AUC >= CAR AUC + 0.03",
+    "criterion_sep": "Mode B separation >= 2 sigma",
+    "auc_verifier": 0.5462,
+    "auc_car": 0.5994,
+    "auc_margin": -0.0532,
+    "auc_pass": false,
+    "separation_verifier": 0.1514,
+    "separation_car": 0.2727,
+    "sep_pass": false,
+    "go": false,
+    "fallback_if_fail": "proposal §8 R1: residual demoted to auxiliary gating signal"
+  },
+  "calibration": {
+    "n_calib": 900,
+    "n_eval": 900,
+    "ece_isotonic": 0.0485,
+    "gate_isotonic": {
+      "0.005": {
+        "target_fpr": 0.005,
+        "threshold": 0.415584,
+        "achieved_fpr": 0.0764,
+        "tpr": 0.0912,
+        "calib_achieved_fpr": 0.0769,
+        "calib_achieved_tpr": 0.1016,
+        "infeasible": true
+      },
+      "0.01": {
+        "target_fpr": 0.01,
+        "threshold": 0.415584,
+        "achieved_fpr": 0.0764,
+        "tpr": 0.0912,
+        "calib_achieved_fpr": 0.0769,
+        "calib_achieved_tpr": 0.1016,
+        "infeasible": true
+      },
+      "0.02": {
+        "target_fpr": 0.02,
+        "threshold": 0.415584,
+        "achieved_fpr": 0.0764,
+        "tpr": 0.0912,
+        "calib_achieved_fpr": 0.0769,
+        "calib_achieved_tpr": 0.1016,
+        "infeasible": true
+      }
+    },
+    "ece_platt": 0.0355,
+    "gate_platt": {
+      "0.005": {
+        "target_fpr": 0.005,
+        "threshold": 0.555872,
+        "achieved_fpr": 0.0016,
+        "tpr": 0.0,
+        "calib_achieved_fpr": 0.0034,
+        "calib_achieved_tpr": 0.0,
+        "infeasible": false
+      },
+      "0.01": {
+        "target_fpr": 0.01,
+        "threshold": 0.522257,
+        "achieved_fpr": 0.0033,
+        "tpr": 0.0,
+        "calib_achieved_fpr": 0.0085,
+        "calib_achieved_tpr": 0.0,
+        "infeasible": false
+      },
+      "0.02": {
+        "target_fpr": 0.02,
+        "threshold": 0.453976,
+        "achieved_fpr": 0.0065,
+        "tpr": 0.0211,
+        "calib_achieved_fpr": 0.0188,
+        "calib_achieved_tpr": 0.0127,
+        "infeasible": false
+      }
+    },
+    "separation_all": 0.1514,
+    "separation_cross_tts": 0.232,
+    "separation_train_voices": 0.1322
+  }
+}

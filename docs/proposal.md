@@ -15,7 +15,7 @@
 
 把 contextual biasing 裡手工設計的「聲學證據門控」（AFG-Bias 的滑動窗餘弦比對、EHRA 的多閾值過濾、VISH 的 Viterbi 預篩）換成一個**學習式驗證器**：用 JEPA（Joint-Embedding Predictive Architecture）架構讓模型做**條件式潛在預測**——「假設某候選熱詞真的出現在這段音訊裡，給定上下文，它的潛在表徵應該長什麼樣」。
 
-> **【C3.3 P-c framing 修正（2026-12-25，`docs/NOVELTY_VERIFICATION.md` §7.3）】** 論文措辭說「**calibrated verification gate on JEPA representations**」：JEPA 預測**殘差是 design motivation＋ablated component，不是 empirically active signal**——我們自己的 P4.2 消融顯示殘差分數弱且符號反轉（AUC 0.24–0.32）， carrying precision 的是 JEPA 表徵上的**判別頭（disc-head，AUC 0.981–0.992）**。殘差→校準成 P(在場) 的敘事保留為設計動機，但不得暗示殘差在做 work（否則被自己的消融推翻）。
+> **【C3.3 P-c framing 修正（2026-12-25，`docs/NOVELTY_VERIFICATION.md` §7.3）】** 論文措辭說「**calibrated verification gate on JEPA representations**」：JEPA 預測**殘差是 design motivation＋ablated component，不是 empirically active signal**——我們自己的 P4.2 消融顯示殘差分數弱且符號反轉（AUC 0.24–0.32）， carrying discrimination 的是 JEPA 表徵上的**判別頭（disc-head，AUC 0.981–0.992）**。殘差→校準成 P(在場) 的敘事保留為設計動機，但不得暗示殘差在做 work（否則被自己的消融推翻）。
 
 - **為什麼是現在**：biasing 領域瓶頸已從 recall 轉移到 precision，但 2026 年所有前沿門控全是 heuristics、沒有概率原理；與此同時 JEPA 語音表徵學習在 2026 年成熟（軟接地防坍縮＋模糊性保留＋低算力配方，程式碼與 checkpoint 已公開）；而 **JEPA × contextual biasing 經檢索確認是完全空白的組合**（2026-12-20）。
 - **核心 novelty**：首次把「預測式驗證（predictive verification）」引入 biasing——「何時該推、推多大力」從調 hyperparameter 變成可學習、可校準、可給出 false-accept 概率控制的決策問題；同時用 JEPA 的模糊性保留特性直接 attack 同音詞/相似短語混淆。
@@ -157,7 +157,7 @@ JEPA 問的是另一個問題：**「假設這個詞真的在裡，給定上下�
 **【v2.2 獨立 novelty 驗證（2026-12-24，`docs/NOVELTY_VERIFICATION.md`，commit 63099a4）】** 對三根柱子逐一分解查證（~14 篇全文＋~20 篇 metadata＋arXiv API Q1–Q9），verdict：**NOVEL as a combination / as an application to contextual biasing——但每個單一 ingredient 都有 adjacent prior art，论文措辭受以下框架約束**：
 1. **P-a 校準 P(在場)**：novel—— surveyed 的 20+ biasing 方法無一做校準（無 ECE/reliability）；最接近的 **Kwok 2025**（kwok25b：P_igen 是 presence-ish 概率、**有計算 FAR/TAR 並 sweep α**，但 decision boundary **fixed at 0.5**、無校準——FAR/TAR 是 **diagnostic sweep，不是 operating-point contract**，無 deployment-at-target-FAR）與 **Alexandridis 2023**（gated contextual adapters：frame-level「probability of biasing necessary」，**explicitly uncalibrated**、非 per-hotword presence、無 FPR control）→ **兩篇必引必 differentiate**。
 2. **P-b target-FPR 控制**：**novel for biasing，但 ingredient 對語音檢測不 novel**——KWS/wake-word 文獻的 FA operating point 是成熟技術（**Kumar 2020** two-stage verification、**MACR IS 2026** ≤0.5 FA/hour 預算、**MALEFA** FAR-suppression loss、**LLM-Synth4KWS** c-AUC/FAR<1% honest reporting； DET curves＋false-alarms-per-hour budgets 是此線的标准 reporting）→ 必引、作為 **FPR control 的 prior art** 引用，且 claim scope 限於「biasing injection gating＋校準概率」，不得聲稱「語音檢測首創 target-FA 操作點」。**One Gate Two Channels**（arXiv:2612.26099，2026-12）有 operating-point discipline（dev-matched pass rates、Benefit/Harm budgets、frozen cutoffs）但 explicitly「**no calibration**」（"the band endpoints need no calibration"）——最強對比，必引；error-budget ≠ calibrated probability ≠ FPR control。
-3. **P-c JEPA predictive verification**：機制應用 novel（無 decoding-time JEPA presence gate 先例；JELAR 是 training-time 表徵監督、殘差 anomaly scoring 在視覺/時序已存在）——**但 framing 必須配合我們自己的 P4.2 ablation**：残差信号弱且符號反轉（AUC 0.24–0.32），**disc-head on JEPA representations 才是 carrying precision 的机制（0.98+）**→ 论文說「calibrated verification gate on JEPA representations」，残差列為 design motivation＋ablated component，**不得暗示殘差在做 work**（否則被自己的消融推翻）。
+3. **P-c JEPA predictive verification**：機制應用 novel（無 decoding-time JEPA presence gate 先例；JELAR 是 training-time 表徵監督、殘差 anomaly scoring 在視覺/時序已存在）——**但 framing 必須配合我們自己的 P4.2 ablation**：残差信号弱且符號反轉（AUC 0.24–0.32），**disc-head on JEPA representations 才是 carrying discrimination 的机制（AUC 0.98+）**→ 论文說「calibrated verification gate on JEPA representations」，残差列為 design motivation＋ablated component，**不得暗示殘差在做 work**（否則被自己的消融推翻）。
 4. **「guarantee」措辭**：見 §2.3 H3 修正——改「calibrated empirical false-accept control」或加 LTT/CRC backing。
 5. 檢索limitations照實：非公開工業實踐不可見（大廠內部可能有 calibration/FA budget 而不發表）；「not found」≠「不存在」；**camera-ready 前重跑檢索**（領域速度快：One Gate Two Channels 2026-12 才出現）。
 
@@ -876,7 +876,7 @@ jepa-bias/
 - 文本塔：phoneme embedding（32–64 維）＋字元/子詞 fallback embedding，串接後線性投影到 d′=256，L2 正規化
 - 預測器：6–12 層 cross-attention Transformer（query = 窗口位置＋e_h，key/value = z_ctx）
 - 損失：L = L_pred + λ_m·L_margin + λ_k(t)·L_anchor；λ_m 初始 0.5；λ_k(t) 在訓練前 30% 從 1.0 衰減到 0.1；margin m 初始 0.5（正規化後殘差單位）
-- 優化：AdamW；predictor/塔 lr 1e-4、編碼器 lr 1e-5（微調路徑）；warmup 5%＋cosine 衰減；bf16；梯度裁剪 1.0；early stopping 指標＝val anti-context FPR@95TPR
+- 優化：AdamW；predictor/塔 lr 1e-4、編碼器 lr 1e-5（微調路徑）；warmup 5%＋cosine 衰減；bf16；梯度裁剪 1.0；monitor-only 指標＝val anti-context FPR@95TPR（不 early stop、不做 checkpoint 選擇；最終 checkpoint 一律保存使用，Wave-1 F-4 更正）
 
 **交付物**：驗證器 v0（英＋中）＋Mode A/B 消融。
 

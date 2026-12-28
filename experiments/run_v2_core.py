@@ -69,6 +69,7 @@ import scoring
 from common import DATA_DIR, OUT_DIR, log
 from g2p_cmudict import ensure_cmudict, load_cmudict, make_en_g2p
 
+from jepa_bias.eval.recalibration import rank_threshold, strict_feasibility
 from jepa_bias.eval.verifier_eval import fpr_at_tpr, roc_auc
 from jepa_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
 from jepa_bias.training.train_verifier import VerifierConfig, load_checkpoint
@@ -765,6 +766,59 @@ def _pivot_cal_classes(tag: str) -> list:
     return [str(it.get("class", "")) for it in load_json(path)]
 
 
+def _utt_deploy_threshold(stat: np.ndarray, labels: np.ndarray,
+                          deploy_fpr: float) -> tuple[float, dict]:
+    """Resolve the deployment threshold for one utt-level calibration split.
+
+    Strict rule (:func:`pivot_protocol.threshold_at_fpr`: smallest unique-score
+    threshold with calibration FPR <= target) whenever it is feasible. When
+    the tie mass at the score ceiling exceeds the target (disc-head
+    saturation pins negatives at the 1.0 ceiling), NO threshold is feasible
+    and the strict rule returns the inert sentinel ``max+1``: the gate then
+    fires on nothing and the arm collapses onto no_gate. Fall back to the
+    documented ceiling-aware rank rule
+    (:func:`jepa_bias.eval.recalibration.rank_threshold`): threshold at the
+    ``k = ceil(target*n_neg)``-th highest calibration negative; ties fire
+    together, so the achieved FPR can exceed the target and the overshoot
+    is reported, never hidden. Mirrors ``run_v2_zh._utt_deploy_threshold``
+    (shared semantics; EN port, F-2).
+
+    Args:
+        stat: Finite utt-max statistics of the calibration split.
+        labels: 0/1 labels aligned with stat (1 = present).
+        deploy_fpr: Deployment target false-accept rate.
+
+    Returns:
+        Tuple (threshold, meta); meta records the rule used plus achieved
+        calibration tpr/fpr and (for the rank fallback) k / tie mass /
+        overshoot, for artifact reporting.
+    """
+    feas = strict_feasibility(stat, labels, deploy_fpr)
+    if feas["strict_feasible"]:
+        t, tpr, fpr = pp.threshold_at_fpr(stat, labels, deploy_fpr)
+        return float(t), {"rule": "strict", "threshold": float(t),
+                          "tpr": float(tpr), "fpr": float(fpr),
+                          "target_fpr": float(deploy_fpr), "overshoot": None}
+    rk = rank_threshold(stat, labels, deploy_fpr)
+    if rk["threshold"] is None:  # degenerate split (no negatives/positives)
+        t, tpr, fpr = pp.threshold_at_fpr(stat, labels, deploy_fpr)
+        return float(t), {"rule": "strict_degenerate", "threshold": float(t),
+                          "tpr": float(tpr), "fpr": float(fpr),
+                          "target_fpr": float(deploy_fpr), "overshoot": None}
+    t = float(rk["threshold"])
+    log(f"utt gate: strict target-FPR rule infeasible at {deploy_fpr} "
+        f"(ceiling tie mass {feas['tie_mass_frac']:.4f} > target; "
+        f"{feas['negatives_at_ceiling']} negatives at the ceiling); "
+        f"rank fallback thr={t:.8f} cal_tpr={rk['tpr']:.4f} "
+        f"cal_fpr={rk['fpr_achieved']:.4f} overshoot={rk['overshoot']:+.4f} "
+        f"(reported as-is)")
+    return t, {"rule": "rank", "threshold": t, "tpr": float(rk["tpr"]),
+               "fpr": float(rk["fpr_achieved"]),
+               "target_fpr": float(deploy_fpr), "k": rk["k"],
+               "overshoot": float(rk["overshoot"]),
+               "tie_mass_frac": feas["tie_mass_frac"]}
+
+
 def compute_gate_thresholds(tag: str, deploy_fpr: float = DEPLOY_FPR,
                             ns: tuple = UTT_CAL_NS) -> dict:
     """Resolve every arm's deployment threshold from the cached calibration blobs.
@@ -814,7 +868,7 @@ def compute_gate_thresholds(tag: str, deploy_fpr: float = DEPLOY_FPR,
         v for i, row in enumerate(hyb_car) for j, v in enumerate(row)
         if not (classes[i] == "present" and j == 0)
     ])
-    thr = {"car_word": {}, "utt": {}, "jepa_word_gate": None}
+    thr = {"car_word": {}, "utt": {}, "utt_meta": {}, "jepa_word_gate": None}
     for a in (deploy_fpr, 0.05):
         thr["car_word"][str(a)] = float(np.quantile(car_hyb_neg, 1.0 - a))
     for gate in ("car", "jepa"):
@@ -832,8 +886,14 @@ def compute_gate_thresholds(tag: str, deploy_fpr: float = DEPLOY_FPR,
                 labels = np.asarray([1 if c == "present" else 0 for c in blob["classes"]])
             stat = _utt_rows(rows)
             fin = np.isfinite(stat)
-            t, _tpr, _fpr = pp.threshold_at_fpr(stat[fin], labels[fin], deploy_fpr)
+            # Strict target-FPR rule when feasible; ceiling-aware rank
+            # fallback (honest overshoot) when the disc-head ceiling tie
+            # mass makes it infeasible -- EN port of the ZH fix (F-2).
+            # Previously the inert max+1 sentinel silently collapsed
+            # large-N utt arms onto no_gate.
+            t, meta = _utt_deploy_threshold(stat[fin], labels[fin], deploy_fpr)
             thr["utt"][(gate, n_cand)] = float(t)
+            thr["utt_meta"][(gate, n_cand)] = meta
     # word-level JEPA: CalibratedGate fit on the hybrid candidate-level scores
     hyb_path = PIVOT_CACHE / f"hybrid_cand_v1_n{HYBRID_N_DISTRACT}_s{HYBRID_SEED}_cal800.json"
     hyb = load_json(hyb_path)
@@ -1537,6 +1597,12 @@ def stage_gate_eval(args: argparse.Namespace) -> int:
             fin = np.isfinite(stat)
             summary = _gate_summary(stat[fin], lab[fin], fit, args.target_fprs,
                                     gates[key].get("jepa_reliability") if gate_name == "jepa" else None)
+            # Deployed-rule transparency (mirror of ZH gate-eval): record
+            # the threshold actually deployed at DEPLOY_FPR -- identical
+            # under the strict rule, rank fallback (+ honest overshoot)
+            # when ceiling tie mass makes the strict rule infeasible.
+            _dep_t, dep_meta = _utt_deploy_threshold(stat[fin], lab[fin], DEPLOY_FPR)
+            summary["deploy_threshold"] = dep_meta
             out["gates"][f"{gate_name}_utt_n{n_cand}"] = summary
     save_json(V2_DIR / f"gate_metrics__{ctx['tag']}.json", out)
     _write_gate_csv(out, V2_DIR / f"gate_metrics__{ctx['tag']}.csv")

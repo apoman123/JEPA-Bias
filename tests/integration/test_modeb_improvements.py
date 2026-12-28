@@ -49,7 +49,7 @@ PHONEME_VOCAB, CHAR_VOCAB = build_vocab(list(WORDS) + list(NM_MAP.values()))
 def _tiny_config(**overrides):
     base = dict(
         n_mels=16, d_model=32, n_layers=1, n_heads=4, ffn_mult=2, patch_frames=3,
-        n_clusters=8, max_win=128, phoneme_dim=8, char_dim=4, d_out=16,
+        n_clusters=8, max_win=256, phoneme_dim=8, char_dim=4, d_out=16,
         n_phonemes=len(PHONEME_VOCAB), n_chars=len(CHAR_VOCAB),
         steps=3, lr_predictor=1e-3, lr_encoder=1e-4, lr_tower=1e-3,
         control_windows=2, grad_clip=1.0, warmup_frac=0.0, bf16=False, seed=0,

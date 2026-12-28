@@ -217,9 +217,19 @@ def calibrate_and_report(
             fpr = float(np.mean(p_eval[neg] >= gate.threshold)) if neg.any() else 0.0
             tpr = float(np.mean(p_eval[pos] >= gate.threshold)) if pos.any() else 0.0
             per_alpha[str(a)] = {
+                "target_fpr": float(a),
                 "threshold": round(float(gate.threshold), 6),
                 "achieved_fpr": round(fpr, 4),
                 "tpr": round(tpr, 4),
+                # Calibration-split truth next to the target (F-2): the
+                # max-probability fallback returns normally when no
+                # threshold meets the target -- never quote the target as
+                # achieved without these.
+                "calib_achieved_fpr": round(float(gate.achieved_fpr), 4)
+                if gate.achieved_fpr is not None else None,
+                "calib_achieved_tpr": round(float(gate.achieved_tpr), 4)
+                if gate.achieved_tpr is not None else None,
+                "infeasible": bool(gate.infeasible),
             }
         out[f"gate_{name}"] = per_alpha
 

@@ -14,6 +14,7 @@ as-is; see jepa_bias.eval.recalibration).
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -211,6 +212,15 @@ class CalibratedGate:
     calibrator: IsotonicCalibrator | PlattCalibrator
     config: GateConfig = field(default_factory=GateConfig)
     threshold: float = 0.5
+    # Set by fit(): whether any unique-probability threshold achieved
+    # FPR <= target_fpr on the calibration split, plus the achieved
+    # calibration-split rates at the chosen threshold. When ``infeasible``
+    # is True the threshold is the historical max-probability fallback and
+    # its achieved FPR EXCEEDS the target -- callers must surface that
+    # instead of quoting the target as achieved.
+    infeasible: bool = False
+    achieved_fpr: float | None = None
+    achieved_tpr: float | None = None
 
     def fit(self, val_scores: np.ndarray, val_labels: np.ndarray) -> "CalibratedGate":
         """Fit the calibrator, then pick the threshold from a target FPR.
@@ -220,6 +230,15 @@ class CalibratedGate:
         the calibrator's outputs. Picks the smallest probability threshold
         whose validation FPR is <= target_fpr (which also maximizes TPR
         among feasible thresholds).
+
+        If no unique-probability threshold meets the target (e.g. ceiling
+        tie mass above the target), the threshold falls back to the maximum
+        calibrated probability and ``self.infeasible`` is set to True with
+        ``achieved_fpr``/``achieved_tpr`` recording the rates at that
+        fallback (achieved FPR > target). A UserWarning is emitted in that
+        case. ``fit`` still returns self (backward compatible); consumers
+        must check ``infeasible`` / ``achieved_fpr`` before quoting the
+        target FPR as achieved.
 
         Args:
             val_scores: Validation scores (raw verifier output).
@@ -242,13 +261,29 @@ class CalibratedGate:
         probs = np.asarray(self.calibrator.predict(val_scores), dtype=np.float64)
         thresholds = np.unique(probs)
         neg_probs = probs[val_labels == 0]
+        pos_probs = probs[val_labels == 1]
         chosen = float(thresholds[-1])
+        feasible = False
         for t in thresholds:  # ascending: first feasible t keeps FPR <= target
             fpr = float(np.mean(neg_probs >= t))
             if fpr <= self.config.target_fpr:
                 chosen = float(t)
+                feasible = True
                 break
         self.threshold = chosen
+        self.infeasible = not feasible
+        self.achieved_fpr = float(np.mean(neg_probs >= chosen))
+        self.achieved_tpr = float(np.mean(pos_probs >= chosen))
+        if self.infeasible:
+            warnings.warn(
+                f"CalibratedGate: no threshold achieves target FPR "
+                f"{self.config.target_fpr} on the calibration split; falling "
+                f"back to max-probability threshold {chosen} with achieved "
+                f"FPR {self.achieved_fpr:.4f} / TPR {self.achieved_tpr:.4f}. "
+                f"Do not quote the target FPR as achieved.",
+                UserWarning,
+                stacklevel=2,
+            )
         return self
 
     def predict_proba(self, scores: np.ndarray) -> np.ndarray:

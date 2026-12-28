@@ -26,7 +26,6 @@ from jepa_bias.training.losses import (
     anchor_weight_schedule,
     phoneme_aligned_residual,
     verifier_loss,
-    window_residual,
 )
 from jepa_bias.training.masking import (
     apply_window_mask,
@@ -284,20 +283,38 @@ class VerifierModel(nn.Module):
             clean_states, _ = self.encoder(mel)
 
         # targets: clean latents at candidate + control spans, per group index.
-        # All spans are truncated to the global minimum length so the stack
-        # stays rectangular regardless of per-item span variation.
+        # Per-item windows are padded (zero) to the batch MAXIMUM length --
+        # never truncated to the batch minimum -- and every pooling / loss
+        # below masks the padded positions, so an item's score depends only
+        # on its own spans, not on its batchmates (F-1).
         all_lens = [e - s for item_spans in all_spans for (s, e) in item_spans]
-        win_len = max(1, min(all_lens)) if all_lens else 1
+        win_len = max(1, max(all_lens)) if all_lens else 1
         if win_len >= self.config.max_win:
             raise ValueError(
                 f"window length {win_len} >= max_win {self.config.max_win}; "
                 "raise predictor.max_win or shorten windows"
             )
         per_item = []
+        span_masks = []  # (1+K, W) bool per item: True = valid (unpadded) frame
         for b_idx, item_spans in enumerate(all_spans):
-            chunks = [clean_states[b_idx, s : s + win_len, :] for (s, _e) in item_spans]
+            chunks, masks = [], []
+            for (s, e) in item_spans:
+                chunk = clean_states[b_idx, s:e, :]
+                valid_len = chunk.shape[0]
+                if valid_len < win_len:
+                    pad = chunk.new_zeros((win_len - valid_len, chunk.shape[-1]))
+                    chunk = torch.cat([chunk, pad], dim=0)
+                    mask = torch.zeros(win_len, dtype=torch.bool)
+                    mask[:valid_len] = True
+                else:
+                    mask = torch.ones(win_len, dtype=torch.bool)
+                chunks.append(chunk)
+                masks.append(mask)
             per_item.append(torch.stack(chunks, dim=0))  # (1+K, W, d)
+            span_masks.append(torch.stack(masks, dim=0))  # (1+K, W)
         target_all = torch.stack(per_item, dim=0)  # (B, 1+K, W, d)
+        span_mask_all = torch.stack(span_masks, dim=0)  # (B, 1+K, W)
+        cand_mask = span_mask_all[:, 0, :]  # (B, W) candidate validity
 
         # candidate + control windows are all masked out of the attention
         # context; scoring each group reuses the same masked states.
@@ -307,6 +324,16 @@ class VerifierModel(nn.Module):
         if bool(key_mask_1d.all(dim=1).any()):
             raise ValueError("masked spans cover the entire utterance for some item")
         offsets = window_offsets(win_len).unsqueeze(0).expand(b, -1).to(param_device)  # (B, W)
+        # Mask padded query positions out of decoder self-attention so the
+        # number of pad positions (batch max) cannot change real-position
+        # predictions. Position 0 is the hotword prefix token: never masked.
+        # Per item, positions at/after the item's shortest span are padded
+        # for every span that uses this shared prediction.
+        tgt_mask = torch.zeros(b, 1 + win_len, dtype=torch.bool)
+        for b_idx, item_spans in enumerate(all_spans):
+            shortest = min(e - s for (s, e) in item_spans)
+            tgt_mask[b_idx, 1 + shortest :] = True
+        tgt_mask = tgt_mask.to(param_device)
 
         e_h_pos = self.tower(phoneme_ids, char_ids)
         e_h_nm = self.tower(nm_phoneme_ids, nm_char_ids)
@@ -325,27 +352,56 @@ class VerifierModel(nn.Module):
             (phoneme_ids != 0).sum(dim=1).tolist() if use_phoneme_pool else None
         )  # non-pad phonemes per item
 
-        def _pool(p: torch.Tensor, tgt: torch.Tensor) -> torch.Tensor:
+        def _pool(p: torch.Tensor, tgt: torch.Tensor, span_mask: torch.Tensor) -> torch.Tensor:
+            """Pool per-frame residuals over VALID positions only.
+
+            ``span_mask`` is (B, W) bool. In mean mode the mean is over valid
+            frames; in phoneme_max mode each item is sliced to its valid
+            length first (segment boundaries are defined on the true window,
+            not on the padded one).
+            """
             if use_phoneme_pool:
-                return phoneme_aligned_residual(p, tgt, phoneme_counts, mode="max")
-            return window_residual(p, tgt)
+                outs = []
+                for b_idx, n_ph in enumerate(phoneme_counts):
+                    w_valid = int(span_mask[b_idx].sum())
+                    if w_valid < 1:
+                        outs.append(torch.zeros((), dtype=p.dtype, device=p.device))
+                    else:
+                        outs.append(
+                            phoneme_aligned_residual(
+                                p[b_idx : b_idx + 1, :w_valid],
+                                tgt[b_idx : b_idx + 1, :w_valid],
+                                [n_ph],
+                                mode="max",
+                            )[0]
+                        )
+                return torch.stack(outs)
+            per_frame = 1.0 - F.cosine_similarity(p, tgt, dim=-1)  # (B, W)
+            m = span_mask.to(dtype=per_frame.dtype)
+            return (per_frame * m).sum(dim=1) / m.sum(dim=1).clamp_min(1.0)
 
         r_ctrl_list: list[torch.Tensor] = []
-        pred_pos = self.predictor(states, key_mask_1d, offsets, e_h_pos)
-        r_a = _pool(pred_pos, target_all[:, 0, :, :])  # (B,)
+        pred_pos = self.predictor(states, key_mask_1d, offsets, e_h_pos,
+                                  tgt_key_padding_mask=tgt_mask)
+        r_a = _pool(pred_pos, target_all[:, 0, :, :], cand_mask)  # (B,)
         # All control windows share ONE prediction: the inputs (masked
         # context, window offsets, e_h_pos) are identical across controls --
         # only the target span differs. Recomputing inside the loop would be
         # pure waste and, with dropout > 0, would make control residuals
         # statistically inconsistent with r_a.
-        pred_ctrl = self.predictor(states, key_mask_1d, offsets, e_h_pos)
+        pred_ctrl = self.predictor(states, key_mask_1d, offsets, e_h_pos,
+                                   tgt_key_padding_mask=tgt_mask)
         for span_idx in range(1, 1 + k_ctrl):
-            r_ctrl_list.append(_pool(pred_ctrl, target_all[:, span_idx, :, :]))
+            r_ctrl_list.append(
+                _pool(pred_ctrl, target_all[:, span_idx, :, :],
+                      span_mask_all[:, span_idx, :])
+            )
         r_controls = torch.stack(r_ctrl_list, dim=1)  # (B, K)
 
         # near-miss residual (Mode B counterfactual), same normalization inputs
-        pred_nm = self.predictor(states, key_mask_1d, offsets, e_h_nm)
-        r_nm = _pool(pred_nm, target_all[:, 0, :, :])
+        pred_nm = self.predictor(states, key_mask_1d, offsets, e_h_nm,
+                                 tgt_key_padding_mask=tgt_mask)
+        r_nm = _pool(pred_nm, target_all[:, 0, :, :], cand_mask)
 
         z_a = residual_normalize(r_a, r_controls)
         z_nm = residual_normalize(r_nm, r_controls)
@@ -353,7 +409,10 @@ class VerifierModel(nn.Module):
 
         # CED (Phase 2 improvement 1): pooled predictor representation projected
         # into the hotword-embedding space, contrasted against e_h(pos/nm).
-        ced_anchor = self.ced_proj(pred_pos.mean(dim=1))  # (B, d_out)
+        ced_anchor = self.ced_proj(
+            (pred_pos * cand_mask.to(dtype=pred_pos.dtype).unsqueeze(-1)).sum(dim=1)
+            / cand_mask.sum(dim=1, keepdim=True).to(dtype=pred_pos.dtype).clamp_min(1.0)
+        )  # (B, d_out)
 
         # Phase-1 improvement 1c: CED-contrastive score -- the similarity
         # structure the CED loss (lam_c > 0) actually shapes, fixing the
@@ -377,6 +436,7 @@ class VerifierModel(nn.Module):
             "s_contrast": s_contrast,
             "anchor_logits": anchor_logits,
             "target": target_all[:, 0, :, :],
+            "window_mask": cand_mask.to(param_device),  # (B, W) valid candidate frames
             # Reuse the prediction that produced r_a: recomputing here would
             # detach L_pred from the very residual that Mode B scores (and
             # waste a forward pass; with dropout > 0 the two would differ).
@@ -387,7 +447,10 @@ class VerifierModel(nn.Module):
             "neg_embs": e_h_nm.unsqueeze(1),  # (B, 1, d_out): K=1 hard negative
         }
         if self.disc_head is not None:
-            z_w_pooled = target_all[:, 0, :, :].mean(dim=1)  # (B, d_model)
+            z_w_pooled = (
+                (target_all[:, 0, :, :] * cand_mask.to(dtype=target_all.dtype).unsqueeze(-1)).sum(dim=1)
+                / cand_mask.sum(dim=1, keepdim=True).to(dtype=target_all.dtype).clamp_min(1.0)
+            )  # (B, d_model)
             x = torch.cat([z_w_pooled, e_h_pos, e_h_nm, e_h_pos - e_h_nm], dim=-1)
             disc_logit = self.disc_head(x).squeeze(-1)  # (B,)
             out["disc_logit"] = disc_logit
@@ -545,6 +608,7 @@ def train_verifier(
                 presence_labels=presence_label,
                 disc_logit=outputs.get("disc_logit"),
                 lam_disc=config.lam_disc,
+                window_mask=outputs.get("window_mask"),
             )
         optimizer.zero_grad(set_to_none=True)
         loss.backward()

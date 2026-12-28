@@ -15,19 +15,35 @@ import torch
 import torch.nn.functional as F
 
 
-def prediction_loss(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+def prediction_loss(
+    pred: torch.Tensor,
+    target: torch.Tensor,
+    window_mask: torch.Tensor | None = None,
+) -> torch.Tensor:
     """MSE between predicted and target window latents.
 
     Args:
         pred: (B, W, d) predicted latents.
         target: (B, W, d) ground-truth latents (stop-grad applied by caller).
+        window_mask: Optional (B, W) bool mask of VALID positions (per-item
+            windows padded to the batch max in ``VerifierModel.score``).
+            Padded positions are excluded from the mean; ``None`` means
+            every position is valid (historical behaviour).
 
     Returns:
-        Scalar mean-squared error.
+        Scalar mean-squared error over valid positions only.
     """
     if pred.shape != target.shape:
         raise ValueError(f"shape mismatch: pred {tuple(pred.shape)} vs target {tuple(target.shape)}")
-    return F.mse_loss(pred, target)
+    if window_mask is None:
+        return F.mse_loss(pred, target)
+    if tuple(window_mask.shape) != tuple(pred.shape[:2]):
+        raise ValueError(
+            f"window_mask shape {tuple(window_mask.shape)} != pred (B, W) {tuple(pred.shape[:2])}"
+        )
+    mask = window_mask.to(dtype=pred.dtype).unsqueeze(-1)  # (B, W, 1)
+    denom = mask.sum().clamp_min(1.0)
+    return (((pred - target) ** 2) * mask).sum() / (denom * pred.shape[-1])
 
 
 def window_residual(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
@@ -231,6 +247,7 @@ def verifier_loss(
     presence_labels: torch.Tensor | None = None,
     disc_logit: torch.Tensor | None = None,
     lam_disc: float = 0.0,
+    window_mask: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Combine verifier losses.
 
@@ -259,11 +276,14 @@ def verifier_loss(
             (Phase-1 improvement 1b); trained with BCE when ``lam_disc > 0``
             and ``presence_labels`` is given.
         lam_disc: Discriminative-head BCE weight (0 disables).
+        window_mask: Optional (B, W) valid-position mask for the padded
+            window in ``pred``/``target``; padded positions are excluded
+            from L_pred (see :func:`prediction_loss`).
 
     Returns:
         Tuple (total_loss, parts) where parts holds detached float components.
     """
-    l_pred = prediction_loss(pred, target)
+    l_pred = prediction_loss(pred, target, window_mask=window_mask)
     l_margin = margin_loss(presence_score, margin)
     if presence_labels is not None:
         # label-aware margin: flip the hinge direction for absent-type

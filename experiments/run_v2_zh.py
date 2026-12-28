@@ -84,6 +84,7 @@ from run_v2_core import (
     _gate_summary,
     _pooled_wer_boot_split,
     _reliability_bins,
+    _utt_deploy_threshold,
     _utt_rows,
     _write_gate_csv,
     injection_lists,
@@ -98,7 +99,6 @@ from whisper_asr import WhisperASR
 
 from jepa_bias.data.hotwords import distractor_sampling
 from jepa_bias.eval.e2e_eval import edit_distance
-from jepa_bias.eval.recalibration import rank_threshold, strict_feasibility
 from jepa_bias.models.calibrator import CalibratedGate, GateConfig, IsotonicCalibrator
 from jepa_bias.training.train_verifier import VerifierConfig, load_checkpoint
 from zh_lang import ZH_FRAMES_PER_SYLLABLE, ZH_MS_PER_SYLLABLE
@@ -683,59 +683,6 @@ def fit_all_gates_zh(ctx: dict, target_fprs: tuple, ns: tuple = UTT_CAL_NS) -> d
     return gates
 
 
-def _utt_deploy_threshold(stat: np.ndarray, labels: np.ndarray,
-                          deploy_fpr: float) -> tuple[float, dict]:
-    """Resolve the deployment threshold for one utt-level calibration split.
-
-    Strict rule (:func:`pivot_protocol.threshold_at_fpr`: smallest unique-score
-    threshold with calibration FPR <= target) whenever it is feasible. When
-    the tie mass at the score ceiling exceeds the target (disc-head
-    saturation pins negatives at the 1.0 ceiling -- ZH utt_n100: 9/400
-    negatives at 1.0 = 2.25% > 1%), NO threshold is feasible and the strict
-    rule returns the inert sentinel ``max+1``: the gate then fires on nothing
-    and the arm's output collapses onto no_gate (the WS3 ZH bug). Fall back
-    to the documented ceiling-aware rank rule
-    (:func:`jepa_bias.eval.recalibration.rank_threshold`, Phase-4 discipline):
-    threshold at the ``k = ceil(target*n_neg)``-th highest calibration
-    negative; ties fire together, so the achieved FPR can exceed the target
-    and the overshoot is reported, never hidden.
-
-    Args:
-        stat: Finite utt-max statistics of the calibration split.
-        labels: 0/1 labels aligned with stat (1 = present).
-        deploy_fpr: Deployment target false-accept rate.
-
-    Returns:
-        Tuple (threshold, meta); meta records the rule used plus achieved
-        calibration tpr/fpr and (for the rank fallback) k / tie mass /
-        overshoot, for artifact reporting.
-    """
-    feas = strict_feasibility(stat, labels, deploy_fpr)
-    if feas["strict_feasible"]:
-        t, tpr, fpr = pp.threshold_at_fpr(stat, labels, deploy_fpr)
-        return float(t), {"rule": "strict", "threshold": float(t),
-                          "tpr": float(tpr), "fpr": float(fpr),
-                          "target_fpr": float(deploy_fpr), "overshoot": None}
-    rk = rank_threshold(stat, labels, deploy_fpr)
-    if rk["threshold"] is None:  # degenerate split (no negatives/positives)
-        t, tpr, fpr = pp.threshold_at_fpr(stat, labels, deploy_fpr)
-        return float(t), {"rule": "strict_degenerate", "threshold": float(t),
-                          "tpr": float(tpr), "fpr": float(fpr),
-                          "target_fpr": float(deploy_fpr), "overshoot": None}
-    t = float(rk["threshold"])
-    log(f"utt gate: strict target-FPR rule infeasible at {deploy_fpr} "
-        f"(ceiling tie mass {feas['tie_mass_frac']:.4f} > target; "
-        f"{feas['negatives_at_ceiling']} negatives at the ceiling); "
-        f"rank fallback thr={t:.8f} cal_tpr={rk['tpr']:.4f} "
-        f"cal_fpr={rk['fpr_achieved']:.4f} overshoot={rk['overshoot']:+.4f} "
-        f"(reported as-is)")
-    return t, {"rule": "rank", "threshold": t, "tpr": float(rk["tpr"]),
-               "fpr": float(rk["fpr_achieved"]),
-               "target_fpr": float(deploy_fpr), "k": rk["k"],
-               "overshoot": float(rk["overshoot"]),
-               "tie_mass_frac": feas["tie_mass_frac"]}
-
-
 def compute_gate_thresholds_zh(ctx: dict, deploy_fpr: float = DEPLOY_FPR,
                                ns: tuple = UTT_CAL_NS) -> dict:
     """Resolve every arm's deployment threshold from the zh calibration blobs.
@@ -747,7 +694,9 @@ def compute_gate_thresholds_zh(ctx: dict, deploy_fpr: float = DEPLOY_FPR,
     target-FPR quantile.
 
     WS3 fix (2026-12-26): utt thresholds resolve through
-    :func:`_utt_deploy_threshold` -- the strict target-FPR rule whenever it
+    :func:`run_v2_core._utt_deploy_threshold` (shared with EN since the
+    Wave-1 F-2 port; previously a zh-local copy) -- the strict target-FPR
+    rule whenever it
     is feasible (bit-identical to ``pivot_protocol.threshold_at_fpr``), with
     the documented ceiling-aware rank fallback
     (``jepa_bias.eval.recalibration.rank_threshold``, Phase-4 discipline)
