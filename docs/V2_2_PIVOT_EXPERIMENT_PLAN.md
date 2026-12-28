@@ -632,8 +632,19 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       verdict computed strings、pending markers ×11、nan leaks 0；server builder md5 == local；
       scp 回本地 mirror＋commit 於此）；paper prose＝docs/PAPER_ANALYSIS_SCALING_REPRESENTATION.md
       （260 行——every number artifact-traceable 或 notes-cited inline）。
-- [ ] D4.4 Plan 打勾＋誠實邊界總結（Phase 3——待 Agent A 夜間 runs＋Agent C/D 結果；server git
-      catch-up 亦延至該輪）
+- [x] D4.4 Plan 打勾＋誠實邊界總結
+      ——完成（Edith final round、0978972）：§H verdict flip PLATEAU→HOLDS via registered
+      harness OR-branch（computed in code、artifact call_partial cross-checked）；H.3 init
+      interaction（S +0.0034 → M +0.0015 → L −0.0037）；H.4b compute-matched pretrain
+      telemetry；H.5 L-cell flip paragraph；§I.9 Agent C wave；§J new Agent D wave；paper md
+      verdict update（+225/−102）。Rebuilt REPORT_V2_FINAL.html 1,863,121 B（pending cells
+      resolved、nan leaks 0——pending-cell grep hit = CSS class def only）。誠實邊界總結：
+      single-seed harness cells（3-seed replication recommended）；item-level gate2 FLAT；
+      L pretrain b1024 OOM boundary；harness L-cell 4h17m replication cost；n0/word/car
+      identical-gates flag；diffuse-nuisance diagnosis（no cheap lever）；conformal
+      exchangeability binding；stored-prob censoring（logits wiring deferred）。Source-code
+      validity audit in flight（deleg_2d15c90e、5 workstreams）——findings may trigger a
+      correction round before paper content selection。
 
 ### 排程（使用者指示 2026-12-28：報告整合先做、follow-up 實驗都做、mid-layer readout 做、
 ### plan 剩餘全做、cron 殺掉）
