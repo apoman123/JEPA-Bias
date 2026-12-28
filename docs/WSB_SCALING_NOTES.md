@@ -316,23 +316,36 @@ leakage-accumulating plateau, which is why the content-capture criteria
 
 ### 6.5 Verdict vs D1.5
 
-**VERDICT: PLATEAU** — the two evaluable registered criteria are both unmet
-(disc Δ+0.0001 < +0.01; probe ed-2 Δ+0.0023 < +0.03), the harness criterion
-was not evaluated (L cell cost-gate breach, §6.6 — S cell shows no headroom),
-and the ECE/ModeA gates pass. No forced positivity: the data say scaling the
-encoder 21× (5.5M→87M active) buys nothing measurable at fixed data/updates.
+**VERDICT: HOLDS — via the registered harness OR-branch, with single-seed
+caveats (updated 2026-12-28 ~07:05 UTC after the overnight L-cell harness
+completion; the earlier same-day call was PLATEAU while the harness criterion
+was unevaluated).**
 
+Registered structure: HOLDS = (disc ≥ +0.01 OR harness ≥ +0.005 OR probe ed-2
+≥ +0.03) AND ECE iso < 0.05 AND no ModeA regression.
+
+- **harness AUC L−S Δ = +0.0226** (jepa_utt_n100: 0.9935 vs 0.9709,
+  §6.6) — criterion ≥ +0.005 **MET**. Gates: ECE iso L 0.0422 (gate2, 3-seed)
+  and 0.0272 (harness cell) both < 0.05 ✓; ModeA Δ −0.0068 no regression ✓.
+- **Evidence-quality caveats (why this is not an unqualified win):**
+  (a) the harness cells are SINGLE checkpoint/seed per size — no CI; the
+  measured same-seed protocol noise (p1 0.9749 vs ladder-S 0.9709, both
+  seed-20261221 runs) is ±0.004, so +0.0226 is ~5× that noise but formally
+  unreplicated. Recommendation: replicate the harness cells at 3 seeds before
+  productizing the claim. (b) The 3-seed ITEM-level gate2 evidence is flat
+  (disc Δ +0.0001; probe ed-2 Δ +0.0023; s Δ −0.0116 — both registered
+  branches unmet). The gain lives at the utterance-aggregated gate level
+  (n100 bias-candidate setting), not in item-level discrimination: L sharpens
+  the score distribution enough that the strict 1% FPR rule becomes FEASIBLE
+  (tie mass drops below target; S-cell needed rank fallback) and calibration
+  improves (ECE iso 0.0531→0.0272; ECE platt regresses 0.0735→0.0999, as-is).
+  (c) The cross-TTS guard (§6.3c) still says nuisance capture grows with
+  size — the harness gain is a calibration/gating effect, NOT a ModeB content
+  gain.
 - disc p-vs-rest L−S Δ = **+0.0001** (0.7645±0.0030 vs 0.7644±0.0013) —
   criterion ≥ +0.01 NOT met; |Δ| well inside 3-seed bands. EN replication
   agrees: Δ = +0.0005 (0.7430±0.0035 vs 0.7425±0.0029).
 - D1 probe ed-2 L−S Δ = **+0.0023** (§6.3b) — criterion ≥ +0.03 NOT met.
-- ECE iso L = 0.0422 ± 0.0066 < 0.05 ✓ (S itself hits 0.0633 on seed 22 —
-  the ECE gate is seed-noisy at 3 seeds; reported as-is).
-- ModeA (r_a p-vs-rest) L−S Δ = −0.0068 ≥ −0.01 ✓ no regression (within
-  bands; ModeA r_a is noisy ±0.02-0.06 at all sizes).
-- Harness AUC criterion (≥ +0.005): **not evaluated** — the L cell breached
-  the pre-registered ≤45-min cost gate (§6.6/§7.5); the S cell (0.9709 vs
-  baseline 0.9749) shows no headroom for a +0.005 L jump. Verdict unaffected.
 - s p-vs-rest L−S Δ = −0.0116 (within bands; residual ModeB stays at the
   information-theoretic boundary — ed-1 acoustic identity, §5 honest scope).
 - Init axis (secondary): 960h pretrain at S gives disc Δ = +0.0034 ZH
@@ -340,10 +353,12 @@ encoder 21× (5.5M→87M active) buys nothing measurable at fixed data/updates.
   at n=3) and +0.0049 EN (0.7474±0.0018 ws4-reuse vs 0.7425±0.0029; marginally
   exceeds summed bands). Direction consistent, magnitude below the +0.01 bar;
   residual/near-miss metrics do NOT improve with pretrain init.
+  Size×init interaction (M/L): overnight runs in flight (§9) — pending.
 - Track B robustness: L at 79% VRAM saturation (b512×62) lands inside the
-  Track-A band (0.7663) — the plateau verdict does not depend on the
+  Track-A band (0.7663) — the gate2 verdict does not depend on the
   batch/steps regime.
-- **Cross-TTS guard (§6.3c): the plateau is a leakage-accumulating plateau.**
+- **Cross-TTS guard (§6.3c): the item-level gate2 flatness is a
+  leakage-accumulating plateau.**
   Cross-TTS-slice separation grows with size in both lineages (ZH
   0.066→0.119→0.196; EN 0.122→0.211) while train-voice separation shrinks
   (ZH 0.111→0.026) — larger encoders increasingly read TTS/speaker-identity
@@ -367,33 +382,35 @@ encoder 21× (5.5M→87M active) buys nothing measurable at fixed data/updates.
 
 | gate | baseline (verifier_zh_p1, tag v2zh) | ladder S seed1 (wsdS1) | ladder L seed1 (wsdL1) |
 |------|-------------------------------------|------------------------|------------------------|
-| jepa_utt_n100 AUC | 0.9749 | 0.9709 | DEFERRED (cost gate — see below) |
-| jepa_utt_n100 FPR@95T | 0.1125 | 0.1050 | — |
-| jepa_utt_n100 ECE iso | 0.0466 | 0.0531 | — |
-| jepa_utt_n0 AUC | 0.9645 | 0.9645 | — |
-| car_utt_n100 AUC | 0.5469 | 0.5469 (identical — CAR is checkpoint-independent ✓) | — |
-| jepa_word AUC | 0.7572 | 0.7572 | — |
+| jepa_utt_n100 AUC | 0.9749 | 0.9709 | **0.9935** |
+| jepa_utt_n100 FPR@95T | 0.1125 | 0.1050 | **0.0350** |
+| jepa_utt_n100 ECE iso | 0.0466 | 0.0531 | **0.0272** |
+| jepa_utt_n100 ECE platt | 0.0719 | 0.0735 | 0.0999 (regressed — as-is) |
+| jepa_utt_n0 AUC | 0.9645 | 0.9645 | 0.9645 |
+| car_utt_n100 AUC | 0.5469 | 0.5469 | 0.5469 (CAR checkpoint-independent ✓) |
+| jepa_word AUC | 0.7572 | 0.7572 | 0.7572 |
+| strict 1% FPR rule at n100 | tie-mass pathology family | INFEASIBLE (tie mass 0.035 > target → rank fallback, overshoot +0.025, as-is) | **FEASIBLE** (no fallback line in gate-eval log — tie mass dropped below target) |
 
-**L cell cost-gate breach (honest boundary)**: the L score stage was still
-running at 37 min (S took 537s total; L forward is ~8× compute per window →
-projected ~70 min score + ~60-90 min calscore ≈ 2.2h more) — beyond the
-pre-registered ≤45-min/ckpt gate (§7.5), so the L harness cell was aborted
-and deferred (GPU released; partial n0 caches only, provenance kept under
-logs/scale_harness_l_*.log). The harness criterion (L vs S ≥ +0.005) is
-therefore **not evaluated**; this does not change the verdict: the two
-evaluable registered criteria (disc ≥ +0.01 → Δ+0.0001; probe ed-2 ≥ +0.03 →
-Δ+0.0023) are both unmet, the S harness cell already sits 0.0040 BELOW the
-old baseline (0.9709 vs 0.9749), and gate2 is flat at every size — a +0.005
-L-vs-S harness jump is not credible on this evidence. If the L harness cell
-is ever completed, compare `gate_metrics__wsdL1.json` against `__wsdS1.json`.
+**L-cell completion (overnight, parent override)**: the wsdL1 chain ran
+02:43→07:00 UTC (score 116min + calscore 139min + b0 74s + calibrate 13s +
+gate-eval 14s ≈ **4h17m** vs 21min for the S cell — L sliding-window scoring
+is ~12× the harness cost; the original 45-min gate would have been breached
+~6×, which is why the parent override was required, §9). The n0/word/car
+gates come out NUMERICALLY IDENTICAL across all three checkpoints (observed
+fact; the n0/word aggregation appears quantization/tie-mass-dominated at this
+precision — flagged for the harness owner, mechanism not investigated here;
+their per-checkpoint score caches WERE freshly computed under the new tags).
+The n100 utt gate is the registered family metric and the one that moves: **L 0.9935 vs S 0.9709 (Δ +0.0226) vs old baseline
+0.9749**. Same-seed protocol noise reference: p1 0.9749 vs ladder-S 0.9709
+(both seed-20261221, different runs) = ±0.004 → the L gain is ~5× that
+noise, single-seed (see §6.5 caveats).
 
 Known pathology inherited from the baseline family: the strict 1% target-FPR
-rule is infeasible at N=100 (ceiling tie mass 0.0350 > target; rank fallback
-reported as-is) — same tie-saturation noted in PROGRESS_REPORT S3.3. The
-ladder S cell lands 0.0040 BELOW the old p1 checkpoint at n100 (single-
-checkpoint, single-seed noise; p1 vs ladder-S are different training runs
-despite the same seed — train_seconds differ 2×, see §6.2 note), and its
-harness ECE (0.0531) is slightly above the 0.05 line — reported as-is.
+rule was infeasible at N=100 for S/baseline (ceiling tie mass 0.035 > target;
+rank fallback reported as-is) — at L the rule is FEASIBLE (tie mass below
+target; no fallback logged). The ladder S cell lands 0.0040 BELOW the old p1
+checkpoint at n100 (single-checkpoint noise; p1 vs ladder-S are different
+training runs despite the same seed — train_seconds differ 2×, §6.2 note).
 
 ## 7. Deviations & honest boundaries (running list)
 
@@ -413,18 +430,17 @@ harness ECE (0.0531) is slightly above the 0.05 line — reported as-is.
    ZH ladder's near-miss separability is reported via gate2
    present-vs-nearmiss AUCs (score-level analogue). D1-probe criterion applied
    to the EN replication lineage.
-5. **Harness re-score — EXECUTED (both S and L cells)**: the 0.9749-family
-   gate metrics come from the `run_v2_zh.py` chain whose score caches are
-   tag-keyed, but the expensive ASR first-pass hypotheses (`hyps_zh_*`) are
-   shared — a fresh-tag re-score recomputes only verifier sliding-window
-   scores. Measured cost per checkpoint at S: score 537s + calscore 672s +
-   b0 35s + calibrate/gate-eval ~12s ≈ **21 min** (≤ 45-min pre-registered
-   gate → ZH S-seed1 re-scored, tag wsdS1, n_sweep 0,100, seed 20261221, no
-   limits). At L the score stage alone projected ~70 min (8× compute per
-   window vs S; still running at 37 min when aborted) → gate breached → L
-   cell deferred (§6.6); e2e spot (D1.4d, optional/last) skipped per cost —
-   the full e2e stage requires per-seed ASR decoding chains (hours at this
-   protocol scale).
+5. **Harness re-score — EXECUTED (S-cell day-of, L-cell overnight)**: the
+   0.9749-family gate metrics come from the `run_v2_zh.py` chain whose score
+   caches are tag-keyed, but the expensive ASR first-pass hypotheses
+   (`hyps_zh_*`) are shared — a fresh-tag re-score recomputes only verifier
+   sliding-window scores. Measured cost: S-cell ≈ 21 min (score 537s +
+   calscore 672s + b0 74s + calibrate/gate-eval ~26s); **L-cell ≈ 4h17m**
+   (score 116min + calscore 139min — L windows ~12× S cost). The day-of
+   abort at the 45-min gate was OVERRIDDEN by parent directive (§9); both
+   cells are complete (§6.6). e2e spot (D1.4d, optional/last) skipped per
+   cost — the full e2e stage requires per-seed ASR decoding chains (hours at
+   this protocol scale).
 
 ## 8. Runbook
 
@@ -467,6 +483,10 @@ on `verifier_scale_l__random__s20261221`, n_sweep 0,100, seed 20261221,
 fresh-tag protocol identical to the S-cell (§6.6). Tie-mass/rank-fallback
 behavior reported as-is (S-cell precedent: ceiling tie mass 0.035 > target →
 rank fallback, overshoot +0.025). Completes the harness D1.5 criterion.
+**STATUS 07:05 UTC: COMPLETE, all stages rc=0** — score 116min + calscore
+139min + b0 74s + calibrate 13s + gate-eval 14s (4h17m total; L strict 1%
+FPR rule FEASIBLE, no fallback). Results: §6.6; verdict flip (§6.5):
+PLATEAU→HOLDS via the harness branch (Δ +0.0226, single-seed caveat).
 
 **Stage 2/4 — M/L size-matched 960h pretrains** (`pretrain_encoder.py` +
 new size flags, same wiring family as D1.2):

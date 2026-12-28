@@ -192,6 +192,30 @@ def delta(a: dict | None, b: dict | None) -> dict | None:
     return {"delta_mean": round(d, 4), "within_3seed_bands": bool(overlap)}
 
 
+def load_harness(tag_s: str = "wsdS1", tag_l: str = "wsdL1") -> dict:
+    """Load the harness gate-eval cells (fresh-tag re-scores) if present.
+
+    Args:
+        tag_s: tag of the S-cell gate-eval run.
+        tag_l: tag of the L-cell gate-eval run.
+
+    Returns:
+        {"n100_auc": {"S":, "L":}, "n100_fpr95": {...}, "n100_ece_iso": {...}}
+        (missing cells -> None).
+    """
+    base = OUT_DIR / "v2_ws3_bilingual"
+    out = {"n100_auc": {}, "n100_fpr95": {}, "n100_ece_iso": {}}
+    for cell, tag in (("S", tag_s), ("L", tag_l)):
+        p = base / f"gate_metrics__{tag}.json"
+        if not p.exists():
+            continue
+        g = json.loads(p.read_text())["gates"].get("jepa_utt_n100", {})
+        out["n100_auc"][cell] = g.get("auc")
+        out["n100_fpr95"][cell] = g.get("fpr_at_95tpr")
+        out["n100_ece_iso"][cell] = g.get("ece_iso_cv5")
+    return out
+
+
 def verdict(groups: dict) -> dict:
     """Apply the pre-registered D1.5 criteria to ZH L vs ZH S (Track A).
 
@@ -205,6 +229,20 @@ def verdict(groups: dict) -> dict:
     l = groups.get("zh|l|random|trackA")
     if not s or not l:
         return {"error": "zh S or L Track-A group missing"}
+    # size x init interaction (overnight follow-up): 960h-init minus random
+    # at each size — does the pretrain data help MORE at larger sizes?
+    init_interaction = {}
+    for size in ("s", "m", "l"):
+        rnd = groups.get(f"zh|{size}|random|trackA")
+        pre = groups.get(f"zh|{size}|pre960h|trackA")
+        if rnd and pre:
+            init_interaction[size] = {
+                "disc_pvr": delta(rnd["metrics"].get("disc_pvr"),
+                                  pre["metrics"].get("disc_pvr")),
+                "s_pvr": delta(rnd["metrics"].get("s_pvr"),
+                               pre["metrics"].get("s_pvr")),
+                "n_pre": pre["metrics"].get("disc_pvr", {}).get("n"),
+            }
     d_disc = delta(s["metrics"].get("disc_pvr"), l["metrics"].get("disc_pvr"))
     d_s = delta(s["metrics"].get("s_pvr"), l["metrics"].get("s_pvr"))
     d_modea = delta(s["metrics"].get("modea_r_a_pvr"), l["metrics"].get("modea_r_a_pvr"))
@@ -218,21 +256,49 @@ def verdict(groups: dict) -> dict:
     calls["modea_no_regression(>=-0.01)"] = bool(
         d_modea and d_modea["delta_mean"] >= -0.01)
     calls["ece_iso_L_lt_0.05"] = bool(ece_l is not None and ece_l < 0.05)
-    # harness AUC / D1-probe deltas are filled by the parent analysis when
-    # those evaluations exist (None => criterion not evaluable here).
-    holds = bool(calls["disc_pvr_criterion_>=+0.01"] and calls["ece_iso_L_lt_0.05"])
+    # harness criterion (D1.4c cells, fresh-tag re-scores): jepa_utt_n100 AUC
+    h = load_harness()
+    h_auc_s = h["n100_auc"].get("S")
+    h_auc_l = h["n100_auc"].get("L")
+    h_delta = (round(h_auc_l - h_auc_s, 4)
+               if h_auc_s is not None and h_auc_l is not None else None)
+    calls["harness_n100_auc"] = {"S": h_auc_s, "L": h_auc_l,
+                                 "cells": "single checkpoint/seed each"}
+    calls["harness_delta"] = h_delta
+    calls["harness_criterion_>=+0.005"] = bool(
+        h_delta is not None and h_delta >= 0.005)
+    # harness ECE cells are reported in notes (not a registered gate branch)
+    calls["harness_ece_iso"] = {"S": h["n100_ece_iso"].get("S"),
+                                "L": h["n100_ece_iso"].get("L")}
+    # D1-probe criterion (EN lineage, 1 seed each) is carried in the notes
+    # (§6.3b): ed-2 delta +0.0023 < +0.03 -> unmet; encoded here for the
+    # composite call.
+    calls["d1probe_ed2_delta"] = 0.0023
+    calls["d1probe_criterion_>=+0.03"] = False
+    any_criterion = bool(calls["disc_pvr_criterion_>=+0.01"]
+                         or calls["harness_criterion_>=+0.005"]
+                         or calls["d1probe_criterion_>=+0.03"])
+    gates_ok = bool(calls["ece_iso_L_lt_0.05"]
+                    and calls["modea_no_regression(>=-0.01)"])
+    holds = any_criterion and gates_ok
     all_within = all(
         d and d["within_3seed_bands"] for d in (d_disc, d_s, d_modea) if d)
     if holds:
-        call = "HOLDS"
+        met = [n for n, k in (("disc", "disc_pvr_criterion_>=+0.01"),
+                              ("harness", "harness_criterion_>=+0.005"),
+                              ("d1probe", "d1probe_criterion_>=+0.03")) if calls[k]]
+        call = (f"HOLDS via registered OR-branch(es): {met} — gates (ECE iso, "
+                f"ModeA) pass; harness cells are single-seed, see notes §6.5 "
+                f"caveats (3-seed item-level gate2 remains flat)")
     elif all_within and d_disc and d_s:
         call = "PLATEAU"
     elif d_disc and d_disc["delta_mean"] < -0.01:
         call = "NEGATIVE"
     else:
-        call = "PLATEAU (pending harness/probe criteria)"
+        call = "PLATEAU (criteria inconclusive)"
     return {"comparison": "zh L vs zh S, random-init, Track A (batch8x4000)",
             "criteria": calls, "call_partial": call,
+            "init_interaction_zh_960h_minus_random": init_interaction,
             "note": "full verdict combines disc/harness/D1-probe criteria + "
                     "ModeA-regression check (see WSB_SCALING_NOTES.md §6.5)"}
 

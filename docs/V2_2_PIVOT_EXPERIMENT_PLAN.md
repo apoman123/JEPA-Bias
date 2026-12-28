@@ -454,18 +454,23 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       ——【done（scoped）2026-12-28：(a) 全 runs✓；(b) EN S/L random＋960h-init probes✓
       （diagnose_modeb history-config 扩展→M/L checkpoints 可 probe）；(c) harness S-cell
       ✓（21min/ckpt，utt_n100 0.9709 vs baseline 0.9749）；(c-L) 原 45min cost-gate abort
-      → **parent override（overnight window unbound） resumed 02:43 UTC**——wsdL1 chain
-      in flight（notes §9 stage 1），results fold into §6.6；(c-xTTS) cross-TTS guard
-      欄位已自既有 gate2 artifacts 補算（notes §6.3c：sep_xTTS 隨 size 上升、sep_trainV
-      下降——leakage 成長、content 平）；(d) e2e spot skipped per cost（optional/last；
-      ASR 链小时级）；(e) ✓ 每 run history.json（time/VRAM/steps-to-best）＝notes §6.2】
+      → **parent override → overnight COMPLETE 07:00 UTC**（4h17m：score 116min+calscore
+      139min+fast stages；utt_n100 **0.9935**/FPR@95T 0.035/ECE iso 0.0272；strict 1% FPR
+      rule FEASIBLE（tie mass 落below target、無 fallback）；results＝notes §6.6）；
+      (c-xTTS) cross-TTS guard 欄位已自既有 gate2 artifacts 補算（notes §6.3c：sep_xTTS
+      隨 size 上升、sep_trainV 下降——leakage 成長、content 平）；(d) e2e spot skipped
+      per cost（optional/last；ASR 链小时级）；(e) ✓ 每 run history.json（time/VRAM/
+      steps-to-best）＝notes §6.2】
 - [x] D1.5 預註冊判據：scaling 成立＝L vs S：disc p-vs-rest AUC ≥+0.01 OR harness AUC
       ≥+0.005 OR D1 probe ed-2 AUC ≥+0.03，且 ECE iso <0.05 且 ModeA 無回退；plateau＝所有 Δ
       在 3-seed CI 內；negative＝退化。誠實 scope：ModeB ed-1 聲學全等＝資訊論邊界（scaling
       不能修）；ceiling effect（0.9749 已高）如實面對
-      ——【done 2026-12-28：判據已套用（跑前預註冊於 notes §5）→ verdict＝PLATEAU
-      （notes §6.5）：disc Δ+0.0001、probe ed-2 Δ+0.0023、harness 未評估（L cell cost-gate）、
-      ECE 0.0422<0.05✓、ModeA Δ−0.0068 無回退✓】
+      ——【done 2026-12-28：判據已套用（跑前預註冊於 notes §5）→ **verdict＝HOLDS via
+      registered harness OR-branch**（notes §6.5，07:05 UTC 更新）：harness Δ+0.0226≥+0.005 ✓
+      （utt_n100 0.9935 vs 0.9709，single-seed caveat）、ECE iso 0.0422/0.0272<0.05 ✓、
+      ModeA Δ−0.0068 無回退✓；disc Δ+0.0001 與 probe ed-2 Δ+0.0023 兩 branch 未達；
+      item-level 3-seed gate2 仍平——gain 在 utt-aggregated gate/calibration 層，
+      建議 harness cells 3-seed 複刻後才 productize】
 - [x] D1.6 960h 資產盤點：ws4_gate_960h_s20261221-22-23＝**既有的 3-seed verifier runs with
       960h pretrain init**（meta config 核對→若合協議即為 init 軸現成數據點、直接复用）；
       segments_960h 位置定位（pretrain_encoder.py docstring：LibriSpeech rare5k clean segments；
@@ -502,9 +507,10 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
 - [x] D2.4 各級全評估（D1.4）→ scaling curves（size × {gate2 disc AUC、harness AUC、D1 probe
       AUC、ECE、cost}）
       ——【done：outputs/experiments/wsd_scaling_curves.{json,md}（wsd_analyze.py）；
-      gate2 全 family＋cost 全組＋cross-TTS guard 欄；harness＝S-cell（L-cell overnight
-      resumed per notes §9）；D1 probe＝EN S/L；**init-axis-by-size（M/L 960h size-matched
-      pretrain→verifier）overnight in flight**——results fold into curves+notes §6.3/§6.5】
+      gate2 全 family＋cost 全組＋cross-TTS guard 欄＋harness S/L cells（composite
+      verdict 含 harness branch）；D1 probe＝EN S/L；**init-axis-by-size（M/L 960h
+      size-matched pretrain→verifier）overnight in flight（M probe 07:00 UTC 起）**
+      ——results fold into curves+notes §6.3/§6.5】
 - [x] D2.5 解析度軸：最佳 level 上 patch_frames 3→1（RC1）——D1 probe＋gate metrics
       ——【done：plateau→「最佳 level」未定義→S＋L 兩端各 1 seed（zh_s/zh_l__patch1）：
       disc 0.7660/0.7615（band 內）且 wall time 下降（GPU 利用率↑）；notes §6.3】
