@@ -1,25 +1,32 @@
 # Paper analysis material — WS-D scaling ladder + representation analysis
 
 Purpose: prose for the paper's analysis/discussion section (plan §5b D4.3;
-排程 Phase 0, 2026-12-28). Every number traces to a server artifact or a
-cited notes section — no hand-typed or invented values. The report-side
-counterparts are §H (`wsd_scaling_html`) and §I (`wsd_representation_html`)
-in `scripts/ws6_build_final_report.py`, which parse the same artifacts and
-compute the same verdicts in code.
+排程 Phase 0, 2026-12-28; final update round after all experiments
+landed, a083638). Every number traces to a server artifact or a cited
+notes section — no hand-typed or invented values. The report-side
+counterparts are §H (`wsd_scaling_html`), §I
+(`wsd_representation_html`) and §J (`d_wave_html`) in
+`scripts/ws6_build_final_report.py`, which parse the same artifacts
+and compute the same verdicts in code.
 
 Sources: `docs/WSB_SCALING_NOTES.md` (Agent A, WS-D D1/D2),
 `docs/WSB_REPRESENTATION_NOTES.md` (Agent B, WS-D D3),
+`docs/WSB_FOLLOWUP_NOTES.md` (Agent C follow-up wave),
+`docs/WSB_PLAN_REMAINING_NOTES.md` (Agent D plan-remaining wave),
 `docs/archive/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md` (ModeB boundary),
 artifacts under `outputs/experiments/` (`wsd_scaling_curves.json`,
 `wsd_param_table.json`, `diagnose_modeb_wsd_en_*`,
 `v2_ws3_bilingual/gate_metrics__{v2zh,wsdS1,wsdL1}.json`,
+`encoder_pretrain_960h_{m,l}/history.json`,
 `d3_representation/d3_probe_battery_*.json`,
 `d3_representation/d3_attribution_*.json`,
-`d3_representation/d3_anchor_analysis.json`).
+`d3_representation/d3_anchor_analysis.json`,
+`wsb_followup/*.json`, `conformal_threshold/`, `ws2/{zh_ctc,zh_lm,
+lm_beta_en,trie_boost,ctc_firstpass}/`, `wsb_aed/`).
 
 ---
 
-## 1. Scaling: the verdict is PLATEAU — 21× total params buy no measurable gain
+## 1. Scaling: item-level gate2 is flat; the harness OR-branch flips the verdict to HOLDS
 
 **Protocol.** The verifier encoder ladder S (192/4/6) → M (384/6/6) → L
 (768/12/12) holds the predictor pinned at 4 layers (plus a masked
@@ -44,8 +51,8 @@ time; M b1024×31 hits the window-masking guard (documented boundary), the
 b512×62 retry gives 0.7664 (notes §6.3). **The verdict does not depend on
 the batch/steps regime.**
 
-**Result (Track A, 3 seeds mean±std; `wsd_scaling_curves.json`).** ZH disc
-p-vs-rest: S 0.7644±0.0013 → M 0.7646±0.0007 → L 0.7645±0.0030;
+**Item-level evidence (Track A, 3 seeds mean±std; `wsd_scaling_curves.json`).**
+ZH disc p-vs-rest: S 0.7644±0.0013 → M 0.7646±0.0007 → L 0.7645±0.0030;
 **Δ(L−S) = +0.0001** against a pre-registered ≥ +0.01 criterion (notes
 §5) — not met, and |Δ| is well inside the 3-seed bands. EN replication
 agrees: 0.7425±0.0029 → 0.7430±0.0035, Δ +0.0005. The D1 linear-probe
@@ -54,18 +61,28 @@ criterion (ed-2 present-vs-nearmiss, EN lineage, `diagnose_modeb_wsd_*`):
 representation-level near-miss separability does not scale with encoder
 size. Calibration and regression gates pass: ECE iso(L) 0.0422±0.0066
 < 0.05; ModeA r_a Δ(L−S) −0.0068 ≥ −0.01 (no regression; ModeA is noisy
-±0.02–0.06 at all sizes). The harness criterion (≥ +0.005) was not
-evaluated at L within the original session (cost-gate breach, notes
-§6.6/§7.5 — the L score stage projected ~70 min/ckpt vs the ≤45-min
-gate); the harness L-cell is re-running under the parent's cost-gate
-override (notes §9) and is **pending — in flight**. The evaluable S cell
-(`gate_metrics__wsdS1.json`) lands 0.9709 vs the 0.9749-family baseline
-(`gate_metrics__v2zh.json`) — no +0.005 headroom exists at S either
-(ceiling effect), so the verdict is unaffected.
+±0.02–0.06 at all sizes).
 
-**Computed verdict: PLATEAU** — both evaluable registered criteria unmet,
-gates pass, no degradation. No forced positivity: 21× total params (24×
-active) at fixed data/updates buy nothing measurable on this task family.
+**Harness evidence (utterance-aggregated, ZH seed 20261221, fresh tags).**
+The registered harness OR-branch (jepa_utt_n100 AUC Δ L−S ≥ +0.005) IS
+met: L-cell 0.9935 vs S-cell 0.9709, **Δ = +0.0226**; FPR@95T 0.0350 vs
+0.1050; ECE iso 0.0272 vs 0.0531 (both gates pass < 0.05). The strict
+1% FPR rule is FEASIBLE at L (tie mass below target) while infeasible
+at S (tie mass 0.035 → cf4e191 rank fallback, overshoot +0.025, as-is);
+ECE platt regresses at L (0.0999 vs 0.0735 — reported as-is).
+`gate_metrics__wsdL1.json` (overnight chain, 4h17m: score 116min +
+calscore 139min, notes §6.6).
+
+**Computed verdict: HOLDS via the registered harness OR-branch** — with
+two evidence-quality caveats (notes §6.5): (a) the harness cells are
+single checkpoint/seed each (same-seed protocol noise ±0.004 vs
+Δ +0.0226 — ~5× noise but formally unreplicated; 3-seed harness
+replication is recommended before productizing); (b) the 3-seed
+item-level gate2 evidence is flat, so the gain is
+utterance-aggregated gating/calibration, NOT item-level
+discrimination. The n0/word/car gates come out numerically identical
+across all three checkpoints (flagged; mechanism not investigated,
+notes §6.6).
 
 **Init axis (secondary).** 960h-pretrained vs random init at S: ZH
 +0.0034 (0.7644±0.0013 → 0.7678±0.0035; inside combined bands → not
@@ -74,8 +91,19 @@ marginally exceeds summed bands). Direction consistent across lineages,
 magnitude below the +0.01 bar; residual (s) and near-miss metrics do not
 improve with pretrain init (notes §6.3/§6.5). The ZH init uses the
 EN-data-pretrained encoder (cross-lingual — the only asset that exists;
-notes §7.3). M/L size-matched 960h pretrains (compute-matched budget
-rule, notes §9) are **pending — in flight** (overnight stages 2–5).
+notes §7.3). **Size×init interaction (size-matched 960h pretrains,
+compute-matched; overnight)**: S +0.0034 → M +0.0015 (0.7661±0.0027) →
+L −0.0037 (0.7608±0.0037) — a **monotone decline**: the 960h data does
+NOT help more at larger sizes (opposite of the directive's hypothesis;
+all 3-seed bands overlap — suggestive, not conclusive at n=3). The
+pretrains themselves: M b2048, 3036 steps, 79.4 min, 77.9GB = 79.5%
+VRAM, stability PASS (anchor frac 0.969); L b512, 2068 steps, 51.8 min,
+67.5GB = 69%, stability PASS (0.984); L b1024 projected >120GB → OOM
+(untested; b512 is the max candidate; `encoder_pretrain_960h_{m,l}/
+history.json`, notes §9). Side effects as-is: L-pre960h improves ECE iso
+(0.0292 vs 0.0422) and lowers sep_cross_tts (0.126 vs 0.196, noisy);
+pre960h verifier runs train slower (M 308.4 vs 199.8 s, recorded, not
+investigated).
 
 **Resolution axis (D2.5, n=1).** patch_frames 3→1 changes no signal
 within bands at either S (0.7660 vs 0.7644±0.0013) or L (0.7615 vs
@@ -169,8 +197,12 @@ corroborated from the verifier side by the cross-TTS guard, notes §6.3c
 - **Presence DECAYS with depth at M/L**: best presence sits in mid layers
   (M: 0.721–0.731; L: 0.722–0.732) while the LAST layer — which the disc
   head reads — is worse (M L6 0.709–0.726; L L12 0.693–0.702; Δ −0.02…
-  −0.04). Deeper ≠ better readout; a mid-layer-readout probe is in
-  flight (Agent C, plan 排程 Phase 0).
+  −0.04). Deeper ≠ better readout. The follow-up mid-layer readout probe
+  reproduced the probe-level mid win at L (0.7321 vs 0.6921 final,
+  +0.0400; `wsb_midlayer_probe-swap.json`) but the retrained production
+  disc head is layer-robust (mid − final ≤ +0.0027 across all five
+  checkpoints, `wsb_midlayer_heads.json`) — the head MLP absorbs the
+  depth decay. **NOT adopted** (Agent C, follow-up notes §2).
 
 **The lever is representation engineering, not scale.** Bigger encoders
 keep MORE nuisance and buy NO content — the plateau is a
@@ -201,21 +233,30 @@ metric (notes §5 recommendation 5).
    the road is linguistic-context disambiguation (the v1.5 pivot), not a
    bigger encoder. No layer, no extra steps (8k), no bigger anchor, no
    bigger model moves it.
-2. **Ceiling effect** on the harness criterion: the baseline family sits
-   at 0.9749 (jepa_utt_n100 AUC) — a +0.005 L-vs-S jump is not credible
-   on this evidence (notes §6.6).
-3. **Calibration risk on the residual score s**: the disc head's presence
-   decision is voice-invariant (EN disc AUC train-voices 0.7453 vs
-   cross-TTS 0.7445, Δ −0.0008; ZH 0.7535 vs 0.7947) even though the
-   representation encodes voice/backend heavily — but mean s varies by
-   voice (EN −0.112…+0.005; ZH −0.074…+0.045; notes §2.4: ±0.06–0.11) →
-   per-voice calibration/offset handling for any s-based gating is in
-   flight (Agent C, plan 排程 Phase 0). Nuisance suppression happens at
-   the HEAD, not in z — so the priority fixes are (a) per-voice s
-   calibration and (b) hard near-miss negatives through the head;
-   nuisance-subspace projection / GRL only if still pursued, with the
-   registered criterion (content drop ≤0.02 while nuisance drops ≥0.15;
-   notes §7).
+2. **The harness gain is utterance-aggregated gating/calibration, not
+   item-level discrimination.** The 3-seed gate2 evidence is flat
+   (disc Δ +0.0001; probe ed-2 Δ +0.0023 — both registered criteria
+   unmet), and the harness cells are single checkpoint/seed (same-seed
+   protocol noise ±0.004 vs Δ +0.0226 — ~5× noise but formally
+   unreplicated; notes §6.5). 3-seed harness replication at L (4h17m per
+   cell) is recommended before productizing the HOLDS claim.
+3. **Calibration risk on the residual score s (landed, marginal).** The
+   disc head's presence decision is voice-invariant (EN disc AUC
+   train-voices 0.7453 vs cross-TTS 0.7445, Δ −0.0008; ZH 0.7535 vs
+   0.7947) even though the representation encodes voice/backend heavily
+   — but mean s varies by voice (EN −0.112…+0.005; ZH −0.074…+0.045)
+   and **31.8% (EN) / 34.9% (ZH) of gate s are exactly 0** (a
+   `z_clip=3.0` saturation artifact in residual_normalize, not a true
+   score mass). Per-voice label-free mean-centering (E1) passes all
+   registered criteria on both languages (sep_all +0.0023/+0.0018, ECE
+   −0.0002/−0.0036; `wsb_voicecal.json`) but sep_cross_tts is
+   structurally invariant and within-voice separation varies 4–30× by
+   voice (distribution *shape*, not location) — valid-but-marginal,
+   not a gate lever while the disc head carries the gate
+   voice-invariantly (follow-up notes §3). Nuisance suppression
+   happens at the HEAD, not in z — and the follow-up wave confirmed
+   that no post-hoc/adversarial lever removes the nuisance code
+   (§6 below).
 4. **Probe-methodology caveats** (notes §6): probe jitter ±0.01
    (unseeded torch init); ZH word-id accuracy uninformative (297
    classes); the ED-pair same-vs-diff probe is confounded (shared TTS
@@ -226,35 +267,85 @@ metric (notes §5 recommendation 5).
    the gate protocol does not exploit; A15 ladder + D1 probes are single
    seed; ZH backend/voice partially confounded (EN all-piper → backend
    probe n/a); en_116h has no disc head (attribution/disc-leakage n/a).
-5. **Pending — in flight** (fold-in design: `wsd_scaling_followup.json`
-   + regenerated `wsd_scaling_curves.json`; report §H/§I cells fill
-   without builder changes): harness L-cell metrics at L (overnight
-   stage 1, `gate_metrics__wsdL1.json`), M/L 960h size-matched init axis
-   (stages 2–5), mid-layer readout probe, per-voice s calibration, hard
-   near-miss negatives (Phase 1).
+5. **All Phase-0/2 items landed (a083638).** Remaining (parent decisions,
+   not experiments): 3-seed harness replication at L (recommended;
+   4h17m per cell) and optional harness-level logits wiring so the
+   conformal backing (§6) can be de-saturated retroactively (stored
+   float32 prob artifacts are censored).
 
 ## 5. One-paragraph summary (paper-ready)
 
 Scaling the verifier encoder 21× in total parameters (24× active;
-3.62M→87.29M) at fixed data and updates yields a PLATEAU: disc
-present-vs-rest Δ(L−S) = +0.0001 (criterion ≥ +0.01), EN replication
-+0.0005, linear-probe ed-2 Δ +0.0023 (criterion ≥ +0.03), with
-calibration (ECE iso 0.0422 < 0.05) and no ModeA regression; the verdict
-is robust to the batch/steps regime (VRAM-saturating Track B lands inside
-the Track-A band) and the 960h init axis adds a direction-consistent but
-sub-criterion +0.003–0.005 at S. The representation analysis explains
-why scale is not the lever: the encoder captures content strongly
-(word-identity macro-OvR 0.82–0.85 EN; phoneme 0.71–0.75; background-word
-context 0.67–0.73) AND keeps acoustic nuisance strongly (TTS backend up
-to 0.91; speaker 5-class 0.78–0.86; SNR proxy ρ 0.87–0.95) — captured ≈
-leaked — while across the ladder content capture stays flat and nuisance
-leakage GROWS (speaker-holdout 0.65–0.73 → 0.79–0.81; cross-TTS score
-separation 0.066→0.196 ZH). The disc head is a z_W-only acoustic presence
-detector (occlusion collapses it to chance; e_h interaction blocks carry
-~0 saliency), anchor capacity is inert for gate metrics, and the ModeB
-ed-1 acoustic-identity boundary is information-theoretic — reproduced at
-representation level, with a memorization signature (test below chance,
-train 1.0) at M/L. The lever is representation engineering (per-voice
-calibration of the residual score, hard near-miss negatives through the
-head, mid-layer readout) and linguistic-context disambiguation — not
-scale.
+3.62M→87.29M) at fixed data and updates leaves item-level
+discrimination **flat**: disc present-vs-rest Δ(L−S) = +0.0001
+(criterion ≥ +0.01), EN replication +0.0005, linear-probe ed-2 Δ +0.0023
+(criterion ≥ +0.03), with calibration (ECE iso 0.0422 < 0.05) and no
+ModeA regression. The registered verdict nevertheless flips to **HOLDS**
+via the harness OR-branch: the utterance-aggregated jepa_utt_n100 gate
+jumps +0.0226 at L (0.9935 vs 0.9709; FPR@95T 0.0350; strict 1% FPR
+feasible at L) — a gating/calibration gain, not an item-level one, and
+single-seed (3-seed replication recommended). The representation
+analysis explains why scale is not the lever: the encoder captures
+content strongly (word-identity macro-OvR 0.82–0.85 EN; phoneme
+0.71–0.75; background-word context 0.67–0.73) AND keeps acoustic
+nuisance strongly (TTS backend up to 0.91; speaker 5-class 0.78–0.86;
+SNR proxy ρ 0.87–0.95) — captured ≈ leaked — while across the ladder
+content capture stays flat and nuisance leakage GROWS
+(speaker-holdout 0.65–0.73 → 0.79–0.81; cross-TTS score separation
+0.066→0.196 ZH). The disc head is a z_W-only acoustic presence
+detector (occlusion collapses it to chance; e_h interaction blocks
+carry ~0 saliency), anchor capacity is inert for gate metrics, and
+the ModeB ed-1 acoustic-identity boundary is information-theoretic —
+reproduced at representation level, with a memorization signature
+(test below chance, train 1.0) at M/L, and confirmed training-side
+(hard near-miss negatives leave disc p-vs-nearmiss at chance).
+The lever is representation engineering and linguistic-context
+disambiguation — not scale.
+
+## 6. Follow-up waves: nuisance removal fails; conformal backing; injection versatility (Agent C + D)
+
+**Nuisance removal fails — the nuisance code is diffuse (Agent C,
+`wsb_followup/` artifacts; follow-up notes §3–§7).** Nuisance-subspace
+projection keeps content (max drop 0.0133 ≤ 0.02 bar) but moves nuisance
+by at most 0.019 (speaker) / 0.029 (rank sweep) vs the ≥ 0.15 bar —
+no low-rank subspace to remove. GRL is directionally real at ZH
+(holdout −0.100, backend −0.131 vs production batteries) but short of
+the bar, and ≈ no effect at EN. Contrast stage-1 pair-pulling is too
+weak (cos_same +0.025 EN / −0.024 ZH vs a 0.8 target) and stage-2 disc
+returns to baseline (presence Δ −0.0007/+0.0019). Cross-cutting
+diagnosis: nuisance code is high-dimensional/diffuse — no post-hoc or
+adversarial lever tested here removes it; the head is already
+voice-invariant, so adopting nothing loses nothing. Hard near-miss
+negatives through the head leave disc p-vs-nearmiss at chance
+(0.4928 EN / 0.5021 ZH vs baselines 0.4967 / 0.5288) — the ModeB
+boundary confirmed training-side.
+
+**Conformal backing (Agent D, C3.4).** The tie-mass overshoot is
+replicated exactly from cached calibration blobs (+0.0125 v2zh /
++0.025 wsdS1 at jepa_utt_n100). In prob space, saturation (sigmoid
+float32 tie mass 22–25%) makes the rank rule overshoot catastrophically
+(eval FPR 0.208–0.243 at target 0.01) while conformal/LTT abstain;
+in atomless logit space conformal restores exact control (crossfit5
+FPR 0.0083 ≤ 0.01, both languages) and LTT is more conservative
+(0.0042). The guarantee is conditional on exchangeability: cross-TTS
+stress shows 5× drift on EN p1 (0.0294 voice-shifted vs 0.0058
+same-voice). Citations corrected (LTT arXiv:2110.01052; CRC
+arXiv:2208.02814). Stored prob artifacts are censored — de-saturation
+needs harness-level logits wiring (deferred).
+
+**Injection versatility (Agent D).** zh CTC is unblocked
+(wav2vec2-large-xlsr-53-chinese, char-level CJK 3,439/3,503):
+ctc_score 0.4475 / dvpa_conf 0.43 at N=100, anti-FA 0.0 — ≈
+always_boost's 0.47 at half the anti-FA (spotter strength, not
+language, drives the ceiling). AED-L injection is verified via a
+tgt_word_prj forward hook with no third-party edits: jepa_word_gated
+0.315/FA 0.0 vs always_boost 0.3725/0.0033 vs no_gate 0.265/0.0
+(N=100, zh). LM β=4 is selected interior (EN and zh, anti-inclusive
+criterion) and magnitude-match resolves the 2× artifact (N=0 recall
+0.3375 = always_boost exactly); the zh LM prior down-weights rare
+hotwords (~zero over no_gate at N=100). Prefix-trie boosting is a
+measured null (β=12: 0.42/0.1033 vs unconstrained 0.405/0.0867 —
+high-β FA is ENTRY-driven, not continuation-gating-fixable), and the
+CTC faithful gate is not justified for promotion (recall halved,
+decode-FA already 0). Registry hygiene: X-LANCE demoted Tier-1→Tier-3,
+Le-2021 note fixed, DVPA attribution re-verified.

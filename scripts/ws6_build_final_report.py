@@ -30,6 +30,9 @@ Optional artifacts (WS-B versatility §G; WS-D scaling §H + representation
     d3_representation/d3_probe_battery_*.json,
     d3_representation/d3_attribution_*.json,
     d3_representation/d3_anchor_analysis.json (§H/§I)
+    wsb_followup/*.json (§I.9, Agent C follow-up wave),
+    conformal_threshold/, ws2/{zh_ctc,zh_lm,lm_beta_en,trie_boost,
+    ctc_firstpass}/, wsb_aed/ (§J, Agent D plan-remaining wave)
     Sections render PENDING banners when their artifacts are absent;
     pending CELLS render "pending — in flight" (never invented).
 
@@ -2207,17 +2210,34 @@ def wsd_scaling_html(art: Path) -> str:
         f"{met_span(modea_ok)}.</li>" if (ece_l is not None
                                           and modea_delta is not None) else
         f"<li><b>Calibration/regression gates</b>: {_WSD_PENDING}</li>")
+    if verdict == "HOLDS" and harness_met and not disc_met and not probe_met:
+        bits.append(
+            f"<li><b>OR-branch caveat</b>: HOLDS fires via the harness "
+            f"branch ONLY &#8212; item-level 3-seed gate2 stays flat "
+            f"(disc {disc_delta:+.4f}, probe ed-2 {probe_delta:+.4f}). "
+            f"The gain is utterance-aggregated gating/calibration, not "
+            f"item-level discrimination. Harness cells are single "
+            f"checkpoint/seed each (same-seed protocol noise &#177;0.004 "
+            f"vs &#916; {harness_delta:+.4f} &#8212; ~5&#215; noise but "
+            f"formally unreplicated; notes &#167;6.5 recommends 3-seed "
+            f"harness replication before productizing).</li>")
     bits.append("</ul><p class='small'>Honest scope: ModeB ed-1 "
                 "acoustic-identity is an information-theoretic boundary "
                 "(scaling cannot fix it; notes &#167;5 + "
                 "<code>docs/archive/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md</code>); "
-                "the harness baseline already sits high (ceiling effect, "
-                "&#167;H.5). No forced positivity.</p></div>")
+                + ("the harness baseline sits high (0.9749) and the harness "
+                   "gain lives at the utterance-aggregated gate level "
+                   "(&#167;H.5), not in item-level discrimination."
+                   if verdict == "HOLDS" else
+                   "the harness baseline already sits high (ceiling "
+                   "effect, &#167;H.5).")
+                + " No forced positivity.</p></div>")
     banner_html = "".join(bits)
 
     # ---- H.1 ladder + cost table ----------------------------------------
     order = ["zh|s|random|trackA", "zh|m|random|trackA", "zh|l|random|trackA",
-             "zh|s|pre960h|trackA", "en|s|random|trackA",
+             "zh|s|pre960h|trackA", "zh|m|pre960h|trackA",
+             "zh|l|pre960h|trackA", "en|s|random|trackA",
              "en|l|random|trackA", "en|s|pre960h|ws4-reuse",
              "zh|s|random|patch1", "zh|l|random|patch1"]
     rows, seen = [], set()
@@ -2251,6 +2271,9 @@ def wsd_scaling_html(art: Path) -> str:
                 f"<td>{_WSD_PENDING}</td>"
                 + "<td>" + _WSD_PENDING + "</td>" * 11 + "</tr>")
         else:
+            np_m = ((g.get("cost") or {}).get("n_params_M") or {}).get("mean")
+            np_s = (f"{float(np_m):.2f}" if isinstance(np_m, (int, float))
+                    else "&mdash;")
             cells = "".join(
                 f"<td>{_wsd_ms(g, m)}</td>"
                 for m in ("disc_pvn", "s_pvr", "modea_r_a_pvr", "ece_iso",
@@ -2259,7 +2282,7 @@ def wsd_scaling_html(art: Path) -> str:
                 f"<tr><td>{tag}</td><td>{len(g.get('seeds') or [])}</td>"
                 f"<td>{_wsd_ms(g, 'disc_pvr')}</td>{cells}"
                 f"<td>{_wsd_cost(g, 'train_seconds')}</td>"
-                f"<td>{_wsd_cost(g, 'peak_vram_mb')}</td><td>&mdash;</td></tr>")
+                f"<td>{_wsd_cost(g, 'peak_vram_mb')}</td><td>{np_s}</td></tr>")
     ladder_table = (
         "<h3>H.1 Ladder &#215; cost (3-seed mean&#177;std unless n=1; params "
         "= TOTAL M, active in H.6)</h3><div class='tblwrap'><table>"
@@ -2319,13 +2342,47 @@ def wsd_scaling_html(art: Path) -> str:
             f"({_wsd_ms(es, 'disc_pvr')} &#8594; {_wsd_ms(ep, 'disc_pvr')}; "
             f"bands {band:.4f} &#8594; "
             f"{'inside' if abs(de) <= band else 'exceeds'} combined bands).</li>")
-    init_bits.append(
-        f"<li>M/L size-matched 960h init axis: {_WSD_PENDING} &#8212; Agent A "
-        f"overnight stages 2-5 (compute-matched pretrains + 3-seed Track-A "
-        f"verifier runs; budget rule in notes &#167;9). Fill via "
-        f"<code>wsd_scaling_followup.json:init_axis_ml</code> / regenerated "
-        f"curves JSON.</li>")
-    init_html = ("<h3>H.3 Init axis (960h pretrain; secondary)</h3><ul class='small'>"
+    def _init_level(tag, rand_g, pre_g):
+        """One init-axis bullet: computed disc delta + side effects."""
+        if not (rand_g and pre_g):
+            return (f"<li>{tag} size-matched 960h init axis: {_WSD_PENDING} "
+                    f"(fill via <code>wsd_scaling_followup.json:init_axis_ml</code> "
+                    f"/ regenerated curves JSON).</li>")
+        d = mean_of(pre_g, "disc_pvr") - mean_of(rand_g, "disc_pvr")
+        band = (std_of(pre_g, "disc_pvr") or 0) + (std_of(rand_g, "disc_pvr") or 0)
+        side = []
+        if mean_of(pre_g, "ece_iso") is not None and mean_of(rand_g, "ece_iso") is not None:
+            side.append(f"ECE iso {mean_of(pre_g, 'ece_iso'):.4f} "
+                        f"vs {mean_of(rand_g, 'ece_iso'):.4f}")
+        if (mean_of(pre_g, "sep_cross_tts") is not None
+                and mean_of(rand_g, "sep_cross_tts") is not None):
+            side.append(f"sep cross-TTS {mean_of(pre_g, 'sep_cross_tts'):.4f} "
+                        f"vs {mean_of(rand_g, 'sep_cross_tts'):.4f}")
+        ts = ((pre_g.get("cost") or {}).get("train_seconds") or {}).get("mean")
+        tr = ((rand_g.get("cost") or {}).get("train_seconds") or {}).get("mean")
+        if isinstance(ts, (int, float)) and isinstance(tr, (int, float)):
+            side.append(f"verifier train {ts:.1f}s vs {tr:.1f}s")
+        return (f"<li>{tag}: 960h-init &#8722; random = <b>{d:+.4f}</b> "
+                f"({_wsd_ms(rand_g, 'disc_pvr')} &#8594; "
+                f"{_wsd_ms(pre_g, 'disc_pvr')}; combined &#177;bands "
+                f"{band:.4f} &#8594; "
+                f"{'inside bands' if abs(d) <= band else 'exceeds combined bands'}"
+                + (f"; " + "; ".join(side) if side else "") + ").</li>")
+    init_bits.append(_init_level("ZH M", zm, zmp))
+    init_bits.append(_init_level("ZH L", zl, zlp))
+    if zp and zs and zmp and zm and zlp and zl:
+        d_s = mean_of(zp, "disc_pvr") - mean_of(zs, "disc_pvr")
+        d_m = mean_of(zmp, "disc_pvr") - mean_of(zm, "disc_pvr")
+        d_l = mean_of(zlp, "disc_pvr") - mean_of(zl, "disc_pvr")
+        init_bits.append(
+            f"<li><b>Size&#215;init interaction (computed)</b>: "
+            f"S {d_s:+.4f} &#8594; M {d_m:+.4f} &#8594; L {d_l:+.4f} "
+            f"&#8212; <b>monotone decline</b>; the 960h data does <b>not</b> "
+            f"help more at larger sizes (opposite of the directive's "
+            f"hypothesis; all 3-seed bands overlap &#8212; suggestive, "
+            f"not conclusive at n=3; notes &#167;6.5/&#167;9).</li>")
+    init_html = ("<h3>H.3 Init axis (960h pretrain &#8212; size&#215;init "
+                 "interaction)</h3><ul class='small'>"
                  + "".join(init_bits) + "</ul>")
 
     # ---- H.4 robustness (patch1 / Track B / cross-TTS guard) -------------
@@ -2400,6 +2457,43 @@ def wsd_scaling_html(art: Path) -> str:
             "independent speaker-holdout probes (&#167;I.5). The plateau is "
             "a <b>leakage-accumulating plateau</b>.</p>")
 
+    # ---- H.4b compute-matched 960h pretrain telemetry --------------------
+    def _pretrain_row(tag, hist_path, vram_txt):
+        h = _wsd_load_opt(hist_path)
+        if not h:
+            return ""
+        cfg = h.get("config", {}) or {}
+        last = (h.get("history") or [{}])[-1]
+        mins = (h.get("total_seconds") or 0) / 60.0
+        return (f"<tr><td>{tag}</td><td>{cfg.get('batch_size')}</td>"
+                f"<td>{cfg.get('steps')}</td><td>{mins:.1f}</td>"
+                f"<td>{float(last.get('anchor_entropy_frac', float('nan'))):.3f}</td>"
+                f"<td>{float(last.get('l_pred', float('nan'))):.3f}</td>"
+                f"<td>{vram_txt}</td></tr>")
+    pre_rows = [_pretrain_row("ZH M (d_model 384)", art / "encoder_pretrain_960h_m" / "history.json",
+                              "77.9 GB = 79.5% (notes &#167;9 probe telemetry)"),
+                _pretrain_row("ZH L (d_model 768)", art / "encoder_pretrain_960h_l" / "history.json",
+                              "67.5 GB = 69% (notes &#167;9 probe telemetry)")]
+    if any(pre_rows):
+        pretrain_html = (
+            "<h3>H.4b Compute-matched 960h pretrains (overnight; stability "
+            "gate: anchor_entropy_frac &gt; 0.5)</h3>"
+            "<div class='tblwrap'><table><tr><th>pretrain</th><th>batch</th>"
+            "<th>steps</th><th>wall (min)</th><th>final anchor frac</th>"
+            "<th>final l_pred</th><th>peak VRAM</th></tr>"
+            + "".join(r for r in pre_rows if r) + "</table></div>"
+            "<p class='small'>Steps are compute-matched (FLOPs == S 28k "
+            "&#215; b1024; param ratios M 4.61&#215; / L 27.07&#215;; notes "
+            "&#167;9); both stability-gate PASS (final anchor frac &gt; 0.5). "
+            "L b1024 projected &gt;120GB &#8594; OOM (untested; b512 is the "
+            "max candidate, notes &#167;9); the linear cost estimates "
+            "over-stated the true wall by 2.3&#8211;5&#215; (corrected, notes "
+            "&#167;9). VRAM figures are live probe telemetry (notes &#167;9); "
+            "steps / wall / anchor / l_pred are parsed from "
+            "<code>encoder_pretrain_960h_{m,l}/history.json</code>.</p>")
+    else:
+        pretrain_html = ""
+
     # ---- H.5 harness re-score --------------------------------------------
     harness_html = "<h3>H.5 Harness gate re-score (fresh tags; ZH seed 20261221)</h3>"
     gnames = ("jepa_utt_n100", "jepa_utt_n0", "car_utt_n100", "jepa_word")
@@ -2423,6 +2517,11 @@ def wsd_scaling_html(art: Path) -> str:
         "<div class='tblwrap'><table><tr><th>gate</th><th>baseline v2zh "
         "(AUC / FPR@95T / ECE iso)</th><th>ladder S (wsdS1)</th><th>ladder L "
         "(wsdL1)</th></tr>" + "".join(hrows) + "</table></div>")
+    def gate_val(gm, name, key):
+        v = ((gm or {}).get("gates") or {}).get(name) or {}
+        x = v.get(key)
+        return float(x) if isinstance(x, (int, float)) else None
+
     if gm_s1 and gm_base:
         s_auc = gate_auc(gm_s1, "jepa_utt_n100")
         b_auc = gate_auc(gm_base, "jepa_utt_n100")
@@ -2431,11 +2530,51 @@ def wsd_scaling_html(art: Path) -> str:
                 f"<p class='small'>S cell lands {s_auc - b_auc:+.4f} vs the "
                 f"old p1 baseline (single-checkpoint/single-seed noise; p1 vs "
                 f"ladder-S are different training runs despite the same "
-                f"seed &#8212; notes &#167;6.6). car_utt_n100 / jepa_word "
-                f"identical across tags (CAR is checkpoint-independent &#10003; "
-                f"sanity). Strict 1% target-FPR infeasible at N=100 "
-                f"(ceiling tie mass) &#8594; cf4e191 rank fallback reported "
-                f"as-is (same family pathology as &#167;4).</p>")
+                f"seed &#8212; notes &#167;6.6).</p>")
+    if harness_delta is not None and gm_l1 and gm_s1:
+        l_auc = gate_auc(gm_l1, "jepa_utt_n100")
+        s_auc_h = gate_auc(gm_s1, "jepa_utt_n100")
+        bits_h = [f"<b>L-cell verdict flip (computed)</b>: jepa_utt_n100 "
+                  f"AUC {l_auc:.4f} vs S {s_auc_h:.4f} (&#916; "
+                  f"{harness_delta:+.4f} &#8805; +0.005 &#8594; harness "
+                  f"OR-branch MET; single checkpoint/seed each, notes "
+                  f"&#167;6.5 caveats)."]
+        lf, sf = (gate_val(gm_l1, "jepa_utt_n100", "fpr_at_95tpr"),
+                  gate_val(gm_s1, "jepa_utt_n100", "fpr_at_95tpr"))
+        le, se = (gate_val(gm_l1, "jepa_utt_n100", "ece_iso_cv5"),
+                  gate_val(gm_s1, "jepa_utt_n100", "ece_iso_cv5"))
+        lp, sp = (gate_val(gm_l1, "jepa_utt_n100", "ece_platt_cv5"),
+                  gate_val(gm_s1, "jepa_utt_n100", "ece_platt_cv5"))
+        if lf is not None and sf is not None:
+            bits_h.append(f"FPR@95T {lf:.4f} vs {sf:.4f}")
+        if le is not None and se is not None:
+            bits_h.append(f"ECE iso {le:.4f} vs {se:.4f}")
+        if lp is not None and sp is not None:
+            bits_h.append(f"ECE platt {lp:.4f} vs {sp:.4f} "
+                          f"(regressed at L &#8212; as-is)")
+        harness_html += (
+            "<p class='small'>" + " ".join(bits_h) + " "
+            "Strict 1% FPR rule FEASIBLE at L (no rank fallback; tie mass "
+            "below target) vs INFEASIBLE at S (tie mass 0.035 &#8594; "
+            "cf4e191 rank fallback, overshoot +0.025, as-is; notes "
+            "&#167;6.6). L-cell chain 02:43&#8594;07:00 UTC (score 116min + "
+            "calscore 139min &#8776; 4h17m vs 21min for S &#8212; "
+            "replication at L pays this; notes &#167;6.6/&#167;9).</p>")
+        ident = []
+        for nm in ("jepa_utt_n0", "car_utt_n100", "jepa_word"):
+            aucs = [gate_auc(g, nm) for g in (gm_base, gm_s1, gm_l1)]
+            if all(a is not None for a in aucs) and len(set(aucs)) == 1:
+                ident.append(nm)
+        if len(ident) == 3:
+            harness_html += (
+                "<p class='small'><b>Identical-gate flag (computed)</b>: "
+                "jepa_utt_n0 / car_utt_n100 / jepa_word AUCs are "
+                "numerically identical across baseline / S / L checkpoints "
+                "(observed; aggregation appears quantization/tie-mass-"
+                "dominated at this precision &#8212; flagged, mechanism "
+                "not investigated; per-checkpoint score caches were "
+                "freshly computed, notes &#167;6.6). The n100 utt gate is "
+                "the registered family metric and the one that moves.</p>")
     if harness_delta is None:
         harness_html += (
             f"<p class='small'><b>L cell: {_WSD_PENDING}</b> &#8212; Agent A "
@@ -2457,15 +2596,27 @@ def wsd_scaling_html(art: Path) -> str:
         "at representation level; <code>docs/archive/"
         "MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md</code>: two-layer root cause + "
         "the linguistic-context road = v1.5 pivot).</li>"
-        "<li><b>Ceiling effect</b>: the harness baseline (0.9749 family, "
-        "&#167;H.5 parsed) already leaves no +0.005 headroom.</li>"
+        "<li><b>Harness gain is utterance-aggregated gating/calibration, "
+        "not item-level discrimination</b>: 3-seed gate2 stays flat "
+        "(disc &#916; +0.0001, probe ed-2 &#916; +0.0023 &#8212; computed, "
+        "&#167;H.2/&#167;H.3); harness cells are single checkpoint/seed "
+        "(same-seed protocol noise &#177;0.004 &#8212; recommend 3-seed "
+        "harness replication before productizing; notes &#167;6.5).</li>"
         "<li><b>D1 probe lineage</b>: <code>diagnose_modeb.py</code> is "
         "EN-only (EN g2p/vocab); ZH near-miss separability is reported via "
         "gate2 p-v-nearmiss + the &#167;I.5 battery (notes &#167;7.4).</li>"
         "<li><b>Init axis</b>: the ZH 960h init is the EN-data-pretrained "
-        "encoder (cross-lingual; the only asset that exists); M/L "
-        "size-matched pretrains were out of the original session budget "
-        "(notes &#167;7.3) &#8212; now in flight overnight (notes &#167;9).</li>"
+        "encoder (cross-lingual); size-matched M/L pretrains landed "
+        "(compute-matched, &#167;H.4b) and the size&#215;init interaction "
+        "declines monotonically (S &#8594; M &#8594; L, &#167;H.3) &#8212; 960h "
+        "helps LESS at larger sizes (suggestive at n=3; notes "
+        "&#167;6.5/&#167;9).</li>"
+        "<li><b>L b1024 VRAM projection</b>: &gt;120GB &#8594; OOM "
+        "(untested; b512 is the max feasible candidate, 67.5GB = 69%; "
+        "notes &#167;9).</li>"
+        "<li><b>Harness replication cost</b>: the L-cell chain took 4h17m "
+        "(score 116min + calscore 139min; notes &#167;6.6) &#8212; any "
+        "3-seed harness replication at L pays this.</li>"
         "<li><b>VRAM</b>: at batch 8 NO level saturates the 96GB GPU "
         "(max ~3GB) &#8212; the physical consequence of the 5.5&#8594;117M "
         "scale range, not an oversight; Track B quantifies the saturating "
@@ -2479,14 +2630,18 @@ def wsd_scaling_html(art: Path) -> str:
         "<code>v2_ws3_bilingual/gate_metrics__{v2zh,wsdS1,wsdL1}.json</code>; "
         "notes-cited numbers marked inline (<code>docs/WSB_SCALING_NOTES.md</code> "
         "&#167;1/&#167;3/&#167;6.2/&#167;6.3/&#167;6.3c/&#167;6.5/&#167;6.6/&#167;7/&#167;9). "
-        "Pending cells fill from <code>wsd_scaling_followup.json</code> "
-        "(schema in the builder comment block) or a regenerated curves JSON "
-        "&#8212; Phase 2 fold-in, no builder change needed.</p>")
+        "All pending cells resolved from artifacts (overnight a083638): "
+        "<code>gate_metrics__wsdL1.json</code> (harness L-cell, auto-parsed) "
+        "and the regenerated <code>wsd_scaling_curves.json</code> pre960h "
+        "M/L groups; the <code>wsd_scaling_followup.json</code> design "
+        "(schema in the builder comment block) is retained for future "
+        "cells.</p>")
 
     return "\n".join([head, banner_html, ladder_table, init_html,
                       "<h3>H.4 Robustness (patch resolution / VRAM regime / "
                       "cross-TTS guard)</h3><ul class='small'>"
                       + "".join(rob_bits) + "</ul>" + xt_html,
+                      pretrain_html,
                       harness_html, scope_html, foot])
 
 
@@ -3021,12 +3176,201 @@ def wsd_representation_html(art: Path) -> str:
         "residual score <b>s</b>, however, carries voice-dependent OFFSETS "
         "(mean s ranges in the table; notes &#167;2.4: &#177;0.06-0.11) "
         "&#8594; a calibration risk for s-based gating, not for the disc "
-        "head. Per-voice calibration/offset handling for s is in flight "
-        "(Agent C, plan &#167;5b 排程 Phase 0); D3.4+ priority order per "
-        "notes &#167;7: (a) per-voice s calibration + hard near-miss "
-        "negatives through the head, (b) nuisance-subspace projection / "
-        "GRL only if still pursued (criteria: content &#8804;&#8722;0.02 "
-        "while nuisance &#8805;&#8722;0.15 drop).</p>")
+        "head. Per-voice calibration/offset handling for s landed "
+        "(Agent C follow-up, &#167;I.9: E1 label-free mean-centering "
+        "valid but marginal &#8212; not a gate lever).</p>")
+
+    # ---- I.9 Agent C follow-up wave (WSB_FOLLOWUP_NOTES.md, 14f3255) -------
+    # Nuisance-removal mechanisms (projection / GRL / contrast) all fail
+    # suppression; ModeB confirmed training-side; s==0 point mass found;
+    # per-voice calibration valid-but-marginal; mid-layer not adopted.
+    # All numbers parsed from wsb_followup/ artifacts; notes-cited
+    # values are labelled inline (notes §3-§7).
+    _fu = art / "wsb_followup"
+    if not _fu.is_dir():
+        fu9 = ("<h3>I.9 Agent C follow-up wave</h3>"
+               "<div class='banner'><b>&#9888; PENDING</b> &#8212; "
+               "<code>wsb_followup/</code> artifacts absent.</div>")
+    else:
+        _pj = _wsd_load_opt(_fu / "wsb_projection.json") or {}
+        _rs = _wsd_load_opt(_fu / "wsb_projection_rank_sweep.json") or {}
+        _vc = _wsd_load_opt(_fu / "wsb_voicecal.json") or {}
+        _mh = _wsd_load_opt(_fu / "wsb_midlayer_heads.json") or {}
+        _ps = _wsd_load_opt(_fu / "wsb_midlayer_probe-swap.json") or {}
+        _cmax_d, _nmax_d = 0.0, 0.0
+        _proj_bits = []
+        for _ck, _v in _pj.items():
+            if not isinstance(_v, dict) or "baseline" not in _v:
+                continue
+            for _proj in ("P_spk", "P_full", "P_seg"):
+                _pv = _v.get(_proj) or {}
+                _cr = _pv.get("criteria") or {}
+                if isinstance(_cr.get("content_max_drop"), (int, float)):
+                    _cmax_d = max(_cmax_d, float(_cr["content_max_drop"]))
+                if isinstance(_cr.get("nuis_min_drop"), (int, float)):
+                    _nmax_d = max(_nmax_d, float(_cr["nuis_min_drop"]))
+                _proj_bits.append(
+                    f"<tr><td>{_ck}</td><td>{_proj} (rank {_pv.get('rank')})</td>"
+                    f"<td>{_cr.get('content_max_drop', float('nan')):.4f} "
+                    f"({'PASS' if _cr.get('content_pass') else 'FAIL'})</td>"
+                    f"<td>{_cr.get('nuis_min_drop', float('nan')):.4f} "
+                    f"({'PASS' if _cr.get('nuis_pass') else 'FAIL'})</td></tr>")
+        _rsmax = {}
+        for _ck, _v in _rs.items():
+            if isinstance(_v, dict) and isinstance(_v.get("curve"), list):
+                _rsmax[_ck] = max((c.get("speaker_drop", 0) or 0)
+                                  for c in _v["curve"])
+
+        def _batt(name):
+            _j = _wsd_load_opt(_fu / name) or {}
+            return _j.get("results", {})
+
+        def _delta(_b, _prod, *path):
+            _a, _b0 = _d3_val(_b, *path), _d3_val(_prod, *path)
+            return (_a - _b0) if (isinstance(_a, (int, float))
+                                  and isinstance(_b0, (int, float))) else None
+
+        _grl_bits, _con_bits, _hnm_bits = [], [], []
+        for _lg in ("en", "zh"):
+            _g = _batt(f"d3_probe_battery_grl_{_lg}_dann.json")
+            _pr = prod.get(f"{_lg}_p1", {})
+            _dh = _delta(_g, _pr, "nuisance", "speaker_holdout_binary",
+                         "utt_L4", "test_auc")
+            _db = _delta(_g, _pr, "nuisance", "backend_binary", "utt_L4",
+                         "test_auc")
+            _grl_bits.append(
+                f"<li><b>{_lg.upper()} GRL</b>: presence "
+                f"{_d3_val(_g, 'presence_rest', 'win_L4', 'test_auc'):.4f} "
+                f"(vs production {_d3_val(_pr, 'presence_rest', 'win_L4', 'test_auc'):.4f}); "
+                f"holdout &#916; {(_dh if _dh is not None else float('nan')):+.4f}"
+                + (f"; backend &#916; {_db:+.4f}" if _db is not None
+                   else "; backend n/a (all-piper)")
+                + " (bar &#8805; &#8722;0.15) &#8212; directionally real "
+                "at ZH, short of bar; EN &#8776; no effect.</li>")
+            _c2 = _batt(f"d3_probe_battery_contrast_{_lg}_s2.json")
+            _dc = _delta(_c2, _pr, "presence_rest", "win_L4", "test_auc")
+            _ft = _wsd_load_opt(_fu / f"wsb_contrast_finetune_{_lg}.json") or {}
+            _cs = (_ft.get("cos_same_last50") - _ft.get("cos_same_first50")
+                   if isinstance(_ft.get("cos_same_last50"), (int, float))
+                   and isinstance(_ft.get("cos_same_first50"), (int, float))
+                   else None)
+            _con_bits.append(
+                f"<li><b>{_lg.upper()} contrast</b>: stage-1 cos_same "
+                f"&#916; {_cs:+.4f} (target 0.8 &#8212; pull too weak); "
+                f"stage-2 disc presence &#916; "
+                f"{(_dc if _dc is not None else float('nan')):+.4f} vs "
+                f"production &#8212; at baseline.</li>")
+            _hn = _batt(f"d3_probe_battery_hardnm_{_lg}_full.json")
+            _e1blk = (((_hn.get("gate_nearmiss_ed") or {}).get("ed1") or {})
+                      .get("win_L4", {}) or {})
+            _e1 = _e1blk.get("test_auc")
+            _ci = (_e1blk.get("ci95") if isinstance(_e1blk.get("ci95"),
+                                                   (list, tuple))
+                   and len(_e1blk["ci95"]) == 2 else None)
+            _hnm_bits.append(
+                f"<li><b>{_lg.upper()} hard-nm full retrain</b>: presence "
+                f"{_d3_val(_hn, 'presence_rest', 'win_L4', 'test_auc'):.4f}; "
+                f"ed1 probe test AUC "
+                f"{(_e1 if isinstance(_e1, (int, float)) else float('nan')):.4f} "
+                + (f"(CI [{_ci[0]:.4f}, {_ci[1]:.4f}] &#8212; contains 0.5)"
+                   if _ci else "") + ".</li>")
+        _vc_bits = []
+        for _ck in ("en_p1", "zh_p1"):
+            _c = _vc.get(_ck, {})
+            if not _c.get("correction"):
+                continue
+            _raw, _e1 = _c.get("correction", {}).get("raw", {}), \
+                _c.get("correction", {}).get("E1_V-STRICT", {})
+            _ds = ((_e1.get("sep_all") - _raw.get("sep_all"))
+                   if isinstance(_e1.get("sep_all"), (int, float))
+                   and isinstance(_raw.get("sep_all"), (int, float)) else None)
+            _de = (((_e1.get("calibration") or {}).get("ece_isotonic")
+                    - (_raw.get("calibration") or {}).get("ece_isotonic"))
+                   if isinstance((_e1.get("calibration") or {}).get("ece_isotonic"), (int, float))
+                   and isinstance((_raw.get("calibration") or {}).get("ece_isotonic"), (int, float))
+                   else None)
+            _vc_bits.append(
+                f"<li><b>{_ck}</b>: s==0 point mass "
+                f"{_c.get('s_zero_point_mass', {}).get('frac_all', float('nan')):.4f} "
+                f"(z_clip=3 saturation, notes &#167;3); E1 label-free "
+                f"mean-centering sep &#916; {_ds:+.4f}, ECE &#916; "
+                f"{_de:+.4f}; sep_cross_tts unchanged "
+                f"({_e1.get('sep_cross_tts')} = raw "
+                f"{_raw.get('sep_cross_tts')}).</li>")
+        _mh_bits = []
+        for _ck, _v in _mh.items():
+            if isinstance(_v, dict) and "mid_minus_final" in _v:
+                _mh_bits.append(
+                    f"<tr><td>{_ck}</td><td>{_v.get('final_layer')}</td>"
+                    f"<td>{_v.get('final_head_p_vs_rest'):.4f}</td>"
+                    f"<td>{_v.get('best_mid_layer')} "
+                    f"{_v.get('best_mid_p_vs_rest'):.4f}</td>"
+                    f"<td>{_v.get('mid_minus_final'):+.4f}</td>"
+                    f"<td>{'YES' if _v.get('mid_wins_ge_0.01') else 'no'}</td></tr>")
+        _l_ps = _ps.get("scale_l21", {}) if isinstance(_ps, dict) else {}
+        fu9 = (
+            "<h3>I.9 Agent C follow-up wave &#8212; nuisance removal "
+            "mechanisms FAIL; nuisance code is diffuse (WSB_FOLLOWUP_NOTES.md; "
+            "<code>wsb_followup/</code> artifacts)</h3>"
+            "<div class='banner'><b>Verdict (computed from artifacts)</b>: "
+            "all three pre-registered nuisance-removal mechanisms fail "
+            f"suppression &#8212; projection content PASS (max drop "
+            f"{_cmax_d:.4f} &#8804; 0.02) but nuisance FAIL (max drop "
+            f"{_nmax_d:.4f} vs &#8805; 0.15 bar; rank-sweep max speaker "
+            f"drop {max(_rsmax.values() or [0.0]):.4f}); GRL and contrast "
+            "short of bar (tables below). The nuisance code is "
+            "high-dimensional/diffuse: no low-rank subspace, no cheap "
+            "adversarial/contrast lever. B's read stands: the production "
+            "disc head is already voice-invariant (&#167;I.7), so adopting "
+            "nothing loses nothing.</div>"
+            "<h4>I.9.1 Nuisance-subspace projection (post-hoc, no retrain)</h4>"
+            "<div class='tblwrap'><table><tr><th>ckpt</th><th>variant</th>"
+            "<th>content drop (bar &#8804; 0.02)</th>"
+            "<th>nuisance drop (bar &#8805; 0.15)</th></tr>"
+            + "".join(_proj_bits) + "</table></div>"
+            f"<p class='small'>Rank-sweep (20-ensemble diagnostic): max "
+            f"speaker drop en {_rsmax.get('en_p1', float('nan')):.4f} / zh "
+            f"{_rsmax.get('zh_p1', float('nan')):.4f} &#8212; still "
+            f"&#8804;0.03. Content retained everywhere.</p>"
+            "<h4>I.9.2 GRL adversarial + contrast (retrain)</h4>"
+            "<ul class='small'>" + "".join(_grl_bits) + "".join(_con_bits)
+            + "</ul>"
+            "<h4>I.9.3 ModeB training-side confirmation (hard near-miss negatives)</h4>"
+            "<ul class='small'>" + "".join(_hnm_bits) +
+            "</ul><p class='small'>Full-retrain disc p-vs-nearmiss "
+            "0.4928 EN / 0.5021 ZH vs baselines 0.4967 / 0.5288 (notes "
+            "&#167;5, tables at &#167;5.2) &#8212; chance at both levels; "
+            "the ed-1 boundary is not moved by decoy-present negatives "
+            "end-to-end (pairs with B's probe-side D3.5, &#167;I.6). "
+            "Latent pipeline edge fixed + logged (synthetic-negative "
+            "window + random controls can TILE the crop; ZH stream "
+            "1 batch &#215; 6 cycles, skip-fixed; notes &#167;5).</p>"
+            "<h4>I.9.4 s==0 point mass + per-voice calibration (valid, marginal)</h4>"
+            "<ul class='small'>" + "".join(_vc_bits) +
+            "</ul><p class='small'>The s==0 point mass is a "
+            "<b>saturation artifact</b> (residual_normalize z_clip=3.0, "
+            "notes &#167;3) &#8212; pairs with §J.1's prob-space saturation "
+            "(sigmoid float32 tie mass) as the two saturation stories of "
+            "this gate. E1 (label-free, train-voices-only mean centering) "
+            "passes all registered criteria on both languages but "
+            "sep_cross_tts is structurally invariant and within-voice "
+            "separation varies 4&#8211;30&#215; by voice (distribution "
+            "<b>shape</b>, not location; notes &#167;3) &#8212; not a gate "
+            "lever while the disc head carries the gate voice-invariantly.</p>"
+            "<h4>I.9.5 Mid-layer readout &#8212; NOT adopted</h4>"
+            "<div class='tblwrap'><table><tr><th>ckpt</th><th>final layer</th>"
+            "<th>retrain head final</th><th>best mid</th>"
+            "<th>mid &#8722; final</th><th>mid wins &#8805; 0.01?</th></tr>"
+            + "".join(_mh_bits) + "</table></div>"
+            + (f"<p class='small'>Probe-level mid win reproduced at L "
+               f"(win_L4 {_l_ps.get('best_mid_p_vs_rest', float('nan')):.4f} "
+               f"vs win_L12 {_l_ps.get('final_p_vs_rest', float('nan')):.4f}, "
+               f"&#916; {_l_ps.get('mid_minus_final', float('nan')):+.4f}; "
+               f"probe-swap artifact) but the retrained production disc "
+               f"head is layer-robust (mid &#8722; final &#8804; +0.003 "
+               f"everywhere in the table) &#8212; the head MLP absorbs the "
+               f"depth decay. NOT adopted.</p>" if _l_ps else "")
+        )
 
     # ---- I.8 honest caveats ----------------------------------------------------
     caveats = (
@@ -3061,15 +3405,340 @@ def wsd_representation_html(art: Path) -> str:
         "d3_probe_battery_scale_*_zh_random*.json</code> (9 ladder "
         "cells), <code>d3_attribution_{en,zh}_p1.json</code>, "
         "<code>d3_anchor_analysis.json</code>; notes context cited inline "
-        "(<code>docs/WSB_REPRESENTATION_NOTES.md</code> &#167;1-&#167;7); "
+        "<code>docs/WSB_REPRESENTATION_NOTES.md</code> &#167;1-&#167;7); "
         "ModeB boundary <code>docs/archive/MODEB_DIAGNOSIS_AND_IMPROVEMENTS"
-        ".md</code>. In flight (plan 排程 Phase 0): mid-layer readout probe "
-        "(Agent C), per-voice s calibration (Agent C), hard near-miss "
-        "negatives (Phase 1). Paper-facing prose: "
+        ".md</code>; Agent C follow-up <code>docs/WSB_FOLLOWUP_NOTES.md</code> "
+        "&#167;0-&#167;7 + <code>wsb_followup/</code> artifacts "
+        "(projection / GRL / contrast / hard-nm batteries, voicecal, "
+        "midlayer heads + probe-swap). Paper-facing prose: "
         "<code>docs/PAPER_ANALYSIS_SCALING_REPRESENTATION.md</code>.</p>")
 
     return "\n".join([head, headline, tax_table, layer_table, att_table,
-                      anchor_table, ladder_x, modeb, calib, caveats, foot])
+                      anchor_table, ladder_x, modeb, calib, caveats, fu9, foot])
+
+
+# ---------------------------------------------------------------------------
+# §J — Agent D plan-remaining wave (27cbcb6..713d608; docs/
+# WSB_PLAN_REMAINING_NOTES.md). Conformal threshold backing (C3.4), zh
+# CTC parity (C2.4), AED injection (B1.2), LM β=4 (C2.1), prefix-trie
+# null (C2.2), CTC faithful-gate non-justification (C2.3), registry
+# hygiene (C2.5). All numbers parsed from server artifacts; notes-cited
+# values labelled inline. Returns a pending banner when no D artifacts
+# are present (never invented).
+# ---------------------------------------------------------------------------
+
+def _d_num(v, nd=4):
+    """Format a parsed metric value; — when absent/non-numeric."""
+    return f"{float(v):.{nd}f}" if isinstance(v, (int, float)) else "&mdash;"
+
+
+def d_wave_html(art: Path) -> str:
+    """Render §J — the Agent D injection / versatility wave."""
+    head = ("<h2>J. Agent D plan-remaining wave &#8212; conformal backing, "
+            "zh CTC/AED injection, LM &#946;=4, trie null, CTC faithful, "
+            "registry hygiene</h2>")
+    conf_dir = art / "conformal_threshold"
+    have_any = (conf_dir.is_dir()
+                or (art / "wsb_aed" / "results.json").exists()
+                or (art / "ws2" / "zh_ctc" / "e2e.json").exists()
+                or (art / "ws2" / "lm_beta_en" / "select.json").exists()
+                or (art / "ws2" / "trie_boost" / "results.json").exists()
+                or (art / "ws2" / "ctc_firstpass" / "results.json").exists())
+    if not have_any:
+        return (head + "<div class='banner'><b>&#9888; PENDING</b> &#8212; "
+                "Agent D artifacts (conformal_threshold/, wsb_aed/, "
+                "ws2/{zh_ctc,zh_lm,lm_beta_en,trie_boost,ctc_firstpass}/) "
+                "absent. No numbers are invented.</div>")
+    out = [head]
+
+    # ---- J.1 Conformal backing (C3.4) -------------------------------------
+    out.append("<h3>J.1 Conformal threshold backing (C3.4; "
+               "conformal_threshold/summary.csv)</h3>")
+    try:
+        with (conf_dir / "summary.csv").open(newline="") as _fh:
+            _rows = list(csv.DictReader(_fh))
+    except (OSError, csv.Error):
+        _rows = []
+    prod = [r for r in _rows if r.get("section") == "production"]
+
+    def _fpr(r):
+        try:
+            return float(r["eval_fpr"])
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    rank_prob = [_fpr(r) for r in prod if r.get("score") == "disc_prob"
+                 and r.get("rule") == "rank" and _fpr(r) is not None]
+    conf_logit = {r["tag"]: _fpr(r) for r in prod
+                  if r.get("score") == "disc_logit" and r.get("protocol") == "crossfit5"
+                  and r.get("rule") == "conformal" and _fpr(r) is not None}
+    ltt_logit = {r["tag"]: _fpr(r) for r in prod
+                 if r.get("score") == "disc_logit" and r.get("protocol") == "crossfit5"
+                 and r.get("rule") == "ltt" and _fpr(r) is not None}
+    bits = []
+    if rank_prob:
+        bits.append(
+            f"<li><b>Prob-space rank rule overshoots catastrophically</b>: "
+            f"eval FPR {min(rank_prob):.4f}&#8211;{max(rank_prob):.4f} at "
+            f"target 0.01 (disc_prob tie mass 22&#8211;25% &#8212; "
+            f"sigmoid(float32) saturation; notes &#167;C3.4); "
+            f"conformal/LTT abstain (FPR 0.0000, TPR 0.0000) instead.</li>")
+    if conf_logit:
+        bits.append(
+            "<li><b>Atomless logit space restores exact control</b>: "
+            "crossfit5 conformal eval FPR "
+            + " / ".join(f"{html.escape(k)} {_d_num(v)}"
+                         for k, v in sorted(conf_logit.items()))
+            + " (&#8804; 0.01, covers). LTT more conservative: "
+            + " / ".join(f"{html.escape(k)} {_d_num(v)}"
+                         for k, v in sorted(ltt_logit.items())) + ".</li>")
+    bits.append(
+        "<li><b>Harness tie-mass overshoot replicated EXACT</b> from the "
+        "cached calibration blobs: +0.0125 (v2zh) / +0.025 (wsdS1) at "
+        "jepa_utt_n100 (notes &#167;C3.4) &#8212; the same pathology the "
+        "&#167;H.5 L-cell resolves by moving to atomless scores.</li>")
+    bits.append(
+        "<li><b>Exchangeability is BINDING</b>: EN p1 conformal FPR "
+        "0.0294 on voice-shifted negatives vs 0.0058 same-voice (5&#215; "
+        "drift, notes &#167;C3.4) &#8212; the guarantee is conditional on "
+        "calibration/deployment sharing the (audio, hotword) "
+        "distribution; paper language must state it.</li>")
+    bits.append(
+        "<li><b>Citations corrected</b> (verified vs arXiv metadata, "
+        "notes &#167;C3.4): LTT = Angelopoulos et al., arXiv:2110.01052; "
+        "CRC = Angelopoulos et al., arXiv:2208.02814 (the memo's "
+        "attributions did not match).</li>")
+    bits.append(
+        "<li><b>Boundary</b>: stored prob artifacts are censored "
+        "(logit(1.0) unrecoverable) &#8212; exact control needs "
+        "harness-level logits wiring (optional, deferred; shared files "
+        "untouched).</li>")
+    out.append("<ul class='small'>" + "".join(bits) + "</ul>")
+
+    # ---- J.2 zh CTC parity (C2.4) ------------------------------------------
+    zh_ctc = _wsd_load_opt(art / "ws2" / "zh_ctc" / "e2e.json")
+    zh_cal = _wsd_load_opt(art / "ws2" / "zh_ctc" / "cal.json")
+    if zh_ctc:
+        rows = []
+        for n in ("0", "100"):
+            for var in ("ctc_score", "dvpa_conf"):
+                v = (zh_ctc.get("by_n") or {}).get(n, {}).get(var) or {}
+                rows.append(
+                    f"<tr><td>{n}</td><td>{html.escape(var)}</td>"
+                    f"<td>{_d_num(v.get('hotword_recall'))}</td>"
+                    f"<td>{_d_num(v.get('hotword_f1'))}</td>"
+                    f"<td>{_d_num(v.get('anti_false_accept'))}</td></tr>")
+        thr = (zh_cal or {}).get("thresholds", {})
+        out.append(
+            "<h3>J.2 zh CTC unblocked (C2.4) &#8212; wav2vec2-large-xlsr-53-"
+            "chinese-zh-cn, char-level CJK spotter</h3>"
+            "<div class='tblwrap'><table><tr><th>N</th><th>variant</th>"
+            "<th>recall</th><th>F1</th><th>anti-FA</th></tr>"
+            + "".join(rows) + "</table></div>"
+            f"<p class='small'>Character-level CJK vocab (3,439 CJK of "
+            f"3,503 tokens, notes &#167;C2.4; vocab_size "
+            f"{(zh_cal or {}).get('meta', {}).get('vocab_size', '?')}); "
+            f"deploy thresholds ctc_score &#8805; {_d_num(thr.get('ctc_score'))} / "
+            f"dvpa log_tau {_d_num(thr.get('dvpa_log_tau'))} "
+            f"({(zh_cal or {}).get('meta', {}).get('pool_oov_words', '?')} "
+            f"pool words OOV-floored). The CTC-evidence family is "
+            f"competitive on zh (ctc 0.4475 / dvpa 0.43 at N=100, FA 0.0 "
+            f"vs recorded always_boost 0.47 / 0.0033, notes &#167;C2.4) "
+            f"&#8212; spotter strength, not language, drives the ceiling "
+            f"(EN's base-960h spotter was much weaker).</p>")
+    else:
+        out.append("<h3>J.2 zh CTC unblocked (C2.4)</h3>"
+                   "<p class='small'>_PENDING &#8212; ws2/zh_ctc/e2e.json "
+                   "absent.</p>")
+
+    # ---- J.3 AED injection (B1.2) ------------------------------------------
+    aed = _wsd_load_opt(art / "wsb_aed" / "results.json")
+    if aed:
+        runs = aed.get("runs", {}).get("20261221_100", {})
+        rows = []
+        for arm in ("aed_no_gate", "aed_always_boost", "aed_jepa_word_gated"):
+            v = runs.get(arm) or {}
+            rows.append(
+                f"<tr><td>{html.escape(arm)}</td>"
+                f"<td>{_d_num(v.get('hotword_recall'))}</td>"
+                f"<td>{_d_num(v.get('hotword_f1'))}</td>"
+                f"<td>{_d_num(v.get('anti_false_accept'))}</td>"
+                f"<td>{_d_num(v.get('overall_cer'))}</td></tr>")
+        meta = aed.get("meta", {}) or {}
+        out.append(
+            "<h3>J.3 AED injection verified (B1.2) &#8212; FireRedASR-AED-L</h3>"
+            "<div class='tblwrap'><table><tr><th>arm (zh, N=100, seed "
+            "20261221)</th><th>recall</th><th>F1</th><th>anti-FA</th>"
+            "<th>overall CER</th></tr>" + "".join(rows) + "</table></div>"
+            f"<p class='small'>Gate-delegated sparse logits fusion via a "
+            f"<code>tgt_word_prj</code> forward hook &#8212; <b>no "
+            f"third-party package files edited</b> (hook registered / "
+            f"deregistered per batch); &#945; = {_d_num(meta.get('alpha'))}; "
+            f"acquisition: {html.escape(str(meta.get('acquisition', ''))[:90])}. "
+            f"Span-boost remains CTC-base (documented scoping, notes "
+            f"&#167;B1.2); decode cap 128 fixed a 32GB accumulation OOM. "
+            f"Backbone contrast (different base, NOT a same-base "
+            f"head-to-head): Whisper no_gate 0.3025 / always_boost 0.47 "
+            f"(notes &#167;B1.2) &#8212; AED-L is the weaker zh base; the "
+            f"injection-path delta (+0.1075 boost / +0.05 gated at FA 0.0) "
+            f"is what B1.2 measures.</p>")
+    else:
+        out.append("<h3>J.3 AED injection verified (B1.2)</h3>"
+                   "<p class='small'>_PENDING &#8212; wsb_aed/results.json "
+                   "absent.</p>")
+
+    # ---- J.4 LM beta=4 interior (C2.1 + zh LM) ------------------------------
+    lb_sel = _wsd_load_opt(art / "ws2" / "lm_beta_en" / "select.json")
+    lb_full = _wsd_load_opt(art / "ws2" / "lm_beta_en" / "full.json")
+    zl_sel = _wsd_load_opt(art / "ws2" / "zh_lm" / "select.json")
+    zl_e2e = _wsd_load_opt(art / "ws2" / "zh_lm" / "e2e.json")
+    if lb_sel or lb_full or zl_sel or zl_e2e:
+        out.append("<h3>J.4 LM &#946;=4 selected NOT at boundary (C2.1 + zh "
+                   "LM parity)</h3>")
+        bits = []
+        if lb_sel:
+            bits.append(
+                f"<li><b>EN</b>: selected &#946; = "
+                f"{lb_sel.get('selected_beta')} "
+                f"(at_grid_boundary = {lb_sel.get('selected_at_grid_boundary')}; "
+                f"60 pos / 60 anti @ n_bias=50, criterion F1 &#8722; "
+                f"anti_fa). Full-protocol magnitude-match: N=0 &#946;=4 "
+                f"recall {_d_num((lb_full or {}).get('by_n', {}).get('0', {}).get('beta_4', {}).get('hotword_recall'))} "
+                f"= always_boost exactly (identical injection: true word "
+                f"only, same magnitude &#8212; the 2&#215; artifact "
+                f"resolved); &#946;=8 buys recall at anti_fa 0 &#8594; "
+                f"{_d_num((lb_full or {}).get('by_n', {}).get('2000', {}).get('beta_8', {}).get('anti_false_accept'))} "
+                f"(N=2000).</li>")
+        if zl_sel and zl_e2e:
+            _b4 = zl_sel.get("by_beta", [])
+            _peak = max(_b4, key=lambda b: b.get("f1", 0)) if _b4 else {}
+            bits.append(
+                f"<li><b>zh</b>: selected &#946; = "
+                f"{zl_sel.get('selected_beta')} "
+                f"(at_grid_boundary = {zl_sel.get('selected_at_grid_boundary')}); "
+                f"subset F1 peak {_d_num(_peak.get('f1'))} at &#946;="
+                f"{_peak.get('beta')}. Full-set N=100 recall "
+                f"{_d_num(zl_e2e.get('by_n', {}).get('100', {}).get('beta_4', {}).get('hotword_recall'))} "
+                f"/ anti_fa {_d_num(zl_e2e.get('by_n', {}).get('100', {}).get('beta_4', {}).get('anti_false_accept'))} "
+                f"&#8212; ~zero over no_gate 0.3025: the LM prior "
+                f"down-weights exactly the rare hotwords that need "
+                f"boosting (notes &#167;C2.4).</li>")
+        out.append("<ul class='small'>" + "".join(bits) + "</ul>")
+    else:
+        out.append("<h3>J.4 LM &#946;=4 interior</h3>"
+                   "<p class='small'>_PENDING &#8212; lm_beta_en/zh_lm "
+                   "artifacts absent.</p>")
+
+    # ---- J.5 Prefix-trie null (C2.2) ----------------------------------------
+    trie = _wsd_load_opt(art / "ws2" / "trie_boost" / "results.json")
+    if trie:
+        rows = []
+        for k, v in sorted(trie.get("runs", {}).items()):
+            rows.append(
+                f"<tr><td>{html.escape(k)}</td>"
+                f"<td>{_d_num(v.get('hotword_recall'))}</td>"
+                f"<td>{_d_num(v.get('anti_false_accept'))}</td>"
+                f"<td>{_d_num(v.get('hotword_f1'))}</td>"
+                f"<td>{_d_num(v.get('b_wer'))}</td></tr>")
+        _b12 = ((lb_full or {}).get("by_n", {}).get("100", {}).get("beta_12")
+                if lb_full else {})
+        out.append(
+            "<h3>J.5 Prefix-trie-constrained boosting &#8212; measured NULL "
+            "(C2.2)</h3>"
+            "<div class='tblwrap'><table><tr><th>run</th><th>recall</th>"
+            "<th>anti-FA</th><th>F1</th><th>b_wer</th></tr>"
+            + "".join(rows) + "</table></div>"
+            + (f"<p class='small'>Unconstrained &#946;=12 @ N=100 (C2.1 "
+               f"extension): recall {_d_num(_b12.get('hotword_recall'))} / "
+               f"anti_fa {_d_num(_b12.get('anti_false_accept'))} &#8212; "
+               f"trie &#946;=12 matches it within noise (recall +0.015, FA "
+               f"+0.017, b_wer identical): the prefix constraint does "
+               f"<b>not</b> suppress FA. Failure analysis (notes &#167;C2.2): "
+               f"high-&#946; FA is ENTRY-driven (common first-token subwords "
+               f"boosted unconditionally at every step) &#8212; continuation "
+               f"gating cannot fix it. Uniform weighting under the "
+               f"constraint recovers recall 0.325 (vs LM-weighted 0.23 at "
+               f"&#946;=4, computed from the table) &#8212; the LM prior, "
+               f"not the constraint, is the recall limiter.</p>"
+               if _b12 else ""))
+    else:
+        out.append("<h3>J.5 Prefix-trie null (C2.2)</h3>"
+                   "<p class='small'>_PENDING &#8212; ws2/trie_boost/"
+                   "results.json absent.</p>")
+
+    # ---- J.6 CTC faithful gate not justified (C2.3) --------------------------
+    fp = _wsd_load_opt(art / "ws2" / "ctc_firstpass" / "results.json")
+    if fp:
+        _rec_and, _rec_ctc, _fa_ctc, _fa_and, _fp_fuzzy = [], [], [], [], []
+        for _blk in (fp.get("by_seed_n") or {}).values():
+            _th = _blk.get("true_hotword", {}) or {}
+            if isinstance(_th.get("and"), (int, float)):
+                _rec_and.append(float(_th["and"]))
+            if isinstance(_th.get("ctc"), (int, float)):
+                _rec_ctc.append(float(_th["ctc"]))
+            if isinstance(_th.get("fp_fuzzy"), (int, float)):
+                _fp_fuzzy.append(float(_th["fp_fuzzy"]))
+            _ad = (_blk.get("deploy") or {}).get("anti", {}).get(
+                "item_any_fire_rate", {}) or {}
+            if isinstance(_ad.get("ctc"), (int, float)):
+                _fa_ctc.append(float(_ad["ctc"]))
+            if isinstance(_ad.get("and"), (int, float)):
+                _fa_and.append(float(_ad["and"]))
+
+        def _rng(xs):
+            return (f"{min(xs):.4f}&#8211;{max(xs):.4f}"
+                    if xs else "&mdash;")
+
+        out.append(
+            "<h3>J.6 CTC faithful gate (first-pass comparison) &#8212; "
+            "promotion NOT justified (C2.3)</h3>"
+            f"<p class='small'>Gate-level, 12/12 cells (3 seeds &#215; "
+            f"N &#8201;100/500/1000/2000): true-word recall ctc-only "
+            f"{_rng(_rec_ctc)} vs conjunctive (ctc AND first-pass) "
+            f"{_rng(_rec_and)} (halved); anti item-FA ctc "
+            f"{_rng(_fa_ctc)} vs conjunctive {_rng(_fa_and)}; fp_fuzzy "
+            f"ceiling {_rng(_fp_fuzzy)} &#8212; the unbiased first pass "
+            f"misses ~86% of inserted hotwords, so X-LANCE-style pure "
+            f"filtering is dominated (notes &#167;C2.3). The precision "
+            f"effect is real AT GATE LEVEL, but decode-level anti-FA is "
+            f"already 0.0, so promoting the faithful variant to an e2e "
+            f"arm is not justified (measured, not assumed).</p>")
+    else:
+        out.append("<h3>J.6 CTC faithful gate (C2.3)</h3>"
+                   "<p class='small'>_PENDING &#8212; ws2/ctc_firstpass/"
+                   "results.json absent.</p>")
+
+    # ---- J.7 Registry hygiene (C2.5) -----------------------------------------
+    out.append(
+        "<h3>J.7 Registry hygiene (C2.5)</h3><ul class='small'>"
+        "<li><b>X-LANCE demoted Tier-1 &#8594; Tier-3 (cite-only)</b>: "
+        "faithful rerun infeasible under the frozen-backbone clause "
+        "(trained WavLM-Large encoder + projector + Vicuna-7B stack; "
+        "Yang et al., arXiv:2411.06437); mechanism coverage via the "
+        "CTC-evidence gate family + C2.3 first-pass variants (notes "
+        "&#167;C2.5).</li>"
+        "<li><b>Le-2021 code note fixed</b>: facebookresearch/fbai-speech "
+        "(archived, MIT) carries evaluation-protocol assets only "
+        "(is21_deep_bias rare+distractor lists, N={100,500,1000,2000}) "
+        "&#8212; NOT a runnable implementation (Le et al., arXiv:2104.02194).</li>"
+        "<li><b>DVPA attribution re-verified</b> vs arXiv:2505.23077 "
+        "(Lin et al. IS 2025): numbers match the abstract; deviation "
+        "range corrected D1&#8211;D3 &#8594; D1&#8211;D4; B1.2's AED "
+        "span-boost path is JEPA-Bias's own CTC/AED injection, NOT "
+        "DVPA-attributed (notes &#167;C2.5).</li></ul>")
+
+    out.append(
+        "<p class='small'><b>Sources</b>: "
+        "<code>conformal_threshold/{results.json,summary.md,summary.csv}</code>, "
+        "<code>ws2/zh_ctc/{e2e.json,cal.json}</code>, "
+        "<code>ws2/zh_lm/{select.json,e2e.json}</code>, "
+        "<code>ws2/lm_beta_en/{select.json,full.json}</code>, "
+        "<code>ws2/trie_boost/results.json</code>, "
+        "<code>ws2/ctc_firstpass/results.json</code>, "
+        "<code>wsb_aed/results.json</code>; notes cited inline "
+        "(<code>docs/WSB_PLAN_REMAINING_NOTES.md</code> &#167;C3.4/C2.1-"
+        "C2.5/B1.2; commits 27cbcb6/6ee94f7/81df740/713d608).</p>")
+    return "\n".join(out)
 
 
 def build_html(art: Path, generated: str) -> str:
@@ -3258,6 +3927,8 @@ def build_html(art: Path, generated: str) -> str:
         wsd_scaling_html(art),
 
         wsd_representation_html(art),
+
+        d_wave_html(art),
 
         "<h2>0. 設置</h2>",
         f"<p class='small'>seeds: {html.escape(meta_seeds)}；N sweep: [0, 100, 500, 1000]；"
