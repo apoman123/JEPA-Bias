@@ -558,17 +558,25 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       0.732-0.748）；grounding 塑形 anchor-head utilization（grounded effective clusters
       12-75、norm-util 0.89-0.90 EN；anchor-off 集中 10.8/0.57）；GMM-side 健康全 K
       （0.94-0.97、無 collapse）
-- [ ] D3.4 Nuisance 移除實驗（若 D3.1 顯示 speaker/TTS 洩漏）：adversarial speaker-invariance
+- [x] D3.4 Nuisance 移除實驗（若 D3.1 顯示 speaker/TTS 洩漏）：adversarial speaker-invariance
       （gradient reversal on nuisance probes）或 nuisance-subspace projection 或
       speaker-invariance contrast（同文字跨 voice 拉近、不同文字推開）→ 重訓 → gate metrics＋
       probe battery 變化——目標函數＝maximize context/text capture、minimize nuisance leakage
       （使用者的「去掉不要的」之 representation 層落地）
-      ——**findings 已報、機制決策 pending（B 建議 2026-12-28）**：leakage 屬實（speaker/TTS/
-      SNR）但 **对 disc head 不急切（已 voice-invariant）**——B priority order：(1) per-voice
-      calibration for s-offsets（calibration risk）、(2) hard near-miss negatives 經 disc head
-      （near-miss precision 杠杆）、(3) 若仍 Pursue removal：nuisance-subspace projection 先
-      （hours、無重訓；criteria：content ≤−0.02 而 nuisance ≥−0.15）、再 GRL adversarial、
-      speaker-invariance contrast 最後。待 parent/user 決定。
+      ——**完成（Agent C、14f3255、三機制全跑——誠實 negatives）**：projection：content PASS
+      （≤0.013 drop vs ≤0.02）但 nuisance **FAIL**（speaker ≤0.019、backend ≤0.009 vs ≥0.15；
+      rank-100 ensemble 仍 ≤0.028）；GRL：ZH 方向性真（holdout −0.100/backend −0.131）但短於
+      ≥0.15、EN ≈無 effect；contrast：stage-1 pull 過弱（cos_same +0.025/−0.024 vs 0.8 target）、
+      stage-2 disc = baseline ±0.001。**Cross-cutting 診斷：nuisance code 高維擴散——無低秩
+      子空間、無 cheap adversarial/contrast 槓桿可移除**。B 核心讀法維持：production disc-head
+      gate 已 voice-invariant→不採用任何槓桿無損失。另執行：hard-nm-negatives（head-only p_nm
+      +0.014 EN/−0.037 ZH；full retrain disc p_nm 0.4928/0.5021 vs baselines 0.4967/0.5288
+      ＝chance）——**從訓練側確認 B 的 D3.5 ModeB 邊界**；per-voice calibration：E1 mean-centering
+      全 criteria 通過（sep +0.002…+0.003、ECE −0.000…−0.004）但 **valid but marginal——非
+      gate 槓桿**；mid-layer readout：probe 層 mid 優勢重現（L +0.040）但重訓 head **layer-robust**
+      （mid−final ≤+0.003）——head MLP 吸收 depth decay、不採用。**新發現：31.8%/34.9% 的
+      gate s 恰為 0（z_clip=3 飽和——解釋 weak s-AUC；与 C3.4 prob-space 飽和病理成對）**。
+      細節：docs/WSB_FOLLOWUP_NOTES.md＋outputs/experiments/wsb_followup/（64 files、19 logs）。
 - [x] D3.5 ModeB 邊界在更大 sizes 複驗：M/L 是否擠出 ed-2+ 信號（ed-2 微可分 0.5775）？
       ed-1 全等邊界維持（誠實）
       ——**完成（B report、representation 層回答）**：ed-2+ 未被擠出——ED-strata probes 全
@@ -576,9 +584,13 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       AUC 0.86-1.0＝overfitting）；**M/L 上 ed-1  fall 到 chance 之下（0.36-0.42、train 1.0
       ＝memorization signature）**——ed-1 資訊論邊界確認且加固；scaling 不產生 fine-grained
       聲學信號
-- [ ] D3.6 Representation engineering follow-up（若 D3.4 正面）：winning manipulation 整合進
+- [x] D3.6 Representation engineering follow-up（若 D3.4 正面）：winning manipulation 整合進
       生產 gate；否則負結果存檔
-      ——依赖 D3.4 決定（B 建議：对 disc head 不急切；priority order 見 D3.4 註）
+      ——**完成（D3.4 非正面→依本項「否則負結果存檔」分支）**：全部負結果存檔於
+      docs/WSB_FOLLOWUP_NOTES.md（14f3255：7 scripts＋notes、3654 insertions；64 artifact
+      files；19 logs）。Production gate 不變（B 讀法：disc head 已 voice-invariant——不採用
+      無損失）。論文級結論待 final report 轮（Agent A 完成後折入 §I）：diffuse-nuisance
+      診斷＋s==0 飽和發現＋ModeB 訓練側確認＝三個待折入的敘事項。
 
 ### D4. 報告與論文整合
 - [x] D4.1 Scaling law findings 節（成立/plateau/negative＋curves＋cost 表）
