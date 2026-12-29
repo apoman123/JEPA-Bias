@@ -159,6 +159,8 @@ def _sens_fixture():
     return {"policies": [
         pol("alpha4", "JEPA-Bias @ alpha=4.0 (primary, F.1a)",
             "0.3042±0.0024", "0.3586±0.0095", "0.2430±0.0095"),
+        pol("alpha3", "JEPA-Bias @ alpha=3.0 (full-list, F.1a primary)",
+            "0.2492±0.0012", "0.2307±0.0062", "0.1151±0.0062"),
         pol("alpha2", "JEPA-Bias @ alpha=2.0 (full-list)",
             "0.1975±0.0020", "0.1397±0.0033", "0.0241±0.0033"),
         pol("topk10", "JEPA-Bias @ disc top-K 10",
@@ -174,14 +176,15 @@ def test_operating_point_sensitivity_html():
     assert "F.1a 操作點敏感度" in html_out
     rows = re.findall(r"<tr[^>]*>.*?</tr>", html_out, flags=re.S)
     data_rows = [r for r in rows if "<td>" in r]
-    assert len(data_rows) == 3
+    assert len(data_rows) == 4
     for row in data_rows:
         assert row.count("<td>") == 9, row
         assert row.count("</td>") == 9, row
-    assert "class='ours-row'" in data_rows[0]  # alpha4 control
+    assert "class='ours-row'" in data_rows[1]  # alpha3 refinement primary
+    assert "<td>0.2492±0.0012</td>" in html_out
     assert "<td>0.1975±0.0020</td>" in html_out
     assert "<td>0.1397±0.0033</td>" in html_out
-    assert "0.0241±0.0033" in html_out and "0.198-0.213" in html_out
+    assert "0.0241±0.0033" in html_out and "0.198-0.249" in html_out
     # absent artifact degrades to ""
     assert ws6.final_operating_point_sensitivity_html(None) == ""
     assert ws6.final_operating_point_sensitivity_html({}) == ""
