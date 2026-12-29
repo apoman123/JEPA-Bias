@@ -117,6 +117,21 @@ final report (wer_fix_search_html in
 scripts/ws6_build_final_report.py). Cron job b557c38772e5
 to be REMOVED on this fire.
 
+## Data expansion (deleg_b6fae289, dispatched 2026-12-29)
+
+User directive: maximize training data by any method for both
+tracks. EN existing 6100 items (train 3000 + gate 1800 + e2e
+1000 + nm 300 + scale 300); ZH existing 2500 (gate 1800 +
+e2e 700). Expansion: generate EN +8000 pos (5 piper voices) +
+3000 anti, ZH +4000 pos + 1500 anti (huayan only) via
+build_experiment_data{,_zh}.py stage_insert with fresh seed
+offsets, disjoint from held-out e2e_pos seed 20261223
+(hash-verified). Then retrain ranking heads on expanded pools
+(EN ~17100, ZH ~8000) with superset features + list resampling;
+decode top-1/top-3 if selection improves. GPU-wait behind both
+disc_rank runs. Fallback: distractor-resampling on existing
+pools if generation is blocked.
+
 ## Rules
 
 - One experiment at a time on GPU1; never dispatch while another
