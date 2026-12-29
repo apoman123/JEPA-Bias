@@ -1,0 +1,39 @@
+{
+ "meta": {
+  "basis_id": "firered-zh-v1",
+  "n_bias": 100,
+  "seeds": [
+   20261221,
+   20261222,
+   20261223
+  ],
+  "batch": 8,
+  "wall_clock_s": 0.0,
+  "status": "STOP_preflight",
+  "preflight_problems": [
+   "no CUDA visible (torch.cuda.is_available()=False)",
+   "FireRed model dir missing: /data/apoman/models/FireRedASR-LLM-L",
+   "inserted_zh harness data missing",
+   "pivot_cal.json missing (gate thresholds)",
+   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261221_n100__v2zh_pos.json",
+   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261221_n100__v2zh_anti.json",
+   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261222_n100__v2zh_pos.json",
+   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261222_n100__v2zh_anti.json",
+   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261223_n100__v2zh_pos.json",
+   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261223_n100__v2zh_anti.json"
+  ]
+ },
+ "sanity": {
+  "point": {
+   "policy": "full_list",
+   "fpr": 0.01,
+   "alpha": 4.0,
+   "K": null
+  },
+  "reproduced": false,
+  "reason": "preflight failed; sanity not attempted"
+ },
+ "grid": [],
+ "best_point": null,
+ "win_achieved": false
+}
