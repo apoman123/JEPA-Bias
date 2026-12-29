@@ -58,8 +58,17 @@ precision 0.2054, FA 0.0000, WER 0.1397 (only WER loses).
     re-decode with bias restricted to a time window around the
     detected hotword span (needs span alignment via word
     timestamps from pass 1).
+    DONE (deleg_655b8ec9, 00e5a2f, policy_twopass_en.json). NEGATIVE,
+    verified: twopass_full_a3.0 recall 0.1842 WER 0.1397 (recall
+    -0.0216); twopass_full_a4.0 recall 0.2108 WER 0.1589 (WER
+    worse); twopass_fto_a4.0 recall 0.2033 WER 0.1634. Window
+    restriction trades recall for WER along the same frontier.
+    Note: word_timestamps unsupported (transformers 5.27.1),
+    segment-timestamp fallback used. best_twopass=none.
 (c) first-token-only x margin-relative combined (alpha {3.0,4.0},
     Delta {1.0,2.0}) -- low prior: both components failed alone.
+    IN FLIGHT (dispatched by cron b557c38772e5 at 22:50 CST;
+    driver experiments/run_policy_fto_mgn_combined_en.py).
 (d) first-token-only with stronger alpha {3.5,4.0,5.0} -- low
     prior: fto tracks frontier at 2.25/3.0/4.0.
 (e) margin-relative Delta {0.5,1.5} x alpha {4.0,5.0} -- low
