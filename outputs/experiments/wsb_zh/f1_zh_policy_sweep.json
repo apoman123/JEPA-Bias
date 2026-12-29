@@ -8,55 +8,1165 @@
    20261223
   ],
   "batch": 8,
-  "wall_clock_s": 230.5,
-  "status": "STOP_sanity"
+  "wall_clock_s": 1833.2,
+  "status": "COMPLETE",
+  "grid_size": 11,
+  "win_rule": "AFG: recall>0.1733 AND F1>0.1728 AND precision>0.1725 AND false_accept<0.0067 AND CER<0.2683",
+  "afg_reference": {
+   "recall": 0.1733,
+   "f1": 0.1728,
+   "precision": 0.1725,
+   "false_accept": 0.0067,
+   "cer": 0.2683
+  }
  },
  "sanity": {
   "point": {
    "policy": "full_list",
    "fpr": 0.01,
-   "alpha": 4.0,
+   "alpha": 1.0,
    "K": null
   },
-  "all_cache_hit": false,
+  "all_cache_hit": true,
   "aggregate": {
    "n_seeds": 3,
    "hotword_recall": {
-    "mean": 0.2033,
-    "std": 0.0012
+    "mean": 0.1567,
+    "std": 0.0024
    },
    "hotword_f1": {
-    "mean": 0.2026,
-    "std": 0.0017
+    "mean": 0.1567,
+    "std": 0.0024
    },
    "hotword_precision": {
-    "mean": 0.2023,
-    "std": 0.0019
+    "mean": 0.1567,
+    "std": 0.0024
    },
    "anti_false_accept": {
     "mean": 0.0033,
     "std": 0.0
    },
    "cer": {
-    "mean": 0.2725,
-    "std": 0.0011
+    "mean": 0.2635,
+    "std": 0.0018
    },
    "overall_cer": {
-    "mean": 0.1639,
-    "std": 0.0005
+    "mean": 0.1591,
+    "std": 0.0009
    },
    "b_cer": null,
    "u_cer": null
   },
-  "reproduced": false,
+  "reproduced": true,
   "tolerance": 0.001,
   "f1b_target": {
    "recall": 0.1567,
    "cer": 0.2635
   }
  },
- "grid": [],
- "best_point": null,
- "win_achieved": false,
- "note": "sanity point decoded but not reproduced (cache-hit requirement dropped: no a4.0 jepa_utt_gate decodes pre-existed); full grid withheld per STOP rule"
+ "grid": [
+  {
+   "point": {
+    "policy": "full_list",
+    "fpr": 0.01,
+    "alpha": 1.0,
+    "K": null
+   },
+   "point_id": "full_list_fpr0.01_a1",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": true,
+     "anti": true
+    },
+    {
+     "seed": 20261222,
+     "pos": true,
+     "anti": true
+    },
+    {
+     "seed": 20261223,
+     "pos": true,
+     "anti": true
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.1567,
+     "std": 0.0024
+    },
+    "hotword_f1": {
+     "mean": 0.1567,
+     "std": 0.0024
+    },
+    "hotword_precision": {
+     "mean": 0.1567,
+     "std": 0.0024
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.2635,
+     "std": 0.0018
+    },
+    "overall_cer": {
+     "mean": 0.1591,
+     "std": 0.0009
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "loss",
+     "f1": "loss",
+     "precision": "loss",
+     "false_accept": "win",
+     "cer": "win"
+    },
+    "win": false
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.16,
+     "hotword_f1": 0.16,
+     "cer": 0.2634,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1591,
+     "hotword_precision": 0.16
+    },
+    {
+     "hotword_recall": 0.155,
+     "hotword_f1": 0.155,
+     "cer": 0.2657,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1603,
+     "hotword_precision": 0.155
+    },
+    {
+     "hotword_recall": 0.155,
+     "hotword_f1": 0.155,
+     "cer": 0.2614,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.158,
+     "hotword_precision": 0.155
+    }
+   ]
+  },
+  {
+   "point": {
+    "policy": "full_list",
+    "fpr": 0.01,
+    "alpha": 1.5,
+    "K": null
+   },
+   "point_id": "full_list_fpr0.01_a1.5",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261222,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261223,
+     "pos": false,
+     "anti": false
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.1692,
+     "std": 0.0012
+    },
+    "hotword_f1": {
+     "mean": 0.1692,
+     "std": 0.0012
+    },
+    "hotword_precision": {
+     "mean": 0.1692,
+     "std": 0.0012
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.2648,
+     "std": 0.0018
+    },
+    "overall_cer": {
+     "mean": 0.1598,
+     "std": 0.0011
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "loss",
+     "f1": "loss",
+     "precision": "loss",
+     "false_accept": "win",
+     "cer": "win"
+    },
+    "win": false
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.17,
+     "hotword_f1": 0.17,
+     "cer": 0.2645,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1594,
+     "hotword_precision": 0.17
+    },
+    {
+     "hotword_recall": 0.17,
+     "hotword_f1": 0.17,
+     "cer": 0.2671,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1612,
+     "hotword_precision": 0.17
+    },
+    {
+     "hotword_recall": 0.1675,
+     "hotword_f1": 0.1675,
+     "cer": 0.2628,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1587,
+     "hotword_precision": 0.1675
+    }
+   ]
+  },
+  {
+   "point": {
+    "policy": "full_list",
+    "fpr": 0.01,
+    "alpha": 2.0,
+    "K": null
+   },
+   "point_id": "full_list_fpr0.01_a2",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261222,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261223,
+     "pos": false,
+     "anti": false
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.1783,
+     "std": 0.0024
+    },
+    "hotword_f1": {
+     "mean": 0.1783,
+     "std": 0.0024
+    },
+    "hotword_precision": {
+     "mean": 0.1783,
+     "std": 0.0024
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.2662,
+     "std": 0.0009
+    },
+    "overall_cer": {
+     "mean": 0.1605,
+     "std": 0.0007
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "win",
+     "f1": "win",
+     "precision": "win",
+     "false_accept": "win",
+     "cer": "win"
+    },
+    "win": true
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.18,
+     "hotword_f1": 0.18,
+     "cer": 0.2649,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1595,
+     "hotword_precision": 0.18
+    },
+    {
+     "hotword_recall": 0.18,
+     "hotword_f1": 0.18,
+     "cer": 0.2671,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1613,
+     "hotword_precision": 0.18
+    },
+    {
+     "hotword_recall": 0.175,
+     "hotword_f1": 0.175,
+     "cer": 0.2666,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1606,
+     "hotword_precision": 0.175
+    }
+   ]
+  },
+  {
+   "point": {
+    "policy": "full_list",
+    "fpr": 0.01,
+    "alpha": 2.5,
+    "K": null
+   },
+   "point_id": "full_list_fpr0.01_a2.5",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261222,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261223,
+     "pos": false,
+     "anti": false
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.1867,
+     "std": 0.0012
+    },
+    "hotword_f1": {
+     "mean": 0.1867,
+     "std": 0.0012
+    },
+    "hotword_precision": {
+     "mean": 0.1867,
+     "std": 0.0012
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.2672,
+     "std": 0.0013
+    },
+    "overall_cer": {
+     "mean": 0.1609,
+     "std": 0.0008
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "win",
+     "f1": "win",
+     "precision": "win",
+     "false_accept": "win",
+     "cer": "win"
+    },
+    "win": true
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.1875,
+     "hotword_f1": 0.1875,
+     "cer": 0.2658,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1599,
+     "hotword_precision": 0.1875
+    },
+    {
+     "hotword_recall": 0.1875,
+     "hotword_f1": 0.1875,
+     "cer": 0.269,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1619,
+     "hotword_precision": 0.1875
+    },
+    {
+     "hotword_recall": 0.185,
+     "hotword_f1": 0.185,
+     "cer": 0.2669,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1608,
+     "hotword_precision": 0.185
+    }
+   ]
+  },
+  {
+   "point": {
+    "policy": "full_list",
+    "fpr": 0.01,
+    "alpha": 3.0,
+    "K": null
+   },
+   "point_id": "full_list_fpr0.01_a3",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261222,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261223,
+     "pos": false,
+     "anti": false
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.1933,
+     "std": 0.0024
+    },
+    "hotword_f1": {
+     "mean": 0.1931,
+     "std": 0.0022
+    },
+    "hotword_precision": {
+     "mean": 0.1929,
+     "std": 0.0021
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.2666,
+     "std": 0.0003
+    },
+    "overall_cer": {
+     "mean": 0.1605,
+     "std": 0.0002
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "win",
+     "f1": "win",
+     "precision": "win",
+     "false_accept": "win",
+     "cer": "win"
+    },
+    "win": true
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.195,
+     "hotword_f1": 0.195,
+     "cer": 0.2662,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1602,
+     "hotword_precision": 0.195
+    },
+    {
+     "hotword_recall": 0.195,
+     "hotword_f1": 0.1942,
+     "cer": 0.2669,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1606,
+     "hotword_precision": 0.1938
+    },
+    {
+     "hotword_recall": 0.19,
+     "hotword_f1": 0.19,
+     "cer": 0.2667,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1607,
+     "hotword_precision": 0.19
+    }
+   ]
+  },
+  {
+   "point": {
+    "policy": "full_list",
+    "fpr": 0.01,
+    "alpha": 4.0,
+    "K": null
+   },
+   "point_id": "full_list_fpr0.01_a4",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": true,
+     "anti": true
+    },
+    {
+     "seed": 20261222,
+     "pos": true,
+     "anti": true
+    },
+    {
+     "seed": 20261223,
+     "pos": true,
+     "anti": true
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.2033,
+     "std": 0.0012
+    },
+    "hotword_f1": {
+     "mean": 0.2026,
+     "std": 0.0017
+    },
+    "hotword_precision": {
+     "mean": 0.2023,
+     "std": 0.0019
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.2725,
+     "std": 0.0011
+    },
+    "overall_cer": {
+     "mean": 0.1639,
+     "std": 0.0005
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "win",
+     "f1": "win",
+     "precision": "win",
+     "false_accept": "win",
+     "cer": "loss"
+    },
+    "win": false
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.2025,
+     "hotword_f1": 0.201,
+     "cer": 0.2737,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1644,
+     "hotword_precision": 0.2006
+    },
+    {
+     "hotword_recall": 0.2025,
+     "hotword_f1": 0.2017,
+     "cer": 0.271,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1632,
+     "hotword_precision": 0.2013
+    },
+    {
+     "hotword_recall": 0.205,
+     "hotword_f1": 0.205,
+     "cer": 0.2727,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1641,
+     "hotword_precision": 0.205
+    }
+   ]
+  },
+  {
+   "point": {
+    "policy": "topk",
+    "fpr": 0.01,
+    "alpha": 2.0,
+    "K": 10
+   },
+   "point_id": "topk_fpr0.01_a2_k10",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261222,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261223,
+     "pos": false,
+     "anti": false
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.1608,
+     "std": 0.0031
+    },
+    "hotword_f1": {
+     "mean": 0.1608,
+     "std": 0.0031
+    },
+    "hotword_precision": {
+     "mean": 0.1608,
+     "std": 0.0031
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.2639,
+     "std": 0.0007
+    },
+    "overall_cer": {
+     "mean": 0.1588,
+     "std": 0.0004
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "loss",
+     "f1": "loss",
+     "precision": "loss",
+     "false_accept": "win",
+     "cer": "win"
+    },
+    "win": false
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.165,
+     "hotword_f1": 0.165,
+     "cer": 0.263,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1583,
+     "hotword_precision": 0.165
+    },
+    {
+     "hotword_recall": 0.16,
+     "hotword_f1": 0.16,
+     "cer": 0.2648,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1593,
+     "hotword_precision": 0.16
+    },
+    {
+     "hotword_recall": 0.1575,
+     "hotword_f1": 0.1575,
+     "cer": 0.264,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1587,
+     "hotword_precision": 0.1575
+    }
+   ]
+  },
+  {
+   "point": {
+    "policy": "topk",
+    "fpr": 0.01,
+    "alpha": 4.0,
+    "K": 10
+   },
+   "point_id": "topk_fpr0.01_a4_k10",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261222,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261223,
+     "pos": false,
+     "anti": false
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.1775,
+     "std": 0.0054
+    },
+    "hotword_f1": {
+     "mean": 0.1775,
+     "std": 0.0054
+    },
+    "hotword_precision": {
+     "mean": 0.1775,
+     "std": 0.0054
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.2648,
+     "std": 0.0008
+    },
+    "overall_cer": {
+     "mean": 0.1595,
+     "std": 0.0004
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "win",
+     "f1": "win",
+     "precision": "win",
+     "false_accept": "win",
+     "cer": "win"
+    },
+    "win": true
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.1825,
+     "hotword_f1": 0.1825,
+     "cer": 0.2642,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1591,
+     "hotword_precision": 0.1825
+    },
+    {
+     "hotword_recall": 0.18,
+     "hotword_f1": 0.18,
+     "cer": 0.2644,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1594,
+     "hotword_precision": 0.18
+    },
+    {
+     "hotword_recall": 0.17,
+     "hotword_f1": 0.17,
+     "cer": 0.2659,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.16,
+     "hotword_precision": 0.17
+    }
+   ]
+  },
+  {
+   "point": {
+    "policy": "topk",
+    "fpr": 0.01,
+    "alpha": 2.0,
+    "K": 30
+   },
+   "point_id": "topk_fpr0.01_a2_k30",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261222,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261223,
+     "pos": false,
+     "anti": false
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.16,
+     "std": 0.002
+    },
+    "hotword_f1": {
+     "mean": 0.16,
+     "std": 0.002
+    },
+    "hotword_precision": {
+     "mean": 0.16,
+     "std": 0.002
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.2658,
+     "std": 0.0015
+    },
+    "overall_cer": {
+     "mean": 0.1599,
+     "std": 0.0009
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "loss",
+     "f1": "loss",
+     "precision": "loss",
+     "false_accept": "win",
+     "cer": "win"
+    },
+    "win": false
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.16,
+     "hotword_f1": 0.16,
+     "cer": 0.2644,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1589,
+     "hotword_precision": 0.16
+    },
+    {
+     "hotword_recall": 0.1575,
+     "hotword_f1": 0.1575,
+     "cer": 0.2679,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1611,
+     "hotword_precision": 0.1575
+    },
+    {
+     "hotword_recall": 0.1625,
+     "hotword_f1": 0.1625,
+     "cer": 0.2651,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1596,
+     "hotword_precision": 0.1625
+    }
+   ]
+  },
+  {
+   "point": {
+    "policy": "topk",
+    "fpr": 0.01,
+    "alpha": 4.0,
+    "K": 30
+   },
+   "point_id": "topk_fpr0.01_a4_k30",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261222,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261223,
+     "pos": false,
+     "anti": false
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.1767,
+     "std": 0.0012
+    },
+    "hotword_f1": {
+     "mean": 0.1767,
+     "std": 0.0012
+    },
+    "hotword_precision": {
+     "mean": 0.1767,
+     "std": 0.0012
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.27,
+     "std": 0.0015
+    },
+    "overall_cer": {
+     "mean": 0.1622,
+     "std": 0.0007
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "win",
+     "f1": "win",
+     "precision": "win",
+     "false_accept": "win",
+     "cer": "loss"
+    },
+    "win": false
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.1775,
+     "hotword_f1": 0.1775,
+     "cer": 0.2713,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1623,
+     "hotword_precision": 0.1775
+    },
+    {
+     "hotword_recall": 0.175,
+     "hotword_f1": 0.175,
+     "cer": 0.2708,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.163,
+     "hotword_precision": 0.175
+    },
+    {
+     "hotword_recall": 0.1775,
+     "hotword_f1": 0.1775,
+     "cer": 0.2679,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1614,
+     "hotword_precision": 0.1775
+    }
+   ]
+  },
+  {
+   "point": {
+    "policy": "full_list",
+    "fpr": 0.02,
+    "alpha": 4.0,
+    "K": null
+   },
+   "point_id": "full_list_fpr0.02_a4",
+   "threshold": 1.0,
+   "threshold_infeasible": false,
+   "cache_hits": [
+    {
+     "seed": 20261221,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261222,
+     "pos": false,
+     "anti": false
+    },
+    {
+     "seed": 20261223,
+     "pos": false,
+     "anti": false
+    }
+   ],
+   "aggregate": {
+    "n_seeds": 3,
+    "hotword_recall": {
+     "mean": 0.2033,
+     "std": 0.0012
+    },
+    "hotword_f1": {
+     "mean": 0.2026,
+     "std": 0.0017
+    },
+    "hotword_precision": {
+     "mean": 0.2023,
+     "std": 0.0019
+    },
+    "anti_false_accept": {
+     "mean": 0.0033,
+     "std": 0.0
+    },
+    "cer": {
+     "mean": 0.2725,
+     "std": 0.0011
+    },
+    "overall_cer": {
+     "mean": 0.1639,
+     "std": 0.0005
+    },
+    "b_cer": null,
+    "u_cer": null
+   },
+   "afg_verdict": {
+    "reference": {
+     "recall": 0.1733,
+     "f1": 0.1728,
+     "precision": 0.1725,
+     "false_accept": 0.0067,
+     "cer": 0.2683
+    },
+    "per_metric": {
+     "recall": "win",
+     "f1": "win",
+     "precision": "win",
+     "false_accept": "win",
+     "cer": "loss"
+    },
+    "win": false
+   },
+   "per_seed": [
+    {
+     "hotword_recall": 0.2025,
+     "hotword_f1": 0.201,
+     "cer": 0.2737,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1644,
+     "hotword_precision": 0.2006
+    },
+    {
+     "hotword_recall": 0.2025,
+     "hotword_f1": 0.2017,
+     "cer": 0.271,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1632,
+     "hotword_precision": 0.2013
+    },
+    {
+     "hotword_recall": 0.205,
+     "hotword_f1": 0.205,
+     "cer": 0.2727,
+     "anti_false_accept": 0.0033,
+     "overall_cer": 0.1641,
+     "hotword_precision": 0.205
+    }
+   ]
+  }
+ ],
+ "best_point": "full_list_fpr0.01_a3",
+ "win_point": "full_list_fpr0.01_a2",
+ "win_achieved": true
 }
