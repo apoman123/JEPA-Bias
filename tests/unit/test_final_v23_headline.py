@@ -551,7 +551,7 @@ def test_g1_firered_override_uses_alpha2():
         (art / "wsb_zh" / "f1_zh_policy_sweep.json").write_text(
             json.dumps(_zh_sweep_fixture()), encoding="utf-8")
         html_out = ws6.wsb_versatility_html(art)
-    seg = html_out[html_out.find("G.1 End-to-end"):html_out.find("G.1 End-to-end") + 3000]
+    seg = html_out[html_out.find("G.1 依 backbone"):html_out.find("G.1 依 backbone") + 3000]
     rows = [r for r in re.findall(r"<tr[^>]*>.*?</tr>", seg, flags=re.S)
             if "<td>" in r]
     assert len(rows) == 1
