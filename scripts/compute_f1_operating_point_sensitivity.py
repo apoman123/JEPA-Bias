@@ -125,7 +125,16 @@ def _refine_policy_cells(refine: dict, point_id: str) -> tuple[dict, list[float]
     per_metric: dict[str, list[float]] = {}
     wers: list[float] = []
     for seed in SEEDS:
-        vals = _block_cells(point["per_seed"][str(seed)])
+        b = point["per_seed"][str(seed)]
+        vals = {
+            "recall": float(b["hotword_recall"]),
+            "f1": float(b["hotword_f1"]),
+            "precision": float(b["hotword_precision"]),
+            "false_accept": float(b["anti_false_accept"]),
+            "wer": float(b["overall_wer"]),
+            "u_wer": float(b["u_wer"]),
+            "b_wer": float(b["b_wer"]),
+        }
         wers.append(vals["wer"])
         for k, v in vals.items():
             per_metric.setdefault(k, []).append(v)
