@@ -139,6 +139,67 @@ def parse_md_tables(text: str) -> list[dict]:
     return tables
 
 
+# English artifact-markdown headings -> Traditional Chinese (rendered
+# verbatim from phase4_summary / ws5_summary / ws2 / v2zh artifacts).
+_HEADING_ZH = {
+    "Recalibrated operating points (N=1000, disc utt-max)":
+        "重校準操作點（N=1000，disc utt-max）",
+    "Recal e2e (N=1000, 3 seeds, alpha=4)":
+        "重校準 e2e（N=1000，3 seeds，alpha=4）",
+    "P4.2 component ablation (which signal carries precision)":
+        "P4.2 元件消融（precision 訊號來自哪個元件）",
+    "Policy table at alpha=4 (cached v2)": "alpha=4 政策表（cached v2）",
+    "Alpha sweep (N=100)": "Alpha sweep（N=100）",
+    "Top-K injection (N=100, alpha=4)": "Top-K 注入（N=100，alpha=4）",
+    "Recal rank-1% gate + Top-K injection (N=1000)":
+        "重校準 rank-1% gate + Top-K 注入（N=1000）",
+    "Paired bootstrap CIs (recal vs inert / no_gate)":
+        "Paired bootstrap CI（重校準 vs inert / no_gate）",
+    "S5.1 cbias-style unified protocol (cached real decodes)":
+        "S5.1 cbias 風格統一 protocol（cached 真實 decode）",
+    "S5.1 condition alignment (machine-checked, honest)":
+        "S5.1 condition 對齊（機器驗證，誠實呈現）",
+    "S5.2 RTF (gated decode latency, GPU1)":
+        "S5.2 RTF（gated decode 延遲，GPU1）",
+    "S5.2 metric audit": "S5.2 指標稽核",
+    "S2.1 Tier-1 rerun comparison (unified harness)":
+        "S2.1 Tier-1 重跑比較（統一 harness）",
+    "S2.3 full metrics suite (e2e)": "S2.3 完整指標套件（e2e）",
+    "S2.3 gate-level precision": "S2.3 gate-level precision",
+    "S2.5 paired-bootstrap 95% CI (per-item, seed-averaged)":
+        "S2.5 paired-bootstrap 95% CI（per-item，seed 平均）",
+    "S2.5 exact McNemar on per-item recall hits":
+        "S2.5 per-item recall hits 的 exact McNemar",
+    "Gate-level discrimination + calibration (zh calibration splits)":
+        "Gate-level 判別＋校準（zh calibration splits）",
+    "Paired bootstrap (95% CI of mean per-item difference, seed-averaged)":
+        "Paired bootstrap（per-item 差異均值 95% CI，seed 平均）",
+    "CAR top-K retrieval recall (zh, mean over seeds)":
+        "CAR top-K retrieval recall（zh，seeds 平均）",
+    "Cross-language verdict (calibrated minus heuristic gate)":
+        "跨語言 verdict（校準 gate 減 heuristic gate）",
+    "Gate-level (EN vs zh)": "Gate-level（EN vs zh）",
+}
+
+
+def _zh_heading(text: str) -> str:
+    """Translate a known English artifact heading to Traditional Chinese.
+
+    Args:
+        text: Heading text stripped of the markdown marker.
+
+    Returns:
+        Traditional-Chinese heading on exact or prefix match (longest
+        first); otherwise the original text unchanged.
+    """
+    if text in _HEADING_ZH:
+        return _HEADING_ZH[text]
+    for en, zh in sorted(_HEADING_ZH.items(), key=lambda kv: -len(kv[0])):
+        if text.startswith(en):
+            return zh + text[len(en):]
+    return text
+
+
 def parse_bullet_section(text: str, heading: str) -> list[str]:
     """Return the ``- `` bullet lines under a markdown ``##`` heading.
 
@@ -636,7 +697,7 @@ def phase4_ws5_html(art: Path) -> str:
         while i < len(lines):
             ln = lines[i]
             if ln.startswith("## "):
-                html_out.append(f"<h3>{html.escape(ln[3:].strip())}</h3>")
+                html_out.append(f"<h3>{html.escape(_zh_heading(ln[3:].strip()))}</h3>")
                 i += 1
             elif ln.strip().startswith("|"):
                 tbl_lines = []
@@ -1093,7 +1154,7 @@ def ws3_bilingual_html(art: Path) -> str:
         while i < len(lines):
             ln = lines[i]
             if ln.startswith("## "):
-                html_out.append(f"<h3>{html.escape(ln[3:].strip())}</h3>")
+                html_out.append(f"<h3>{html.escape(_zh_heading(ln[3:].strip()))}</h3>")
                 i += 1
             elif ln.strip().startswith("|"):
                 tbl_lines = []
@@ -1165,7 +1226,7 @@ def ws2_md_render(path: Path, ours_headers=("arm", "gate", "arm_a")) -> str:
     while i < len(lines):
         ln = lines[i]
         if ln.startswith("### "):
-            out.append(f"<h3>{html.escape(ln[4:].strip())}</h3>")
+            out.append(f"<h3>{html.escape(_zh_heading(ln[4:].strip()))}</h3>")
             i += 1
         elif ln.strip().startswith("|"):
             tbl_lines = []
@@ -1565,10 +1626,10 @@ def _hcell(block, key: str) -> str:
 
 
 _TRACK_META = {
-    "en": ("F.1a EN track — frozen Whisper-large-v3 + LibriSpeech rare5k "
-           "(WER family)", "WER", "wer"),
-    "zh": ("F.1b ZH track — frozen FireRedASR-LLM-L + AISHELL-1 (CER family)",
-           "CER", "cer"),
+    "en": ("F.1a EN track — 凍結 Whisper-large-v3 + LibriSpeech rare5k "
+           "（WER 家族）", "WER", "wer"),
+    "zh": ("F.1b ZH track — 凍結 FireRedASR-LLM-L + AISHELL-1 "
+           "（CER 家族）", "CER", "cer"),
 }
 
 
