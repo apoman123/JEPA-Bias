@@ -426,3 +426,39 @@ def test_g1_table_renders_f1_precision_and_fa():
     assert "<td>0.1567±0.0024</td>" in data_rows[0]  # jepa_utt F1/precision
     assert "<td>0.2635±0.0018</td>" in data_rows[0]  # jepa_utt CER
     assert "+0.0267" in data_rows[0]  # Δrecall lift
+
+
+def test_en_cell_phase4_alpha_deployable_point():
+    """JEPA EN primary = Phase-4 alpha=2.0 block (deployable operating point).
+
+    Fixture policy_alpha_results.json: identical per-seed blocks keyed by
+    alpha string; en_cell must load the "2.0" block, invert precision per
+    item, and format mean±std cells.
+    """
+    import json
+    import tempfile
+
+    def block():
+        return {
+            "hotword_recall": 2.0 / 3.0,
+            "hotword_f1": 0.8,
+            "anti_false_accept": 0.0,
+            "overall_wer": 0.1397,
+            "n_pos": 3,
+            "per_item": {"recall": [1.0, 0.0, 1.0], "f1": [0.8, 0.0, 0.9]},
+        }
+
+    with tempfile.TemporaryDirectory() as td:
+        art = Path(td)
+        (art / "v2_phase4_ablations").mkdir()
+        (art / "v2_phase4_ablations" / "policy_alpha_results.json").write_text(
+            json.dumps({"seeds": {str(s): {"2.0": block()}
+                                  for s in (20261221, 20261222, 20261223)}}),
+            encoding="utf-8")
+        _numerics, cells = fill.en_cell(art, "phase4_alpha", "2.0")
+    assert cells["recall"] == "0.6667±0.0000"
+    assert cells["f1"] == "0.8000±0.0000"
+    assert cells["wer"] == "0.1397±0.0000"
+    assert cells["false_accept"] == "0.0000±0.0000"
+    # per-item inversion: (0.8/1.2 + 0 + 0.9/1.1) / 3 = 0.4949
+    assert cells["precision"] == "0.4949±0.0000"

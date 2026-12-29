@@ -39,7 +39,11 @@ TIE_BAND = 0.005
 # (main_table method key, artifact source, arm key in the results JSON).
 # car_style = the word-level CAR gate (the WS2 Tier-1 arm); the
 # utterance-level variant is reported in §7.6, not the main table.
-# jepa = the utterance-level calibrated gate (primary deployment signal).
+# jepa = the utterance-level calibrated gate at the DEPLOYABLE operating
+# point alpha=2.0 (Phase-4 policy sweep: WER regression +0.0241, inside
+# the pre-registered <=0.2 tolerance). The recall-maximal alpha=4.0 point
+# (WER regression +0.2430, over tolerance) stays in the F.1a
+# operating-point sensitivity table and §7.5, not the headline row.
 EN_SOURCES = (
     ("no_gate", "v2_core", "no_gate"),
     ("always_boost", "v2_core", "always_boost"),
@@ -47,7 +51,7 @@ EN_SOURCES = (
     ("afg_en", "afgen", "afgbias_en"),
     ("dvpa_en", "ws2", "dvpa_conf_gate"),
     ("tcpogen_en", "tcpogen", "tcpogen_en"),
-    ("jepa", "v2_core", "jepa_utt_gate"),
+    ("jepa", "phase4_alpha", "2.0"),
 )
 
 METRIC_KEYS = ("recall", "f1", "precision", "false_accept", "wer")
@@ -132,13 +136,16 @@ def load_arm_block(art: Path, source: str, seed: int, n_key: str,
 
     Args:
         art: Artifacts directory (contains v2_core/, ws2/, afgbias_en/,
-            tcpogen_en/).
+            tcpogen_en/, v2_phase4_ablations/).
         source: "v2_core" (all seeds in v2_results__v2.json under
             seeds[seed][n][arm]), "ws2" (ws2_results_s{seed}__ws2.json
             under seed_results[n][arm]), "afgen"
             (afgbias_en/afgen_results_s{seed}__afgen.json, same layout),
-            or "tcpogen" (tcpogen_en/tcpogen_results_s{seed}__tcpogen.json,
-            same layout).
+            "tcpogen" (tcpogen_en/tcpogen_results_s{seed}__tcpogen.json,
+            same layout), or "phase4_alpha"
+            (v2_phase4_ablations/policy_alpha_results.json under
+            seeds[seed][arm], arm = alpha string e.g. "2.0"; N fixed at
+            100, n_key ignored).
         seed: Protocol seed int.
         n_key: N-sweep key as a string (e.g. "100").
         arm: Arm key inside the results.
@@ -167,6 +174,10 @@ def load_arm_block(art: Path, source: str, seed: int, n_key: str,
                  / f"tcpogen_results_s{seed}__tcpogen.json")
             d = json.loads(p.read_text(encoding="utf-8"))
             return d["seed_results"][n_key][arm]
+        if source == "phase4_alpha":
+            p = (art / "v2_phase4_ablations" / "policy_alpha_results.json")
+            d = json.loads(p.read_text(encoding="utf-8"))
+            return d["seeds"][str(seed)][arm]
     except (OSError, KeyError) as exc:
         raise ValueError(f"{source}/{arm} seed={seed} n={n_key}: {exc}") from exc
     raise ValueError(f"unknown source: {source}")
@@ -408,10 +419,16 @@ def build(art: Path) -> dict:
         "status": status,
         "pending": pending,
         "notes": ("car_style = word-level CAR gate (WS2 Tier-1 arm); utt "
-                  "variant in §7.6. jepa = utterance-level calibrated "
-                  "gate (primary config). EN precision derived by exact "
-                  "per-item inversion of the harness F1 (round-trip "
-                  "unit-tested). ZH track = canonical FireRed basis "
+                  "variant in §7.6. jepa EN = utterance-level calibrated "
+                  "gate at the DEPLOYABLE operating point alpha=2.0 "
+                  "(Phase-4 policy sweep: WER regression +0.0241, inside "
+                  "the pre-registered <=0.2 tolerance); the recall-maximal "
+                  "alpha=4.0 point (recall 0.3042, WER regression +0.2430, "
+                  "over tolerance) is in the F.1a operating-point "
+                  "sensitivity table and §7.5. EN precision derived by "
+                  "exact per-item inversion of the harness F1 "
+                  "(round-trip unit-tested). ZH track = canonical FireRed "
+                  "basis "
                   "firered-zh-v1 (docs/ZH_CANONICAL_BASIS.md; parent "
                   "sign-off 2026-12-26): frozen FireRedASR-LLM-L + "
                   "rep_penalty 3.0 + batch 8 pinned + post-fix code + "

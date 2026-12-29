@@ -156,9 +156,13 @@ def build(art: Path) -> dict:
                      "(identical gate/thresholds/bias lists as the F.1a "
                      "alpha=4.0 primary row; only the injection policy "
                      "varies)"),
-            "control": ("alpha4 block must reproduce the F.1a primary "
-                        "cells: recall 0.3042±0.0024, f1 0.2582±0.0021, "
-                        "precision 0.2572, wer 0.3586±0.0095"),
+            "control": ("alpha4 = recall-maximal reference point (F.1a "
+                        "primary is alpha=2.0, the deployable point "
+                        "inside the <=0.2 WER-regression tolerance); "
+                        "alpha4 cells: recall 0.3042±0.0024, f1 "
+                        "0.2582±0.0021, precision 0.2572, wer "
+                        "0.3586±0.0095 (regression +0.2430, over "
+                        "tolerance)"),
         },
         "policies": policies,
     }

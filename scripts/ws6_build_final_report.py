@@ -1664,7 +1664,7 @@ def _track_table_html(data, track: str) -> str:
         cells = "".join(f"<td>{_hcell(block, m)}</td>" for m in
                         ("recall", "f1", "precision", "false_accept", err_key))
         body += f"<tr{cls}><td>{html.escape(label)}</td>{cells}</tr>"
-    _track_note = (("本表為 EN track 正式主結果表（凍結 Whisper-large-v3 + LibriSpeech rare5k，overall WER 家族）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall WER。誠實解讀：jepa（綠色）recall／F1／precision 勝過所有 gated／faithful baseline（CAR、AFG、DVPA、TCPGen），false-accept 0.0000；但 overall WER 在任何 operating point 都輸給 no_gate／CAR／AFG／TCPGen／DVPA——結構性原因：注入必然擾亂 unbiased words（U-WER 主導 overall WER，因熱詞稀少），WER 低的方法（CAR／AFG／TCPGen）recall 僅 0.12、幾乎不 fire。本表主列 α=4.0 為 recall 最大點（WER regression +0.2430，超出預註冊 ≤0.2 容忍）；下方 sensitivity 表 α=2.0／top-K 10／30 將 regression 壓回 +0.024／+0.060／+0.075（recall 0.198–0.226）。結論：jepa 為 Pareto 最優（gated 方法中 recall／F1／precision 最高），但「每個指標都贏」在這個 benchmark 上結構上不可能（no_gate 是 WER 地板、always_boost 是 recall 天花板）。交叉引用：F.1a 的 jepa_utt N=100 列與 §7.6 S2.3 的 jepa_utt_gate N=100 列為同一 v2_core 測量，兩處數字相同屬預期。") if track == "en" else ("本表為 ZH track 正式主結果表（凍結 FireRedASR-LLM-L + AISHELL-1，overall CER 家族，zh canonical basis firered-zh-v1）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept。重點：jepa（綠色）相對 faithful baseline 的差距。交叉引用：本表（F.1b）的 FireRedASR-LLM-L no_gate／jepa_utt 數字與 §G G.1 的 FireRedASR-LLM-L 列完全相同——同一測量（同 zh canonical basis），G.1 僅以依 backbone 的適用性視角重現，不是獨立複驗。"))
+    _track_note = (("本表為 EN track 正式主結果表（凍結 Whisper-large-v3 + LibriSpeech rare5k，overall WER 家族）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall WER。誠實解讀：jepa（綠色）主列採部署 operating point α=2.0（預註冊 WER regression ≤0.2 容忍內，regression +0.0241，overall WER 0.1397），recall／F1／precision 仍勝過所有 gated／faithful baseline（CAR、AFG、DVPA、TCPGen），false-accept 0.0000；但 overall WER 仍輸給 no_gate／CAR／AFG／TCPGen／DVPA——結構性原因：注入必然擾亂 unbiased words（U-WER 主導 overall WER，因熱詞稀少），WER 低的方法（CAR／AFG／TCPGen）recall 僅 0.12、幾乎不 fire。下方 sensitivity 表：α=4.0 recall 最大點（recall 0.3042、regression +0.2430 超出容忍）與 top-K 10／30（regression +0.060／+0.075）供對照。結論：jepa 為 Pareto 最優（gated 方法中 recall／F1／precision 最高），但「每個指標都贏」在這個 benchmark 上結構上不可能（no_gate 是 WER 地板、always_boost 是 recall 天花板）。交叉引用：F.1a 的 jepa 列為 Phase 4 policy_alpha_results.json 的 α=2.0 點（與 §7.5 alpha-sweep 同源）；§7.6 S2.3 的 jepa_utt_gate N=100 列為 α=4.0 recall 最大點，數字不同屬 operating point 差異。") if track == "en" else ("本表為 ZH track 正式主結果表（凍結 FireRedASR-LLM-L + AISHELL-1，overall CER 家族，zh canonical basis firered-zh-v1）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept。重點：jepa（綠色）相對 faithful baseline 的差距。交叉引用：本表（F.1b）的 FireRedASR-LLM-L no_gate／jepa_utt 數字與 §G G.1 的 FireRedASR-LLM-L 列完全相同——同一測量（同 zh canonical basis），G.1 僅以依 backbone 的適用性視角重現，不是獨立複驗。"))
     return head + body + "</table></div>" + _interp(_track_note)
 
 
@@ -1705,7 +1705,7 @@ def final_operating_point_sensitivity_html(sens) -> str:
             "（同 gate、N=100、3 seeds）</h3>"
             "<p class='small'>只變注入策略：alpha_gate"
             "（全列表 logits 融合）或 gate 觸發時對 disc top-K 限制。gate、閾值（部署 FPR 1%）、bias list"
-            "與 seeds 與 F.1a 主列相同；alpha=4.0 控制組精確重現 F.1a。來源："
+            "與 seeds 相同；alpha=4.0 為 recall 最大點參考（F.1a 主列改用部署點 α=2.0）。來源："
             "<code>outputs/experiments/v2_phase4_ablations/"
             "policy_{alpha,topk}_results.json</code>（Dec-23 GPU 執行）、"
             "precision 以與 F.1a 相同的逐項目精確反演計算。</p>"
