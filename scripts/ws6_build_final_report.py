@@ -4958,6 +4958,8 @@ def build_html(art: Path, generated: str) -> str:
         "成本，非闸校準）；N=1000 Δ0.000（闸未触发的平凡通过）。Anti-background WER 全臂不变"
         "（0.026/0.026/0.028/0.032 = no_gate ✓）。</p>",
 
+        wer_root_cause_html(art),
+
         "<h2 id='sec-4'>4. N=1000 操作點：诚实細節</h2>",
         n1000_html,
 
@@ -5015,6 +5017,12 @@ def build_html(art: Path, generated: str) -> str:
         "<li><b>Overall-WER 退化 borderline FAIL @α=4.0</b>：jepa_utt vs no_gate +0.212/+0.243/"
         "+0.227（N=0/100/500）&gt; 0.2 判據——源於 injection-policy U-WER 成本（always-boost "
         "同样退化 +0.267/+0.280/+0.268）＝骨架/注入策略問題、非闸校準問題。"
+        "<b>根因已拆解（§3 後「WER 退化根因拆解」表，probe: experiments/probe_wer_root_cause.py）</b>："
+        "gate_tpr_true 全 α = 0.9208（gate 決策與 α 無關）、anti_background_wer 全 α = 0.0264"
+        "（損傷只在 fire 的 pos 項）、b_wer 隨 α 下降而 u_wer 隨 α 爆炸；低 WER 基線"
+        "（CAR/TCPGen/AFG）Δrecall ≤ +0.0075 幾乎不 fire；JEPA α=2.0 的 WER 成本/單位 "
+        "recall = 0.30，與 DVPA（0.20）同量級。WER 退化是注入強度的 recall-WER tradeoff "
+        "曲線，不是 gate 缺陷（詳見 docs/WER_REGRESSION_ROOT_CAUSE.md）。"
         "<b>Phase 4 ablation 已完成（§7.5）</b>：α=2 / top-K-10 / top-K-30 / rank1pct+topK"
         "（@N=1000）均把 regression 壓到 ≤0.2（+0.02~+0.09），代價是 recall 上限受注入覆蓋限制"
         "（真詞 disc top-10 覆蓋 ~49-58%）；full-list α=4 的高 recall（0.30）與 ≤0.2 判據不可兼得。"
@@ -5095,6 +5103,79 @@ def build_html(art: Path, generated: str) -> str:
         "</body></html>",
     ]
     return "\n".join(parts)
+
+
+def wer_root_cause_html(art: Path) -> str:
+    """Render the WER-regression root-cause decomposition (§3 follow-up).
+
+    Reads ``outputs/experiments/wer_root_cause.json`` (probe:
+    ``experiments/probe_wer_root_cause.py``, CPU-only artifact
+    decomposition). Shows that the WER regression is an injection
+    strength (alpha) cost confined to gate-fired pos items, not a
+    gate defect, and that baselines' low WER is a non-firing artifact.
+
+    Args:
+        art: Artifacts directory.
+
+    Returns:
+        HTML: alpha decomposition table + cost-per-recall table +
+        interpretation; "" when the probe artifact is absent.
+    """
+    p = art / "wer_root_cause.json"
+    if not p.exists():
+        return ""
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return ""
+    alpha_rows = ""
+    for a in sorted(d.get("alpha_decomposition", {}), key=float):
+        r = d["alpha_decomposition"][a]
+
+        def _m(key: str) -> str:
+            v = r.get(key, {})
+            return f"{float(v['mean']):.4f}±{float(v.get('std', 0.0)):.4f}"
+
+        alpha_rows += (f"<tr><td>{a}</td><td>{_m('recall')}</td>"
+                       f"<td>{_m('b_wer')}</td><td>{_m('u_wer')}</td>"
+                       f"<td>{_m('pos_background_wer')}</td>"
+                       f"<td>{_m('anti_background_wer')}</td>"
+                       f"<td>{_m('overall_wer')}</td>"
+                       f"<td>{_m('gate_tpr_true')}</td></tr>")
+    cost_rows = ""
+    for name, r in d.get("wer_cost_per_recall", {}).items():
+        if name == "no_gate":
+            continue
+        cost = r.get("wer_cost_per_recall")
+        cost_s = f"{cost:.4f}" if isinstance(cost, (int, float)) else "—"
+        cost_rows += (f"<tr><td>{html.escape(name)}</td>"
+                      f"<td>{r.get('delta_recall', ''):+.4f}</td>"
+                      f"<td>{r.get('delta_wer', ''):+.4f}</td>"
+                      f"<td>{cost_s}</td>"
+                      f"<td>{r.get('d_u_wer', ''):+.4f}</td>"
+                      f"<td>{r.get('d_b_wer', ''):+.4f}</td></tr>")
+    return (
+        "<h3>WER 退化根因拆解（α 注入強度 × pos/anti × B/U-WER；"
+        "probe: experiments/probe_wer_root_cause.py）</h3>"
+        "<p class='small'>本節回答「WER 為何輸給 no_gate / CAR / "
+        "AFG / TCPGen / DVPA」。只拆解既有 artifact，不重跑訓練。"
+        "核心發現：gate 決策與 α 無關（gate_tpr_true 全 α = 0.9208），"
+        "損傷只發生在 gate fire 的 pos 項（anti_background_wer 全 α "
+        "= 0.0264），且由 U-WER 主導（b_wer 隨 α 下降、u_wer 隨 α "
+        "爆炸）；低 WER 基線的 Δrecall ≈ 0，WER 好只是幾乎不 fire "
+        "的假象。詳見 <code>docs/WER_REGRESSION_ROOT_CAUSE.md</code>。</p>"
+        "<div class='tblwrap'><table><tr><th>α</th><th>recall</th>"
+        "<th>b_wer（hotword）</th><th>u_wer（非 hotword）</th>"
+        "<th>pos_background_wer</th><th>anti_background_wer</th>"
+        "<th>overall WER</th><th>gate_tpr_true</th></tr>"
+        + alpha_rows + "</table></div>"
+        + _interp("本表按注入強度 α 拆解 WER：α=1.0 時 overall WER 0.1195 ≈ no_gate 0.1156（幾乎無損傷）；α=4.0 時 u_wer 0.7037、pos_background_wer 0.6943 爆炸而 b_wer 反而改善（0.8117）——boosted bias word 在 decode 中過度產生、擠掉正確背景詞。anti_background_wer 全 α 平坦（0.0264），證明損傷只在 gate fire 的 pos 項，與 gate 判別失敗無關。")
+        + "<div class='tblwrap'><table><tr><th>方法（N=100）</th>"
+        "<th>Δrecall vs no_gate</th><th>ΔWER vs no_gate</th>"
+        "<th>WER 成本 / 單位 recall</th><th>Δu_wer</th><th>Δb_wer</th>"
+        "</tr>" + cost_rows + "</table></div>"
+        + _interp("本表比較各方法相對 no_gate 的 WER 成本：CAR / TCPGen / AFG 的 Δrecall ≤ +0.0075（幾乎不 fire，WER 好是平凡後果）；DVPA Δrecall +0.0508、成本 0.20；JEPA α=2.0（部署點）Δrecall +0.08、ΔWER +0.0241、成本 0.30，與 DVPA 同量級且 Δb_wer 更好；v2_core jepa_utt_gate（α=4.0）成本 1.30 接近 always_boost（1.38）——α=4.0 的差是操作點差，不是方法差。結論：WER 退化是注入強度的 recall-WER tradeoff 曲線，gate 不是瓶頸。")
+    )
 
 
 def main() -> int:
