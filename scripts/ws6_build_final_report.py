@@ -55,6 +55,7 @@ import csv
 import html
 import json
 import re
+import statistics
 import sys
 from datetime import datetime
 from pathlib import Path
