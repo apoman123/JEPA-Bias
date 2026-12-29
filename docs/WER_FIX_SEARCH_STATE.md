@@ -122,15 +122,21 @@ to be REMOVED on this fire.
 User directive: maximize training data by any method for both
 tracks. EN existing 6100 items (train 3000 + gate 1800 + e2e
 1000 + nm 300 + scale 300); ZH existing 2500 (gate 1800 +
-e2e 700). Expansion: generate EN +8000 pos (5 piper voices) +
-3000 anti, ZH +4000 pos + 1500 anti (huayan only) via
-build_experiment_data{,_zh}.py stage_insert with fresh seed
-offsets, disjoint from held-out e2e_pos seed 20261223
-(hash-verified). Then retrain ranking heads on expanded pools
-(EN ~17100, ZH ~8000) with superset features + list resampling;
-decode top-1/top-3 if selection improves. GPU-wait behind both
-disc_rank runs. Fallback: distractor-resampling on existing
-pools if generation is blocked.
+e2e 700). Background pool segments_960h/train.json = 262,969
+segments (anti items nearly free); vocab core EN 500 / ZH 1500.
+SCALED TARGETS (user: quantities in tens of thousands):
+generate EN +30,000 pos (5 piper voices) + 20,000 anti
+(segments_960h, no TTS), ZH +20,000 pos (huayan) + 10,000
+anti, via build_experiment_data{,_zh}.py stage_insert with
+fresh seed offsets, disjoint from held-out e2e_pos seed
+20261223 (hash-verified). Multi-process piper rendering
+(8+ workers). Then retrain ranking heads on expanded pools
+(EN ~52,100, ZH ~32,500) with superset features + list
+resampling; decode top-1/top-3 if selection improves.
+GPU-wait behind both disc_rank runs. Fallback: original
+targets (EN +8000/+3000, ZH +4000/+1500) or distractor-
+resampling on existing pools if generation is blocked;
+report achieved counts honestly.
 
 ## Rules
 
