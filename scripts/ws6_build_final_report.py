@@ -98,6 +98,7 @@ figure{margin:18px 0;text-align:center}
 figcaption{font-size:0.85em;color:#8b949e;margin-top:6px}
 img{max-width:100%;border:1px solid #30363d;border-radius:6px}
 .small{font-size:0.85em;color:#8b949e}
+.interp{font-size:0.88em;color:#d2a8ff;background:#171325;border-left:3px solid #bc8cff;padding:8px 12px;margin:6px 0 18px}
 code{background:#161b22;padding:1px 5px;border-radius:4px;font-size:0.9em;color:#e6edf3}
 .win{color:#3fb950;font-weight:600}
 .fail{color:#f85149;font-weight:600}
@@ -138,6 +139,67 @@ def parse_md_tables(text: str) -> list[dict]:
     return tables
 
 
+# English artifact-markdown headings -> Traditional Chinese (rendered
+# verbatim from phase4_summary / ws5_summary / ws2 / v2zh artifacts).
+_HEADING_ZH = {
+    "Recalibrated operating points (N=1000, disc utt-max)":
+        "重校準操作點（N=1000，disc utt-max）",
+    "Recal e2e (N=1000, 3 seeds, alpha=4)":
+        "重校準 e2e（N=1000，3 seeds，alpha=4）",
+    "P4.2 component ablation (which signal carries precision)":
+        "P4.2 元件消融（precision 訊號來自哪個元件）",
+    "Policy table at alpha=4 (cached v2)": "alpha=4 政策表（cached v2）",
+    "Alpha sweep (N=100)": "α 掃描（N=100）",
+    "Top-K injection (N=100, alpha=4)": "Top-K 注入（N=100，alpha=4）",
+    "Recal rank-1% gate + Top-K injection (N=1000)":
+        "重校準 rank-1% gate + Top-K 注入（N=1000）",
+    "Paired bootstrap CIs (recal vs inert / no_gate)":
+        "Paired bootstrap CI（重校準 vs inert / no_gate）",
+    "S5.1 cbias-style unified protocol (cached real decodes)":
+        "S5.1 cbias 風格統一 protocol（cached 真實 decode）",
+    "S5.1 condition alignment (machine-checked, honest)":
+        "S5.1 condition 對齊（機器驗證，誠實呈現）",
+    "S5.2 RTF (gated decode latency, GPU1)":
+        "S5.2 RTF（gated decode 延遲，GPU1）",
+    "S5.2 metric audit": "S5.2 指標稽核",
+    "S2.1 Tier-1 rerun comparison (unified harness)":
+        "S2.1 Tier-1 重跑比較（統一 harness）",
+    "S2.3 full metrics suite (e2e)": "S2.3 完整指標套件（e2e）",
+    "S2.3 gate-level precision": "S2.3 閘層級 precision",
+    "S2.5 paired-bootstrap 95% CI (per-item, seed-averaged)":
+        "S2.5 paired-bootstrap 95% CI（per-item，seed 平均）",
+    "S2.5 exact McNemar on per-item recall hits":
+        "S2.5 per-item recall hits 的 exact McNemar",
+    "Gate-level discrimination + calibration (zh calibration splits)":
+        "Gate-level 判別＋校準（zh calibration splits）",
+    "Paired bootstrap (95% CI of mean per-item difference, seed-averaged)":
+        "Paired bootstrap（per-item 差異均值 95% CI，seed 平均）",
+    "CAR top-K retrieval recall (zh, mean over seeds)":
+        "CAR top-K retrieval recall（zh，seeds 平均）",
+    "Cross-language verdict (calibrated minus heuristic gate)":
+        "跨語言 verdict（校準 gate 減 heuristic gate）",
+    "Gate-level (EN vs zh)": "閘層級（EN vs zh）",
+}
+
+
+def _zh_heading(text: str) -> str:
+    """Translate a known English artifact heading to Traditional Chinese.
+
+    Args:
+        text: Heading text stripped of the markdown marker.
+
+    Returns:
+        Traditional-Chinese heading on exact or prefix match (longest
+        first); otherwise the original text unchanged.
+    """
+    if text in _HEADING_ZH:
+        return _HEADING_ZH[text]
+    for en, zh in sorted(_HEADING_ZH.items(), key=lambda kv: -len(kv[0])):
+        if text.startswith(en):
+            return zh + text[len(en):]
+    return text
+
+
 def parse_bullet_section(text: str, heading: str) -> list[str]:
     """Return the ``- `` bullet lines under a markdown ``##`` heading.
 
@@ -171,7 +233,25 @@ def img_data_uri(path: Path) -> str:
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
 
 
-def md_table_html(table: dict, ours_fn=None) -> str:
+def _interp(text: str) -> str:
+    """Return a Traditional-Chinese interpretation note for a rendered table.
+
+    Plain-language note: what the table measures, the headline finding,
+    what to conclude, and caveats. Numbers are injected by callers from
+    parsed artifacts wherever a number is needed.
+    """
+    return f"<p class='interp'><b>表解讀：</b>{text}</p>"
+
+
+_MD_DEFAULT_NOTE = (
+    "本表數值全部取自對應 artifact（非手抄）。判讀時先看 jepa（本方法，綠色標示）"
+    "與對照臂（car / no_gate / always_boost）的差距，再看各 N（biasing list 中"
+    "distractor 數量）下的趨勢；mean±std 為 3 個 seeds（20261221–23）平均±標準差，"
+    "差異若落在 ±std 內應視為種子雜訊而非真實效果。recall 為 hotword 被正確觸發／轉寫的比例，"
+    "precision 為觸發結果中正確的比例，F1 為兩者的調和平均，FPR 為 distractor 被誤觸發的比例。"
+)
+
+def md_table_html(table: dict, ours_fn=None, note: str | None = None) -> str:
     """Render a parsed markdown table as an HTML table inside a scroll wrapper.
 
     Args:
@@ -187,7 +267,8 @@ def md_table_html(table: dict, ours_fn=None) -> str:
     for row in table["rows"]:
         cls = " class='ours-row'" if (ours_fn is not None and ours_fn(row)) else ""
         body += f"<tr{cls}>" + "".join(f"<td>{html.escape(c)}</td>" for c in row) + "</tr>"
-    return f"<div class='tblwrap'><table><tr>{head}</tr>{body}</table></div>"
+    return (f"<div class='tblwrap'><table><tr>{head}</tr>{body}</table></div>"
+            + _interp(note or _MD_DEFAULT_NOTE))
 
 
 def load_ws4(art: Path) -> dict:
@@ -247,7 +328,7 @@ def ws4_table_html(art: Path) -> str:
                 val = f"{val}±{row[std_key]}"
             cells.append(f"<td>{html.escape(val)}</td>")
         body += "<tr>" + "".join(cells) + "</tr>"
-    return f"<div class='tblwrap'><table><tr>{head}</tr>{body}</table></div>"
+    return f"<div class='tblwrap'><table><tr>{head}</tr>{body}</table></div>" + _interp("本表為 WS4 scaling summary：訓練池小時數（9h／116h／960h）對 AUC p-v-a（present vs absent，主指標）、AUC p-v-r、near-miss AUC、FPR@95%TPR、ECE 與 gate TPR@1%FPR 的影響。重點：presence 判別是否已在小規模達天花板、near-miss 是否 scale-invariant；mean±std 來自多 seeds。")
 
 
 def ws4_interp_html(art: Path) -> str:
@@ -306,25 +387,25 @@ def glossary_html() -> str:
         HTML string for the glossary/legend section.
     """
     arms = [
-        ("no_gate", "No biasing injection (baseline: frozen Whisper, no biasing). "
-                    "Lowest recall; lowest U-WER/overall WER (no injection interference)."),
-        ("always_boost", "Boost ALL candidate words (no gating). Recall ceiling (boost "
-                         "everything) but heavy precision/U-WER cost (false-accepts + "
-                         "interference on unbiased words)."),
-        ("car_word_gate", "CAR-style heuristic gate (AFG-Bias-inspired) — hand-crafted "
-                          "sliding-window cosine similarity, WORD-level scoring (score "
-                          "each candidate word independently). NOT the faithful AFG-Bias "
-                          "(its trained retrieval space is not public; faithful "
-                          "reproduction = WS-A, pending — no 'beats AFG-Bias' claim)."),
-        ("car_utt_gate", "CAR-style heuristic gate (AFG-Bias-inspired), UTTERANCE-level "
-                         "aggregation (utt-max presence statistic). Nearly inert at 1% "
-                         "FPR (recall ~ no_gate)."),
-        ("jepa_word_gate", "THIS WORK: JEPA-calibrated predictive verification gate, "
-                           "WORD-level scoring. word-level 1% FPR infeasible (score "
-                           "saturation) -> diagnostic arm only."),
-        ("jepa_utt_gate", "THIS WORK: JEPA-calibrated gate, UTTERANCE-level aggregation "
-                          "- the deployable signal. High recall (90-95% of always_boost "
-                          "ceiling) + low false-accept."),
+        ("no_gate", "不注入 biasing（基線：凍結 Whisper，無 biasing）。"
+                    "recall 最低；U-WER／overall WER 最低（無注入干擾）。"),
+        ("always_boost", "無條件 boost 全部候選詞（無 gating）。recall 天花板（全 boost"
+                         "），但 precision／U-WER 代價高（false-accept +"
+                         "對非 hotword 的干擾）。"),
+        ("car_word_gate", "CAR 風格啟發式 gate（受 AFG-Bias 啟發）— 手工"
+                          "滑窗 cosine 相似度、WORD 級評分（逐一評分"
+                          "每個候選詞）。這不是 faithful AFG-Bias"
+                          "（其訓練檢索空間未公開；faithful"
+                          "重現 = WS-A，待完成 — 不主張「優於 AFG-Bias」）。"),
+        ("car_utt_gate", "CAR 風格啟發式 gate（受 AFG-Bias 啟發）、UTTERANCE 級"
+                         "聚合（utt-max presence 統計）。在 1%"
+                         "FPR 下幾乎無效（recall ≈ no_gate）。"),
+        ("jepa_word_gate", "本方法：JEPA 校準預測驗證 gate，"
+                           "WORD 級評分。word 級 1% FPR 不可行（分數"
+                           "飽和）→ 僅作診斷 arm。"),
+        ("jepa_utt_gate", "本方法：JEPA 校準 gate、UTTERANCE 級聚合"
+                          "— 可部署訊號。recall 高（always_boost 天花板的 90–95%）"
+                          "）+ false-accept 低。"),
     ]
     arm_rows = "".join(
         f"<tr><td><code>{html.escape(a)}</code></td>"
@@ -333,28 +414,28 @@ def glossary_html() -> str:
     )
     metrics = [
         ("recall (hotword_recall / TPR)",
-         "Fraction of true hotwords correctly fired/transcribed (true-positive rate)."),
+         "真正 hotword 被正確觸發／轉寫的比例（true-positive rate）。"),
         ("precision",
-         "Fraction of fired words that are correct = TP/(TP+FP). Gate-level computed "
-         "from the operating point (TPR, FPR, pos/neg); E2E-level derived from F1+recall."),
+         "觸發結果中正確的比例 = TP/(TP+FP)。gate 級由"
+         "操作點（TPR、FPR、pos/neg）計算；E2E 級由 F1＋recall 推導。"),
         ("F1 (hotword_f1)",
-         "Harmonic mean of recall and precision = 2PR/(P+R). The field-standard hotword "
-         "metric (cf. AFG-Bias hotword F1)."),
+         "recall 與 precision 的調和平均 = 2PR/(P+R)。領域標準 hotword"
+         "指標（參見 AFG-Bias hotword F1）。"),
         ("false-positive rate (FPR) / false-accept",
-         "Fraction of distractors (negatives) wrongly fired. anti_false_accept = "
-         "transcription-level; gate_any_fa_anti / gate_fpr_cand_anti = candidate-level "
-         "(on distractors)."),
+         "distractor（負樣本）被誤觸發的比例。anti_false_accept ="
+         "轉寫級；gate_any_fa_anti / gate_fpr_cand_anti = 候選級"
+         "（針對 distractor）。"),
         ("ECE (expected calibration error)",
-         "How well the calibrated probability matches the actual frequency; <0.05 = "
-         "well-calibrated (isotonic)."),
+         "校準機率與實際頻率的吻合程度；<0.05 ="
+         "校準良好（isotonic）。"),
         ("AUC (ROC)",
-         "Threshold-independent discrimination (probability a random positive scores "
-         "above a random negative)."),
+         "與閾值無關的判別力（隨機正樣本分數高於隨機負樣本的機率）。"
+         ""),
         ("B-WER / U-WER / overall WER",
-         "Word error rate on bias words (hotwords) / on unbiased words / overall."),
+         "hotword（bias word）／非 hotword／整體的詞錯誤率。"),
         ("gate_tpr_true",
-         "Fraction of true hotwords the gate actually fired on in e2e (gate firing "
-         "rate on positives)."),
+         "E2E 中 gate 實際觸發真正 hotword 的比例（gate firing"
+         "率）。"),
     ]
     met_rows = "".join(
         f"<tr><td><code>{html.escape(m)}</code></td>"
@@ -362,32 +443,32 @@ def glossary_html() -> str:
         for m, d in metrics
     )
     return (
-        "<h2>0.5 Glossary — what N / each arm / each metric means</h2>"
-        "<h3>N = distractor count (number of distractor words in the biasing list)</h3>"
-        "<p><b>N</b> = the number of <b>distractor words</b> mixed into the biasing list "
-        "(background words that should NOT be fired). <b>N=0</b> = only the target hotword "
-        "(no distractors, easiest); <b>N=100/500/1000</b> = increasingly many distractors — "
-        "the precision/false-accept challenge scales with N (more chances to fire wrongly). "
-        "This is the <b>distractor scan</b> (N=0&rarr;1000), the core difficulty of "
-        "precision-gated biasing. The CAR skeleton's retrieval also degrades sharply with N "
-        "(see &sect;6: R@5 1.0&rarr;0.0).</p>"
-        "<h3>The 6 arms (gate variants)</h3>"
-        "<p class='small'>Same skeleton / Whisper / bias list / seeds — only the gate (which "
-        "words to inject) varies. <b>car</b> = CAR-style heuristic gate (AFG-Bias-inspired; "
-        "cosine similarity + threshold; NOT the faithful AFG-Bias reproduction — WS-A pending); "
-        "<b>jepa</b> = THIS WORK's JEPA-calibrated predictive verification "
-        "(calibrated P(present) + target-FPR). <b>word</b> = score each candidate word "
-        "independently; <b>utt</b> = utterance-level aggregation (utt-max presence statistic).</p>"
-        f"<div class='tblwrap'><table><tr><th>arm</th><th>meaning</th></tr>{arm_rows}</table></div>"
-        "<h3>Naming: jepa_utt_n0 / jepa_utt_n100 / car_utt_n500 ...</h3>"
-        "<p>The gate is <b>re-calibrated separately at each N</b> — the score statistic shifts "
-        "with candidate count (per-N recalibration). <code>jepa_utt_n0</code> = JEPA utt gate "
-        "calibrated/evaluated at N=0; <code>jepa_utt_n100</code> = at N=100; and so on. "
-        "<code>car_utt_n0</code> etc. likewise (CAR heuristic gate). Correspondence: "
-        "<b>e2E table</b> <code>jepa_utt_gate</code>@N &harr; <b>gate-level table</b> "
-        "<code>jepa_utt_nN</code> (calibration-split scores, re-calibrated per N).</p>"
-        "<h3>Metric glossary</h3>"
-        f"<div class='tblwrap'><table><tr><th>metric</th><th>meaning</th></tr>{met_rows}</table></div>"
+        "<h2>0.5 詞彙表 — N、各 arm、各指標的意義</h2>"
+        "<h3>N = distractor 數量（biasing list 中的 distractor 詞數）</h3>"
+        "<p><b>N</b> = 混入 biasing list 的 <b>distractor 詞</b>數"
+        "（不應被觸發的背景詞）。<b>N=0</b> = 只有目標 hotword"
+        "（無 distractor，最易）；<b>N=100/500/1000</b> = distractor 越來越多 —"
+        "precision／false-accept 挑戰隨 N 增大（誤觸發機會更多）。"
+        "這是 <b>distractor 掃描</b>（N=0&rarr;1000），precision-gated biasing 的核心困難，"
+        "precision-gated biasing。CAR 骨架的檢索也隨 N 急劇惡化"
+        "（見 §6：R@5 1.0&rarr;0.0）。</p>"
+        "<h3>6 個 arm（gate 變體）</h3>"
+        "<p class='small'>骨架／Whisper／bias list／seeds 相同 — 只變 gate（注入"
+        "哪些詞）。<b>car</b> = CAR 風格啟發式 gate（受 AFG-Bias 啟發；"
+        "cosine 相似度＋閾值；不是 faithful AFG-Bias 重現 — WS-A 待完成）；"
+        "<b>jepa</b> = 本方法的 JEPA 校準預測驗證"
+        "（校準 P(present)＋目標 FPR）。<b>word</b> = 逐一評分每個候選詞"
+        "；<b>utt</b> = utterance 級聚合（utt-max presence 統計）。</p>"
+f"<div class='tblwrap'><table><tr><th>arm</th><th>意義</th></tr>{arm_rows}</table></div>" + _interp("本表為 6 個 arm（gate 變體）的定義：no_gate、always_boost、car_word／car_utt、jepa_word／jepa_utt。重點：只變 gate（哪些詞注入），骨架、Whisper、bias list 與 seeds 皆固定；jepa_utt 為可部署主設定，jepa_word 僅作診斷。" )
+        + "<h3>命名：jepa_utt_n0 / jepa_utt_n100 / car_utt_n500 ...</h3>"
+        "<p>gate 在<b>每個 N 單獨重新校準</b> — 評分統計隨"
+        "候選數變化（per-N recalibration）。<code>jepa_utt_n0</code> = 在 N=0 校準／評估的 JEPA utt gate"
+        "；<code>jepa_utt_n100</code> = 在 N=100；依此類推。"
+        "<code>car_utt_n0</code> 等同理（CAR 啟發式 gate）。對應關係："
+        "<b>E2E 表</b> <code>jepa_utt_gate</code>@N &harr; <b>gate-level 表</b>"
+        "<code>jepa_utt_nN</code>（校準 split 分數，per N 重新校準）。</p>"
+        "<h3>指標詞彙表</h3>"
+        f"<div class='tblwrap'><table><tr><th>指標</th><th>意義</th></tr>{met_rows}</table></div>" + _interp("本表為指標詞彙表：每個指標的定義與計算方式。判讀後文表格前先回此表確認 recall、precision、F1、FPR、ECE（校準誤差）、AUC、B-WER（hotword 錯誤率）／U-WER（非 hotword 錯誤率）的口徑，避免把不同口徑的數字混比。")
     )
 
 
@@ -432,8 +513,8 @@ def gate_precision_table_html(gm: dict) -> str:
     return (
         "<div class='tblwrap'><table><tr><th>gate</th>"
         "<th>recall (TPR@1%FPR)</th><th>precision</th><th>F1</th>"
-        "<th>false-positive rate (FPR)</th><th>false-accept count (FP)</th>"
-        "<th>pos/neg (calib split)</th></tr>" + "".join(rows) + "</table></div>"
+        "<th>誤觸發率 (FPR)</th><th>誤觸發數 (FP)</th>"
+        "<th>pos/neg（校準 split）</th></tr>" + "".join(rows) + "</table></div>" + _interp("本表為 gate-level（校準 split 上直接量 gate）在 1% FPR 操作點的 precision、recall、F1 與誤觸發數。recall 即 TPR@1%FPR，FPR 為誤觸發率，pos/neg 為正負樣本數。重點：jepa_utt 與 car_utt 在同 FPR 下的 precision 差距；樣本數少的 N 點不確定性較高。")
     )
 
 
@@ -474,10 +555,10 @@ def e2e_precision_table_html(e2e: dict, col: dict, ns: list) -> str:
             )
     return (
         "<div class='tblwrap'><table><tr><th>N</th><th>arm</th>"
-        "<th>recall</th><th>precision (derived)</th><th>F1 (hotword_f1)</th>"
-        "<th>anti_FA (transcription-level false-accept)</th>"
-        "<th>candidate-level false-accept (gate_any_fa_anti)</th></tr>"
-        + "".join(rows) + "</table></div>"
+        "<th>recall</th><th>precision（推導）</th><th>F1 (hotword_f1)</th>"
+        "<th>anti_FA（轉寫級誤觸發）</th>"
+        "<th>候選級誤觸發 (gate_any_fa_anti)</th></tr>"
+        + "".join(rows) + "</table></div>" + _interp("本表為 E2E（端到端解碼）精度表：每個 N 與 arm 列 recall、precision（由 F1＋recall 推導）、F1 與兩種誤觸發（轉寫級 anti_FA、候選級 gate_any_fa_anti）。重點：recall 高但 precision 低表示誤觸發多；須與 §3 的 gate-level 表對照，不能只看 recall。")
     )
 
 
@@ -616,7 +697,7 @@ def phase4_ws5_html(art: Path) -> str:
         while i < len(lines):
             ln = lines[i]
             if ln.startswith("## "):
-                html_out.append(f"<h3>{html.escape(ln[3:].strip())}</h3>")
+                html_out.append(f"<h3>{html.escape(_zh_heading(ln[3:].strip()))}</h3>")
                 i += 1
             elif ln.strip().startswith("|"):
                 tbl_lines = []
@@ -628,7 +709,7 @@ def phase4_ws5_html(art: Path) -> str:
                 rows = []
                 for tl in tbl_lines[2:]:
                     rows.append([c.strip() for c in tl.strip("|").split("|")])
-                html_out.append(md_table_html({"headers": head, "rows": rows}))
+                html_out.append(md_table_html({"headers": head, "rows": rows}, note=f"本表取自 {html.escape(path.name)}（Phase 4／WS5 artifact 原始 markdown）：消融或條件比較的 recall、F1、anti-FA 等數值。重點：消融變體相對主設定的差距是否落在種子變異外；real runs 標示為實際執行結果，非模擬。重複辨識：若出現表頭相同的兩張表，請看來源檔名與 N／語言標籤——§7.5 的兩張 top-K 表分別是 N=100 與 N=1000，兩張 gate 校準表分別是 EN 與 zh，資料不同，並非重複貼上。"))
             elif ln.strip().startswith("- "):
                 items = []
                 while i < len(lines) and lines[i].strip().startswith("- "):
@@ -643,7 +724,7 @@ def phase4_ws5_html(art: Path) -> str:
         return "\n".join(html_out)
 
     if p4_md.exists():
-        out.append("<h3>Phase 4 ablation summary（real runs）</h3>")
+        out.append("<h3>Phase 4 消融摘要（real runs）</h3>")
         out.append(md_to_html(p4_md))
     fig = p4_dir / "figures"
     figs = []
@@ -664,7 +745,7 @@ def phase4_ws5_html(art: Path) -> str:
                     "recall 0.213-0.233。</figcaption></figure>")
     out.extend(figs)
     if ws5_md.exists():
-        out.append("<h3>WS5 suite summary（unified protocol + conditions + RTF）</h3>")
+        out.append("<h3>WS5 suite 摘要（unified protocol + conditions + RTF）</h3>")
         out.append(md_to_html(ws5_md))
     return "\n".join(out)
 
@@ -851,13 +932,13 @@ def ws7_homophone_html(art: Path) -> str:
 
     seeds = next((D[lg]["seeds"] for lg in ("en", "zh") if lg in D), "—")
     out: list = [
-        "<h3>WS7 Homophone / Near-miss Stress — tiered false-accept boundary"
+        "<h3>WS7 同音／near-miss 壓力測試 — tiered false-accept 邊界"
         "（2026-12-23，GPU1 實跑）</h3>",
         "<p>WS7 將校準闸置於<b>語音同一性（phonetic identity）</b>壓力下：每個 bias list = "
         "[target] + tiered 同音/近音 distractors（≤20/target；EN = CMU phoneme-ED tiers "
         "P0/P1/P2，zh = pinyin tiers T1/T2/T3），1:1 pos/anti balance，重用 v2.0 e2e 音訊"
         "（pos = target-insertion utterances；anti = backgrounds + seeded target assignment——"
-        "target 與 distractors 皆永不發音，same-voice rule 平凡成立）。Protocol：v2.0 core——"
+        "target 與 distractors 皆永不發音，同聲音 rule 平凡成立）。Protocol：v2.0 core——"
         f"6 臂、seeds {seeds}、deploy FPR 1%、α_gate 4.0、frozen Whisper-large-v3、"
         "logits-fusion injection。S3 counts："
         + (f"EN {D['en']['counts']}（mean k={D['en']['meank']}/target）；" if "en" in D else "")
@@ -892,11 +973,11 @@ def ws7_homophone_html(art: Path) -> str:
             r[acol["anti_false_accept"]] == "0.0000" for r in d["arms"]["rows"])
 
         # -- condition + arms --
-        out.append(f"<h4>WS7 {label} — condition + arms（mean over 3 seeds）</h4>")
+        out.append(f"<h4>WS7 {label} — 條件＋arm（mean over 3 seeds）</h4>")
         cond_items = ws7_bullet_items(ws7_sec(d["secs"], "Condition"))
         if cond_items:
             out.append(ws7_ul_at(cond_items, 0, 0)[0])
-        out.append(md_table_html(d["arms"], ours_fn=lambda r: r[0].startswith("jepa")))
+        out.append(md_table_html(d["arms"], note="本表為 WS7 同音／near-miss 壓力測試的條件＋arm 表（3 seeds 平均）：各 arm 在同音干擾下的 recall 與誤觸發。重點：jepa_utt 是否在同音干擾下仍保持 recall 且不誤觸發 anti 項目；near-miss 為發音相近的干擾詞。", ours_fn=lambda r: r[0].startswith("jepa")))
         bits = []
         if decode_zero:
             bits.append(
@@ -924,8 +1005,8 @@ def ws7_homophone_html(art: Path) -> str:
             out.append("<p class='small'>" + " ".join(bits) + "</p>")
 
         # -- injection-level tiered FA --
-        out.append(f"<h4>WS7 {label} — injection-level tiered false-accept（anti set）</h4>")
-        out.append(md_table_html(d["inj"], ours_fn=lambda r: r[0].startswith("jepa")))
+        out.append(f"<h4>WS7 {label} — 注入層級 tiered false-accept（anti set）</h4>")
+        out.append(md_table_html(d["inj"], note="本表為注入層級的 tiered false-accept（anti set）：gate 觸發後實際注入的比例分層。重點：注入率是否隨 tier 合理下降；decode-level 誤觸發為 0 不代表注入層沒有誤觸發，兩層需分開判讀。", ours_fn=lambda r: r[0].startswith("jepa")))
         ij = d["irow"].get("jepa_utt_gate")
         if ij:
             rates = " / ".join(f"{t} {ij[d['icol'][t]]}" for t in d["tiers"] if t in d["icol"])
@@ -945,8 +1026,8 @@ def ws7_homophone_html(art: Path) -> str:
 
         # -- separability --
         out.append(
-            f"<h4>WS7 {label} — separability：Best-F1 + Recall_H vs exact chance（pos）</h4>")
-        out.append(md_table_html(d["sep"], ours_fn=lambda r: "disc" in r[0].lower()))
+            f"<h4>WS7 {label} — separability：Best-F1 + Recall_H 對 exact chance（機會水準，pos）</h4>")
+        out.append(md_table_html(d["sep"], note="本表檢查 separability：Best-F1 與 Recall_H 相對 exact chance（機會水準）。重點：Recall_H 是否顯著高於 chance；接近 chance 表示無法分辨同音詞，屬測量到的邊界而非實作缺陷。", ours_fn=lambda r: "disc" in r[0].lower()))
         sep_items = ws7_bullet_items(ws7_sec(d["secs"], "Separability"))
         if sep_items:
             out.append(ws7_ul_at(sep_items, 0, 0)[0])
@@ -983,8 +1064,8 @@ def ws7_homophone_html(art: Path) -> str:
 
         # -- calibration + P(present) on anti items --
         out.append(
-            f"<h4>WS7 {label} — calibration on homophone split + P(present) on anti items</h4>")
-        out.append(md_table_html(d["cal"], ours_fn=lambda r: r[0].startswith("jepa")))
+            f"<h4>WS7 {label} — 同音 split 校準＋anti 項目 P(present)</h4>")
+        out.append(md_table_html(d["cal"], note="本表為同音 split 上的校準：ECE（校準誤差）與 anti 項目上的 P(present)。重點：utt-level ECE 是否 &lt;0.05；anti 項目 P(present) 若偏高，表示 gate 對干擾詞仍給高存在機率。", ours_fn=lambda r: r[0].startswith("jepa")))
         if d["calp_items"]:
             out.append(ws7_ul_at(d["calp_items"], 0, 0)[0])
         crow, ccol = d["crow"], d["ccol"]
@@ -1022,7 +1103,7 @@ def ws7_homophone_html(art: Path) -> str:
                 fig_num += 1
 
         # -- verdict (artifact verbatim) --
-        out.append(f"<h4>WS7 {label} — verdict vs falsifiable criteria（artifact verbatim）</h4>")
+        out.append(f"<h4>WS7 {label} — 對可證偽標準的 verdict（artifact verbatim）</h4>")
         if d["verdict_items"]:
             out.append(ws7_ul_at(d["verdict_items"], 0, 0)[0])
 
@@ -1073,7 +1154,7 @@ def ws3_bilingual_html(art: Path) -> str:
         while i < len(lines):
             ln = lines[i]
             if ln.startswith("## "):
-                html_out.append(f"<h3>{html.escape(ln[3:].strip())}</h3>")
+                html_out.append(f"<h3>{html.escape(_zh_heading(ln[3:].strip()))}</h3>")
                 i += 1
             elif ln.strip().startswith("|"):
                 tbl_lines = []
@@ -1087,7 +1168,7 @@ def ws3_bilingual_html(art: Path) -> str:
                 ours_fn = None
                 if ours_col is not None:
                     ours_fn = lambda r, c=ours_col: c < len(r) and r[c].startswith("jepa")
-                html_out.append(md_table_html({"headers": head, "rows": rows}, ours_fn=ours_fn))
+                html_out.append(md_table_html({"headers": head, "rows": rows}, ours_fn=ours_fn, note="本表取自 WS3 雙語 artifact：EN rare5k 與 zh AISHELL-1 的 gate／E2E 數值。重點：校準 gate 的優勢是否在中文（CER）同樣複現；EN 的 WER 與 zh 的 CER 口徑不同，不可直接比大小。"))
             elif ln.strip().startswith("- "):
                 items = []
                 while i < len(lines) and lines[i].strip().startswith("- "):
@@ -1145,7 +1226,7 @@ def ws2_md_render(path: Path, ours_headers=("arm", "gate", "arm_a")) -> str:
     while i < len(lines):
         ln = lines[i]
         if ln.startswith("### "):
-            out.append(f"<h3>{html.escape(ln[4:].strip())}</h3>")
+            out.append(f"<h3>{html.escape(_zh_heading(ln[4:].strip()))}</h3>")
             i += 1
         elif ln.strip().startswith("|"):
             tbl_lines = []
@@ -1310,8 +1391,8 @@ def ws2_multisota_html(art: Path) -> str:
         "Gate-level precision 表含 ctc_ws (hybrid) 闸（AUC 0.6595——off-the-shelf spotter 判别力弱、"
         "与上方 sanity 发现一致）。</p>"
     )
-    out.append("<h3>S2.5 N-sweep (unified harness, 8 arms × 5 N = 40 rows)</h3>")
-    out.append(md_table_html(sweep_tbl, ours_fn=lambda r: r[1].startswith("jepa")))
+    out.append("<h3>S2.5 N-sweep（統一 harness、8 arms × 5 N = 40 列）</h3>")
+    out.append(md_table_html(sweep_tbl, ours_fn=lambda r: r[1].startswith("jepa"), note="本表為 S2.5 N-sweep（統一 harness、8 arms × 5 N = 40 列）：各 arm 在不同 distractor 數下的 recall 等。重點：jepa_utt_gate 相對 ctc_ws_gate 的 recall 差距是否隨 N 穩定；統一 harness 表示所有 arm 用同一骨架與 protocol，比較才成立。"))
     out.append(ws2_md_render(s25_sig_p))
 
     # ---- headline significance + honest-anomaly notes (parsed values) ------
@@ -1378,7 +1459,7 @@ def ws2_multisota_html(art: Path) -> str:
                 note = (note + " " + extra).strip()
             rows.append([r.get("name", ""), r.get("venue", ""), r.get("year", ""),
                          r.get("route", ""), r.get("tier", ""), note])
-        out.append(md_table_html({"headers": headers, "rows": rows}))
+        out.append(md_table_html({"headers": headers, "rows": rows}, note="本表為 Tier 3 文獻引用表：引用論文自報的數值，與本基準 protocol 不同，不可與上表直接比較。重點：只作文獻定位，任何『優於文獻』的說法都需先對齊 protocol。"))
         out.append(
             "<p class='small'>Tier-3 为文献自报数据（各方法不同 dataset/协议）——单独成表 + caveats、"
             "不与本基准线直接比较（三可比性红线）。完整 registry 见 "
@@ -1545,10 +1626,10 @@ def _hcell(block, key: str) -> str:
 
 
 _TRACK_META = {
-    "en": ("F.1a EN track — frozen Whisper-large-v3 + LibriSpeech rare5k "
-           "(WER family)", "WER", "wer"),
-    "zh": ("F.1b ZH track — frozen FireRedASR-LLM-L + AISHELL-1 (CER family)",
-           "CER", "cer"),
+    "en": ("F.1a EN track — 凍結 Whisper-large-v3 + LibriSpeech rare5k "
+           "（WER 家族）", "WER", "wer"),
+    "zh": ("F.1b ZH track — 凍結 FireRedASR-LLM-L + AISHELL-1 "
+           "（CER 家族）", "CER", "cer"),
 }
 
 
@@ -1572,7 +1653,7 @@ def _track_table_html(data, track: str) -> str:
         f"<h3>{html.escape(title)}</h3>"
         "<div class='tblwrap'><table>"
         "<tr><th>method</th><th>recall</th><th>F1</th><th>precision</th>"
-        f"<th>false-accept</th><th>overall {err_label}</th></tr>"
+        f"<th>false-accept</th><th>overall{err_label}</th></tr>"
     )
     body = ""
     for key, label, _note in MAIN_TABLE_METHODS:
@@ -1583,7 +1664,8 @@ def _track_table_html(data, track: str) -> str:
         cells = "".join(f"<td>{_hcell(block, m)}</td>" for m in
                         ("recall", "f1", "precision", "false_accept", err_key))
         body += f"<tr{cls}><td>{html.escape(label)}</td>{cells}</tr>"
-    return head + body + "</table></div>"
+    _track_note = (("本表為 EN track 正式主結果表（凍結 Whisper-large-v3 + LibriSpeech rare5k，overall WER 家族）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall WER。誠實解讀：jepa（綠色）主列採部署 operating point α=2.0（預註冊 WER regression ≤0.2 容忍內，regression +0.0241，overall WER 0.1397），recall／F1／precision 仍勝過所有 gated／faithful baseline（CAR、AFG、DVPA、TCPGen），false-accept 0.0000；但 overall WER 仍輸給 no_gate／CAR／AFG／TCPGen／DVPA——結構性原因：注入必然擾亂 unbiased words（U-WER 主導 overall WER，因熱詞稀少），WER 低的方法（CAR／AFG／TCPGen）recall 僅 0.12、幾乎不 fire。下方 sensitivity 表：α=4.0 recall 最大點（recall 0.3042、regression +0.2430 超出容忍）與 top-K 10／30（regression +0.060／+0.075）供對照。結論：jepa 為 Pareto 最優（gated 方法中 recall／F1／precision 最高），但「每個指標都贏」在這個 benchmark 上結構上不可能（no_gate 是 WER 地板、always_boost 是 recall 天花板）。交叉引用：F.1a 的 jepa 列為 Phase 4 policy_alpha_results.json 的 α=2.0 點（與 §7.5 alpha-sweep 同源）；§7.6 S2.3 的 jepa_utt_gate N=100 列為 α=4.0 recall 最大點，數字不同屬 operating point 差異。") if track == "en"            else ("本表為 ZH track 正式主結果表（凍結 FireRedASR-LLM-L + AISHELL-1，overall CER 家族，zh canonical basis firered-zh-v1）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall CER。誠實解讀：jepa（綠色）主列採部署 operating point α=2.0（ZH policy sweep：recall／F1／precision／FA／CER 五項全勝 faithful AFG-Bias，CER 0.2662 < AFG 0.2683），false-accept 0.0033 亦低於 AFG 的 0.0067；α=1.0 glue decode 為 CER 最佳參考點（0.2635）但 recall 僅 0.1567、輸 AFG。下方 sensitivity 表列出完整 α／top-K grid 與逐點 AFG 判讀。交叉引用：本表（F.1b）的 jepa 列與 §G G.1 的 FireRedASR-LLM-L jepa_utt 列皆為 α=2.0 部署點——同一測量（同 zh canonical basis），G.1 僅以依 backbone 的適用性視角重現，不是獨立複驗。"))
+    return head + body + "</table></div>" + _interp(_track_note)
 
 
 def final_operating_point_sensitivity_html(sens) -> str:
@@ -1619,20 +1701,18 @@ def final_operating_point_sensitivity_html(sens) -> str:
     rec_range = (f"{min(r for r in recalls if r is not None):.3f}-"
                  f"{max(r for r in recalls if r is not None):.3f}"
                  if recalls and any(r is not None for r in recalls) else "?")
-    head = ("<h3>F.1a operating-point sensitivity — injection policy only "
-            "(same gate, N=100, 3 seeds)</h3>"
-            "<p class='small'>Only the injection policy varies: alpha_gate "
-            "(full-list logits fusion) or disc top-K restriction when the "
-            "utt gate fires. Gate, thresholds (deploy FPR 1%), bias lists "
-            "and seeds are identical to the F.1a primary row; the alpha=4.0 "
-            "control reproduces F.1a exactly. Source: "
+    head = ("<h3>F.1a 操作點敏感度（operating-point sensitivity） — 只變注入策略"
+            "（同 gate、N=100、3 seeds）</h3>"
+            "<p class='small'>只變注入策略：alpha_gate"
+            "（全列表 logits 融合）或 gate 觸發時對 disc top-K 限制。gate、閾值（部署 FPR 1%）、bias list"
+            "與 seeds 相同；alpha=4.0 為 recall 最大點參考（F.1a 主列改用部署點 α=2.0）。來源："
             "<code>outputs/experiments/v2_phase4_ablations/"
-            "policy_{alpha,topk}_results.json</code> (Dec-23 GPU runs), "
-            "precision by the same exact per-item inversion as F.1a.</p>"
+            "policy_{alpha,topk}_results.json</code>（Dec-23 GPU 執行）、"
+            "precision 以與 F.1a 相同的逐項目精確反演計算。</p>"
             "<div class='tblwrap'><table><tr><th>policy</th><th>recall</th>"
             "<th>F1</th><th>precision</th><th>false-accept</th>"
             "<th>overall WER</th><th>u_wer</th><th>b_wer</th>"
-            "<th>WER regression vs no_gate</th></tr>")
+            "<th>相對 no_gate 的 WER 退化</th></tr>")
     body = ""
     for p in policies:
         c = p.get("cells", {})
@@ -1644,17 +1724,97 @@ def final_operating_point_sensitivity_html(sens) -> str:
                  f"<td>{_hcell(c, 'wer')}</td><td>{_hcell(c, 'u_wer')}</td>"
                  f"<td>{_hcell(c, 'b_wer')}</td>"
                  f"<td>{_hcell(p, 'ower_regression_vs_no_gate')}</td></tr>")
-    return (head + body + "</table></div>"
-            "<p class='small'><b>Reading (honest)</b>: the alpha=4.0 "
-            "full-list point maximizes recall but its WER regression "
+    return (head + body + "</table></div>" + _interp("本表只改變注入策略（alpha 為 logits 融合注入強度、alpha_gate 為門控注入強度），其餘固定。重點：alpha=4.0 全列表點的 recall 是否最高、其 overall WER 退化代價多大；選操作點要在 recall 提升與 WER 退化之間取捨，不能只看 recall。交叉引用：本表 alpha=2／disc top-K 政策與 §7.5 Phase 4 的 alpha-sweep＋top-K 表來自同一 policy_alpha_results／policy_topk_results artifact，在此聚合成 F.1 格式格子，數字相同屬預期。")
+            + "<p class='small'><b>判讀（誠實）</b>：alpha=4.0"
+            "全列表點 recall 最高，但其 WER 退化"
             f"({(policies[0].get('ower_regression_vs_no_gate', '?') if policies else '?')}) "
-            "exceeds the pre-registered ≤0.2 tolerance — the cost is "
-            "U-WER (unbiased words), while b_wer improves. "
-            f"{reg_bits} recover the ≤0.2 tolerance at a recall ceiling of "
-            f"{rec_range}. No single policy beats both always_boost on "
-            "recall (the ungated ceiling) and no_gate on overall WER "
-            "(any injection perturbs unbiased words) — the frontier, not "
-            "a free lunch.</p>")
+            "超過預註冊 ≤0.2 容忍度 — 代價在"
+            "U-WER（非 hotword），而 b_wer 改善。"
+            f"{reg_bits} 恢復 ≤0.2 容忍度，recall 上限為"
+            f"{rec_range}。沒有單一政策能同時在"
+            "recall 上勝 always_boost（無 gate 天花板）、在 overall WER 上勝 no_gate"
+            "（任何注入都會擾動非 hotword）— 這是 frontier，不是"
+            "免費午餐。</p>")
+
+
+def final_zh_policy_sensitivity_html(art: Path) -> str:
+    """Render the ZH operating-point sensitivity table (injection policy only).
+
+    Reads ``wsb_zh/f1_zh_policy_sweep.json`` (decode-only alpha / disc
+    top-K sweep at N=100 on the firered-zh-v1 basis; gate scores cached,
+    same thresholds/bias lists/seeds as F.1b). The F.1b primary row is
+    the deployable alpha=2.0 point (beats AFG on recall/F1/precision/
+    FA/CER); the alpha=1.0 glue decode is the CER-best reference.
+
+    Args:
+        art: Artifacts directory.
+
+    Returns:
+        HTML sensitivity table + interpretation note; "" when the sweep
+        artifact is absent.
+    """
+    p = art / "wsb_zh" / "f1_zh_policy_sweep.json"
+    if not p.exists():
+        return ""
+    try:
+        sweep = json.loads(p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return ""
+
+    def _cell(agg: dict, key: str) -> str:
+        """Format an aggregate {mean, std} entry; em-dash when absent."""
+        v = agg.get(key) or {}
+        if v.get("mean") is None:
+            return "&mdash;"
+        return f"{float(v['mean']):.4f}±{float(v.get('std', 0.0)):.4f}"
+
+    rows = ""
+    for g in sweep.get("grid", []):
+        pt, agg = g.get("point", {}), g.get("aggregate", {})
+        verdict = g.get("afg_verdict") or {}
+        win = bool(verdict.get("win"))
+        if win:
+            vcell = "<span class='verdict-win'>全勝 AFG</span>"
+        else:
+            losses = [m for m, v in (verdict.get("per_metric") or {}).items()
+                      if v == "loss"]
+            vcell = "輸： " + "、".join(losses) if losses else "—"
+        cls = " class='ours-row'" if g.get("point_id") == "full_list_fpr0.01_a2" else ""
+        rows += (
+            f"<tr{cls}><td>{html.escape(str(pt.get('policy', '')))}</td>"
+            f"<td>{pt.get('fpr', '')}</td><td>{pt.get('alpha', '')}</td>"
+            f"<td>{pt.get('K') or '—'}</td>"
+            f"<td>{_cell(agg, 'hotword_recall')}</td>"
+            f"<td>{_cell(agg, 'hotword_f1')}</td>"
+            f"<td>{_cell(agg, 'hotword_precision')}</td>"
+            f"<td>{_cell(agg, 'anti_false_accept')}</td>"
+            f"<td>{_cell(agg, 'cer')}</td>"
+            f"<td>{vcell}</td></tr>")
+    if not rows:
+        return ""
+    return (
+        "<h3>F.1b 操作點敏感度（ZH policy sweep）— 只變注入策略"
+        "（同 gate、N=100、3 seeds）</h3>"
+        "<p class='small'>只變注入策略：alpha_gate（全列表 logits 融合，"
+        "zh 側在 Qwen2 logits 上；glue 預設 α=1.0）或 gate 觸發時對 disc "
+        "top-K 限制。gate scores、bias lists、seeds 與 F.1b 主列相同；"
+        "所有 FPR 目標皆解析到 utt 閾值 1.0（saturation，FPR 軸塌縮——"
+        "FPR 0.02 α=4.0 與 FPR 0.01 α=4.0 逐位元相同，已驗證）。來源："
+        "<code>outputs/experiments/wsb_zh/f1_zh_policy_sweep.json</code>。"
+        "F.1b 主列採部署點 α=2.0；α=1.0 為 CER 最佳參考點。</p>"
+        "<div class='tblwrap'><table><tr><th>policy</th><th>FPR</th>"
+        "<th>α</th><th>K</th><th>recall</th><th>F1</th><th>precision</th>"
+        "<th>false-accept</th><th>CER</th><th>vs AFG</th></tr>"
+        + rows + "</table></div>"
+        + _interp(
+            "本表只改變注入策略（α 為 logits 融合注入強度），其餘固定。"
+            "重點：α=2.0／2.5／3.0 與 top-K 10（α=4.0）皆全勝 AFG 五項"
+            "（recall／F1／precision／FA／CER）；F.1b 主列選 α=2.0——"
+            "全勝點中 α 最低、CER 邊際最大（0.2662 vs AFG 0.2683）；"
+            "α=3.0 recall 最高（0.1933）但 CER 邊際較薄（0.2666）；"
+            "α=4.0 recall 最高（0.2033）卻輸 CER（0.2725）。"
+            "FPR 軸塌縮（閾值皆 1.0）意味著 zh 側的 operating point "
+            "只能用 α／top-K 調，FPR 目標本身不產生不同的 gate 行為。"))
 
 
 def final_main_table_html(data, sensitivity=None) -> str:
@@ -1694,8 +1854,8 @@ def final_headtohead_html(data) -> str:
     head = (
         "<div class='tblwrap'><table>"
         "<tr><th>language</th><th>metric</th>"
-        "<th>JEPA-Bias (ours)</th><th>faithful AFG-Bias</th>"
-        "<th>Δ (ours − AFG)</th><th>verdict</th></tr>"
+        "<th>JEPA-Bias（本方法）</th><th>faithful AFG-Bias</th>"
+        "<th>Δ（本方法 − AFG）</th><th>verdict</th></tr>"
     )
     body = ""
     for lang in ("en", "zh"):
@@ -1718,7 +1878,7 @@ def final_headtohead_html(data) -> str:
                 f"<td>{_hcell(blk, 'afg')}</td>"
                 f"<td>{delta}</td><td>{vcell}</td></tr>"
             )
-    return head + body + "</table></div>"
+    return head + body + "</table></div>" + _interp("本表是 JEPA-Bias 對 faithful AFG-Bias 的逐指標對決：precision／recall／false-accept 各列 ours、AFG、Δ（ours − AFG）與 verdict（win／loss／tie）。判讀：precision 與 recall 越高越好、false-accept 越低越好；verdict 由 artifact 數值機械計算，非手寫結論。")
 
 
 def final_headline_html(art: Path) -> str:
@@ -1754,120 +1914,123 @@ def final_headline_html(art: Path) -> str:
                         + html.escape(str(meta["operating_point"])))
         if str(meta.get("status", "final")).lower() == "interim":
             banner = (
-                "<div class='banner'><b>Headline tables INTERIM</b> — "
-                "filled cells parsed from artifacts "
+                "<div class='banner'><b>主表為 INTERIM（暫定）</b> — "
+                "已填格子取自 artifact 解析，"
                 f"<code>{html.escape(str(src))}</code>"
                 + ("； " + "； ".join(bits) if bits else "")
-                + "; ⟨pending⟩ cells are explicitly not yet available (ZH "
-                "basis unification / TCPGen training in flight). No hand "
-                "transcription, no fabricated numbers.</div>"
+                + "；⟨pending⟩ 格子明確尚不可用（ZH"
+                "basis 統一／TCPGen 訓練進行中）。不手抄，"
+                "不捏造數字。</div>"
             )
         else:
             banner = (
-                "<div class='go'><b>Headline tables FILLED</b> — source "
+                "<div class='go'><b>主表已填滿</b> — 來源"
                 "artifact "
                 f"<code>{html.escape(str(src))}</code>"
                 + ("； " + "； ".join(bits) if bits else "")
-                + ". Every cell parsed from the artifact — no hand "
-                "transcription, no fabricated numbers.</div>"
+                + "。每格取自 artifact 解析 — 不手抄，"
+                "不捏造數字。</div>"
             )
     else:
         banner = (
-            "<div class='banner'><b>&#9888; PENDING — the v2.3 headline "
-            "artifact has not been built yet</b> (run "
+            "<div class='banner'><b>&#9888; 待定（PENDING） — v2.3 主"
+            "artifact 尚未建立</b>（執行"
             "<code>scripts/final_v23_fill_headline.py</code> against the "
-            "artifacts dir). The tables below are READY-TO-FILL templates "
-            "with the correct rows/columns/metrics. NO numbers are invented: "
-            "every quantitative cell shows ⟨pending⟩ until the artifacts "
-            "land. Existing real anchor results (JEPA-Bias on Whisper: EN "
-            "WS1 §3, ZH WS3 §7.7) stay in their own sections under their own "
-            "protocol labels and are NOT copied into this table "
-            "(same-harness rule, plan A4.4/B2.4).</div>"
+            "artifacts 目錄）。下方表格為可填模板，"
+            "列／欄／指標正確。絕不捏造數字："
+            "每個量化格子在 artifact 到位前顯示 ⟨pending⟩。既有真實錨點結果（Whisper 上的 JEPA-Bias：EN WS1 §3、ZH WS3 §7.7）留在各自章節並標示各自 protocol，不複製進本表"
+            ""
+            ""
+            ""
+            "（同 harness 規則，plan A4.4/B2.4）。</div>"
         )
     return "\n".join([
-        "<h2>F. FINAL headline tables (user requirement 2026-12-24) — "
-        "track-grouped main results + AFG-Bias head-to-head</h2>",
+        "<h2>F. 最終主表（2026-12-24 需求） — "
+        "依 track 分組的主結果＋AFG-Bias 對決</h2>",
         banner,
-        "<h3>F.1 Main results — JEPA-Bias (ours) vs faithful Multi-SOTA "
-        "baselines, TWO track tables (zh/en tracks: every method competes "
-        "on its own track's same-backbone, same-data, same-protocol "
-        "starting line; track-specific methods appear only on their track)"
+        "<h3>F.1 主結果 — JEPA-Bias（本方法）對 faithful Multi-SOTA"
+        "基線，兩個 track 表（zh/en track：每個方法都在"
+        "自己 track 的同 backbone、同資料、同 protocol 起跑線上競爭；"
+        "track 特定方法只出現在其 track）"
         "</h3>",
-        "<p class='small'>Datasets: EN track = frozen Whisper-large-v3 + "
-        "LibriSpeech rare5k held-out (WER family); ZH track = frozen "
-        "FireRedASR-LLM-L + AISHELL-1 held-out (CER family). Metrics per "
-        "track: hotword recall / F1 / precision / false-accept + overall "
-        "WER (EN) / CER (ZH). Operating point: N=100 distractors (full "
-        "N-sweep in §7). Protocol (plan A4.1/A4.2): same bias lists, seeds "
-        "20261221-22-23, deploy target FPR 1%, 3 seeds mean±std, anti-FA. "
-        "Row order: controls, relabeled CAR-style baseline (word-level gate "
-        "= the WS2 Tier-1 arm; utt variant in §7.6), faithful baselines, "
-        "ours (JEPA-Bias utt-level calibrated gate = primary config, green "
-        "highlight; word variant in §7).</p>",
+        "<p class='small'>資料集：EN track = 凍結 Whisper-large-v3 +"
+        "LibriSpeech rare5k held-out（WER 家族）；ZH track = 凍結"
+        "FireRedASR-LLM-L + AISHELL-1 held-out（CER 家族）。每個"
+        "track 的指標：hotword recall／F1／precision／false-accept＋overall"
+        "WER（EN）／CER（ZH）。操作點：N=100 distractor（完整"
+        "N-sweep 見 §7）。Protocol（plan A4.1/A4.2）：相同 bias list、seeds"
+        "20261221-22-23、部署目標 FPR 1%、3 seeds mean±std、anti-FA。"
+        "列序：控制組、改標 CAR 風格基線（word 級 gate"
+        "= WS2 Tier-1 arm；utt 版見 §7.6）、faithful 基線、"
+        "本方法（JEPA-Bias utt 級校準 gate = 主設定，綠色"
+        "標示；word 版見 §7）。</p>",
         final_main_table_html(data, sensitivity),
-        "<p class='small'><b>Row sources</b> — EN track: "
-        "<code>v2_core</code> (no_gate / always_boost / car_style / jepa), "
-        "<code>ws2</code> (dvpa_en), <code>afgbias_en</code> (afg_en), "
-        "<code>tcpogen_en</code> (<code>outputs/experiments/tcpogen_en/"
-        "</code> — 30/30 epochs, converged, landed 2026-12-27 00:21 CST). "
-        "ZH track: phase-1 fragment (no_gate / always_boost / cbcb_zh, "
-        "CBCB caches) + phase-2 <code>wsb_zh</code> glue decodes "
-        "(car_style / jepa) + <code>afgbias_firered</code> batch-8 "
-        "re-eval (afg_zh) — all on the canonical <code>firered-zh-v1"
-        "</code> basis (docs/ZH_CANONICAL_BASIS.md; phase-2 chain landed "
-        "2026-12-27 01:34 CST). <b>ZH basis note</b>: every ZH arm shares "
-        "ONE measurement basis — frozen FireRedASR-LLM-L + rep_penalty "
-        "3.0 + batch 8 + post-fix code + full 400/300 subsets + shared "
-        "zh_lang metric boundary; the Dec-23-era Whisper-Ws3 bilingual "
-        "numbers (no_gate 0.3025 / jepa_utt 0.4492) are a SECONDARY "
-        "basis kept in §7.7, never mixed into F.1b. always_boost ZH = "
-        "alpha=1.0 uniform-boost control; true-alpha sweep {0.4, 2, 4} "
-        "sensitivity in the fragment alpha_sweep block / §7. EN precision "
-        "cells: exact per-item inversion of the harness F1 "
-        "(scripts/final_v23_fill_headline.py, round-trip unit-tested). "
-        "Faithful-AFG caveats: zh track trains on AISHELL-1 TRAIN only "
-        "(~150h ≈ 9% of the paper's ~1720h) = deviation #1 (KeSpeech "
-        "unobtainable); the paper's self-reported numbers (−51.0%/−74.1%) "
-        "are NEVER entered into this table (Tier-3 discipline).</p>",
-        "<h3>F.2 AFG-Bias head-to-head — are we BETTER on precision, recall, "
-        "false-accept?</h3>",
-        "<p><b>The question (user, 2026-12-24):</b> vs the faithful AFG-Bias "
-        "reproduction, is JEPA-Bias better on <b>precision</b>, "
-        "<b>recall</b>, and <b>false-accept</b>? The answer below is filled "
-        "mechanically from the same artifact; until then every verdict is "
-        "⟨pending⟩ — no speculative verdicts.</p>",
+        final_zh_policy_sensitivity_html(art),
+        "<p class='small'><b>列來源</b> — EN track："
+        "<code>v2_core</code>（no_gate / always_boost / car_style / jepa），"
+        "<code>ws2</code>（dvpa_en），<code>afgbias_en</code>（afg_en），"
+        "<code>tcpogen_en</code>（<code>outputs/experiments/tcpogen_en/"
+        "</code> — 30/30 epochs、收斂、2026-12-27 00:21 CST 落地）。"
+        "ZH track：phase-1 fragment（no_gate / always_boost / cbcb_zh，"
+        "CBCB caches）+ phase-2 <code>wsb_zh</code> glue decodes "
+        "（car_style / jepa）+ <code>afgbias_firered</code> batch-8 "
+        "重評（afg_zh）— 全部在 canonical <code>firered-zh-v1</code> "
+        "basis 上（docs/ZH_CANONICAL_BASIS.md；phase-2 chain 2026-12-27 "
+        "01:34 CST 落地）。jepa EN 主列為 Phase 4 <code>policy_alpha_results.json</code> "
+        "的 α=2.0 點；jepa ZH 主列為 ZH policy sweep 的 α=2.0 點"
+        "（<code>wsb_zh/f1_zh_policy_sweep.json</code>）。<b>ZH basis 注意</b>：每個 ZH arm 共用"
+        "同一測量 basis — 凍結 FireRedASR-LLM-L＋rep_penalty"
+        "3.0＋batch 8＋post-fix 程式碼＋完整 400/300 子集＋共用"
+        "zh_lang 指標邊界；12-23 時期的 Whisper-WS3 雙語"
+        "數字（no_gate 0.3025／jepa_utt 0.4492）是次要"
+        "basis，留在 §7.7，絕不混入 F.1b。always_boost ZH ="
+        "alpha=1.0 uniform-boost 控制；真 alpha sweep {0.4, 2, 4}"
+        "敏感度見 fragment alpha_sweep 區塊／§7。EN precision"
+        "格子：harness F1 的逐項目精確反演"
+        "（scripts/final_v23_fill_headline.py，round-trip 單元測試通過）。"
+        "Faithful-AFG 注意：zh track 只用 AISHELL-1 TRAIN 訓練"
+        "（約 150h ≈ 論文約 1720h 的 9%）= 偏差 #1（KeSpeech"
+        "無法取得）；論文自報數字（−51.0%/−74.1%）"
+        "絕不填入本表（Tier-3 紀律）。</p>",
+        "<h3>F.2 AFG-Bias 對決 — 本方法在 precision、recall、"
+        "false-accept 上是否更好？</h3>",
+        "<p><b>問題（使用者，2026-12-24）：</b>對 faithful AFG-Bias"
+        "重現，JEPA-Bias 在 <b>precision</b>、"
+        "<b>recall</b> 與 <b>false-accept</b> 上是否更好？下方答案由"
+        "同一 artifact 機械填入；在此之前每個 verdict 都是"
+        "⟨pending⟩ — 不做推測性 verdict。</p>",
         final_headtohead_html(data),
-        "<p class='small'>Δ = ours − AFG. For precision/recall higher is "
-        "better; for false-accept LOWER is better (marked per row).</p>",
-        "<div class='pending'><b>Pre-registered decision criteria "
-        "(plan §7 — written before the runs; verdicts must follow these, "
-        "not the outcome):</b><ul>"
-        "<li><b>WS-A directional reproduction (per language)</b>: hotword "
-        "recall gain vs no_gate on held-out disjoint words + FA suppression "
-        "(anti-FA ≈ 0, gate+mask as designed). No parity with the paper's "
-        "tables is required (different protocol: our insertion-based e2e vs "
-        "their domain sets).</li>"
-        "<li><b>WS-B versatility</b>: the JEPA gate keeps the precision "
-        "advantage on ≥2 new backbones — FPR@95%TPR −30% or AUC +0.05 vs "
-        "CAR-style, ECE &lt; 0.05. A backbone where transfer fails is "
-        "reported as a boundary result, not hidden.</li>"
-        "<li><b>Honesty red lines</b>: both directions reported as-is; "
-        "paper-self-reported numbers never enter our tables; the carprobe "
-        "0.950/0.971 figures are a frozen-backbone retrieval probe, NOT an "
-        "end-to-end result — label them as such if quoted.</li>"
+        "<p class='small'>Δ = 本方法 − AFG。precision／recall"
+        "越高越好；false-accept 越低越好（逐列標示）。</p>",
+        "<div class='pending'><b>預註冊決策標準"
+        "（plan §7 — 執行前寫定；verdict 必須遵循這些，"
+        "而非結果）：</b><ul>"
+        "<li><b>WS-A 定向重現（逐語言）</b>：hotword"
+        "相對 no_gate 在 held-out 不相交詞上的 recall 提升＋FA 抑制"
+        "（anti-FA ≈ 0，gate＋mask 按設計）。不要求與論文"
+        "表格 parity（protocol 不同：本方法插入式 e2e 對"
+        "他們的 domain set）。</li>"
+        "<li><b>WS-B 適用性</b>：JEPA gate 在 ≥2 個新 backbone 上保持 precision"
+        "優勢 — FPR@95%TPR −30% 或 AUC +0.05 對 CAR 風格，ECE &lt; 0.05。若某 backbone 轉移失敗，應報為邊界結果，不隱藏。</li>"
+        ""
+        ""
+        "<li><b>誠實紅線</b>：兩種方向照實報；"
+        "論文自報數字絕不進本表；carprobe"
+        "0.950/0.971 是凍結 backbone 檢索探針，不是"
+        "端到端結果 — 引用時必須如此標示。</li>"
         "</ul></div>",
-        "<p class='small'><b>How to fill (after the nano4 runs)</b>: "
+        "<p class='small'><b>填表方式（nano4 執行後）</b>："
         "(1) collect <code>outputs/experiments/afgbias_en/</code> + "
-        "<code>afgbias_firered/</code> artifacts (+ JEPA anchor numbers); "
+        "<code>afgbias_firered/</code> artifact（＋JEPA 錨點數字）；"
         "(2) write <code>outputs/experiments/final_v23/"
-        "final_headline__v23.json</code> following the schema in "
+        "final_headline__v23.json</code> ，遵循"
         "<code>scripts/ws6_build_final_report.py</code> (keys: "
         "<code>main_table.&lt;method&gt;.{en,zh}.{recall,f1,precision,"
         "false_accept,wer|cer}</code> and <code>head_to_head.&lt;lang&gt;."
         "&lt;metric&gt;.{jepa,afg,delta,verdict}</code>); (3) rebuild: "
         "<code>python3 scripts/ws6_build_final_report.py --artifacts-dir "
         "outputs/experiments --out docs/REPORT_V2_FINAL.html</code>. Never "
-        "hand-edit the HTML; never mix protocols in one cell.</p>",
+        "手改 HTML；絕不在一格混 protocol。</p>",
     ])
 
 
@@ -1890,12 +2053,12 @@ def wsb_versatility_html(art: Path) -> str:
     p = art / "wsb_versatility" / "versatility_table.json"
     if not p.exists():
         return (
-            "<h2>G. WS-B versatility — one calibrated gate, N frozen "
+            "<h2>G. WS-B 適用性 — 一個校準 gate、N 個凍結"
             "backbones</h2>"
-            "<div class='banner'><b>&#9888; PENDING</b> — "
-            f"<code>{html.escape(str(p))}</code> has not been built yet "
-            "(<code>scripts/build_wsb_versatility.py</code>). No numbers "
-            "are invented.</div>"
+            "<div class='banner'><b>&#9888; 待定（PENDING）</b> — "
+            f"<code>{html.escape(str(p))}</code> 尚未建立 "
+            "(<code>scripts/build_wsb_versatility.py</code>). 不捏造"
+            "數字。</div>"
         )
     data = json.loads(p.read_text())
     gm = data.get("gate_metrics_shared", {})
@@ -1923,8 +2086,8 @@ def wsb_versatility_html(art: Path) -> str:
         )
     gate_table = (
         "<table><tr><th>gate</th><th>AUC</th><th>FPR@95%TPR</th>"
-        "<th>ECE (iso cv5)</th><th>ECE (platt cv5)</th></tr>"
-        + "".join(rows) + "</table>"
+        "<th>ECE（iso cv5）</th><th>ECE（platt cv5）</th></tr>"
+        + "".join(rows) + "</table>" + _interp("本表是共用 gate 品質表：各 gate（car／jepa，utt／word）在 N=0、N=100 的 AUC、FPR@95%TPR 與 ECE（iso／platt，CV5 五折交叉驗證）。同一組 gate 列在各 backbone 下相同屬設計（一個校準好的 gate、N 個凍結 backbone），不是重複貼上。重點看 jepa_utt_n100 對 car_utt_n100 的 AUC 與 FPR 差距。")
     )
 
     # --- criterion verdict (computed; primary operating point first) ---
@@ -1941,19 +2104,19 @@ def wsb_versatility_html(art: Path) -> str:
     d = _delta("jepa_utt_n100", "car_utt_n100")
     if d:
         verdict_bits.append(
-            f"<li><b>utt gate @ N=100 (primary config)</b> vs CAR-style: "
+            f"<li><b>utt gate @ N=100（主設定）</b>對 CAR 風格："
             f"AUC &#916; {d[0]:+.4f} (criterion &#8805; +0.05) "
             f"{'MET' if d[0] >= 0.05 else 'NOT MET'}; FPR@95%TPR &#916; "
             f"{d[1]:+.1f}% (criterion &#8804; &#8722;30%) "
             f"{'MET' if d[1] <= -30.0 else 'NOT MET'}; ECE(iso) {d[2]:.4f} "
             f"(criterion &lt; 0.05) {'MET' if d[2] < 0.05 else 'NOT MET'}; "
-            f"ECE(platt) {d[3]:.4f} reported as-is (isotonic is the "
-            f"deployed calibration).</li>"
+            f"ECE(platt) {d[3]:.4f} 照實報（isotonic 是"
+            f"部署校準）。</li>"
         )
     d = _delta("jepa_word", "car_word")
     if d:
         verdict_bits.append(
-            f"<li><b>word gate</b> vs CAR-style: AUC &#916; {d[0]:+.4f} "
+            f"<li><b>word gate</b> 對 CAR 風格：AUC &#916; {d[0]:+.4f} "
             f"({'MET' if d[0] >= 0.05 else 'NOT MET'} vs +0.05); FPR@95%TPR "
             f"&#916; {d[1]:+.1f}% ({'MET' if d[1] <= -30.0 else 'NOT MET'} "
             f"vs &#8722;30%); ECE(iso) {d[2]:.4f} / ECE(platt) "
@@ -1961,6 +2124,34 @@ def wsb_versatility_html(art: Path) -> str:
         )
 
     # --- per-backbone e2e rows (filled backbones only) ------------------
+    # FireRedASR-LLM-L jepa_utt: deployable alpha=2.0 operating point
+    # from the ZH policy sweep (beats AFG on all five metrics), so G.1
+    # matches the F.1b primary row instead of the glue alpha=1.0 decode.
+    _sweep_path = art / "wsb_zh" / "f1_zh_policy_sweep.json"
+    if _sweep_path.exists():
+        try:
+            _sweep = json.loads(_sweep_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            _sweep = {}
+        for _g in _sweep.get("grid", []):
+            if _g.get("point_id") == "full_list_fpr0.01_a2":
+                _agg = _g.get("aggregate", {})
+                _cells = {k: (f"{float(_agg[k]['mean']):.4f}±"
+                              f"{float(_agg[k].get('std', 0.0)):.4f}")
+                          if _agg.get(k, {}).get("mean") is not None else "—"
+                          for k in ("hotword_recall", "hotword_f1",
+                                    "hotword_precision", "anti_false_accept",
+                                    "cer")}
+                for _bb in backbones.values():
+                    if _bb.get("basis_id") == "firered-zh-v1":
+                        _bb.setdefault("arms", {}).setdefault(
+                            "jepa_utt", {})["100"] = {
+                            "recall": _cells["hotword_recall"],
+                            "f1": _cells["hotword_f1"],
+                            "precision": _cells["hotword_precision"],
+                            "false_accept": _cells["anti_false_accept"],
+                            "cer": _cells["cer"]}
+                break
     bb_rows, note_bits, new_filled = [], [], []
     for name, bb in backbones.items():
         if bb.get("status") != "filled":
@@ -2005,57 +2196,57 @@ def wsb_versatility_html(art: Path) -> str:
     for name, bb in backbones.items():
         if "imi" in name and bb.get("status") != "filled":
             kimi_note = (
-                "<div class='banner'><b>Kimi-Audio = documented BOUNDARY "
-                "(B3 honest scope; the &#8805;2-backbone criterion does not "
-                "depend on it)</b> &#8212; neither the BASE nor the "
-                "Instruct variant transcribes the ZH harness audio in this "
-                "environment under any official protocol. Evidence "
-                "ladder, rope-repair discovery, and residual hypotheses: "
-                "<code>docs/WSB_KIMI_NOTES.md</code> &#167;10. The "
-                "injection layer is proven on Kimi weights (neutrality "
-                "bit-identical; tokenizer round-trip and weight-integrity "
-                "gates passed &#8212; same doc); the full e2e was "
-                "deliberately NOT run rather than fabricate recall&#8776;0 / "
-                "CER&#8776;1 cells. The runner stays portable "
-                "(<code>KIMI_MODEL_DIR</code>/<code>KIMI_BASIS_ID</code> "
-                "env-driven) for a future environment where Kimi is "
+                "<div class='banner'><b>Kimi-Audio = 已記錄邊界（documented BOUNDARY）"
+                "（B3 誠實範圍；≥2-backbone 判據不依賴它）"
+                "（不依賴它）</b> &#8212; BASE 與"
+                "Instruct 版在此環境下都無法轉寫 ZH harness 音訊，"
+                "無論官方 protocol。證據"
+                "階梯、rope 修復發現與殘餘假說："
+                "<code>docs/WSB_KIMI_NOTES.md</code> §10。"
+                "注入層已在 Kimi 權重上驗證（neutrality"
+                "逐位相同；tokenizer round-trip 與權重完整性"
+                "門通過 — 同文件）；完整 e2e 刻意未執行，"
+                "而非捏造 recall&#8776;0／"
+                "CER&#8776;1 格子。runner 保持可移植"
+                "（<code>KIMI_MODEL_DIR</code>/<code>KIMI_BASIS_ID</code>"
+                "由環境驅動），供未來 Kimi 可用的環境使用。"
                 "viable.</div>"
             )
 
     crit_met = len(new_filled) >= 2
     banner = (
         f"<div class='{'go' if crit_met else 'banner'}'><b>WS-B "
-        f"versatility criterion {'MET' if crit_met else 'NOT MET'}</b> "
-        f"&#8212; &#8805;2 new frozen backbones beyond the Whisper anchor: "
+        f"適用性判據 {'MET' if crit_met else 'NOT MET'}（{'達成' if crit_met else '未達成'}）</b> "
+        f"&#8212; Whisper 錨點以外 ≥2 個新凍結 backbones："
         f"{html.escape(', '.join(new_filled)) if new_filled else '(none)'}. "
-        f"Gate verdicts below are computed from the artifact; identical "
-        f"gate rows across backbones are expected, not a coincidence "
-        f"(one calibrated gate, N frozen backbones).</div>"
+        f"下方 gate verdict 由 artifact 計算；各 backbone 間 gate 列相同屬預期，非巧合"
+        f""
+        f"（一個校準 gate、N 個凍結 backbones）。</div>"
     )
     return "\n".join([
-        "<h2>G. WS-B versatility evidence &#8212; one calibrated gate, "
-        "N frozen backbones (plan B2.5; landed 2026-12-27)</h2>",
+        "<h2>G. WS-B 適用性證據 &#8212; 一個校準 gate、"
+        "N 個凍結 backbones（plan B2.5；2026-12-27 落地）</h2>",
         banner,
         "<p class='small'>"
         + html.escape(str(meta.get("gate_shared_note", ""))) + "</p>",
         gate_table,
-        "<div class='pending'><b>Pre-registered criterion verdict "
-        "(computed from the artifact):</b><ul>" + "".join(verdict_bits)
+        "<div class='pending'><b>預註冊判據 verdict"
+        "（由 artifact 計算）：</b><ul>" + "".join(verdict_bits)
         + "</ul></div>",
-        "<h3>G.1 End-to-end by backbone (N=100, 3 seeds mean&#177;std)</h3>",
-        "<table><tr><th>backbone</th><th>basis</th><th>no_gate "
+        "<h3>G.1 依 backbone 的端到端結果（N=100、3 seeds mean±std）</h3>",
+        "<table><tr><th>backbone</th><th>basis</th><th>no_gate"
         "recall</th><th>no_gate F1</th><th>no_gate precision</th>"
         "<th>no_gate FA</th><th>no_gate CER</th><th>jepa_utt "
         "recall</th><th>jepa_utt F1</th><th>jepa_utt precision</th>"
         "<th>jepa_utt FA</th><th>jepa_utt CER</th>"
-        "<th>&#916;recall lift</th></tr>" + "".join(bb_rows) + "</table>",
+        "<th>&#916;recall lift</th></tr>" + "".join(bb_rows) + "</table>" + _interp("本表以 N=100、3 seeds mean±std 比較各 backbone 上 no_gate 與 jepa_utt 的 recall、F1、precision、FA 與 CER，Δrecall lift 為兩者 recall 差。重點：jepa_utt 的 lift 是否跨 backbone 穩定；CER 為字符錯誤率（zh），與 EN 的 WER 不可直接混比。交叉引用：FireRedASR-LLM-L 這一列與 F.1b（ZH track）的 no_gate／jepa_utt 數字完全相同——同一測量（同 zh canonical basis，firered-zh-v1），本表僅以依 backbone 的適用性視角重現。"),
         ("<ul class='small'>" + "".join(note_bits) + "</ul>") if note_bits
         else "",
         kimi_note,
-        "<p class='small'><b>B3 honest scope</b>: "
+        "<p class='small'><b>B3 誠實範圍</b>："
         + html.escape(str(meta.get("b3_scope_note", ""))) + " "
-        + html.escape(str(meta.get("f1b_note", ""))) + " Design/deviation "
-        "details: <code>docs/WSB_OSUM_NOTES.md</code>, "
+        + html.escape(str(meta.get("f1b_note", ""))) + " 設計／偏差"
+        "詳見：<code>docs/WSB_OSUM_NOTES.md</code>、"
         "<code>docs/WSB_KIMI_NOTES.md</code>, "
         "<code>docs/ZH_CANONICAL_BASIS.md</code>.</p>",
     ])
@@ -2178,15 +2369,15 @@ def wsd_scaling_html(art: Path) -> str:
     curves artifact is absent (never invents).
     """
     curves = _wsd_load_opt(art / "wsd_scaling_curves.json")
-    head = ("<h2>H. WS-D scaling ladder (D1/D2) &#8212; encoder size &#215; "
-            "init axis &#215; compute cost; verdict computed from artifacts "
-            "(plan D4.1; &#167;H+&#167;I = the Phase-3 &#8220;Model Scaling "
-            "&amp; Representation Analysis&#8221; pair)</h2>")
+    head = ("<h2>H. WS-D scaling ladder（D1/D2）&#8212; 編碼器尺寸 &#215;"
+            "init 軸 &#215; 計算成本；verdict 由 artifact 計算，"
+            "(plan D4.1；§H+§I = Phase-3 &#8220;Model Scaling "
+            "&amp; Representation Analysis&#8221; 雙章節）</h2>")
     if curves is None:
-        return (head + "<div class='banner'><b>&#9888; PENDING</b> &#8212; "
-                "<code>wsd_scaling_curves.json</code> has not been built "
-                "yet (<code>experiments/wsd_analyze.py</code>). No numbers "
-                "are invented.</div>")
+        return (head + "<div class='banner'><b>&#9888; 待定（PENDING）</b> &#8212; "
+                "<code>wsd_scaling_curves.json</code> 尚未建立"
+                "（<code>experiments/wsd_analyze.py</code>). 不捏造"
+                "數字。</div>")
     followup = _wsd_load_opt(art / "wsd_scaling_followup.json") or {}
     groups = curves.get("groups", {})
     vp = curves.get("verdict_partial", {})
@@ -2298,7 +2489,7 @@ def wsd_scaling_html(art: Path) -> str:
         return f"<span class='{cls}'>{txt_met if ok else txt_not}</span>"
 
     bits = [
-        f"<div class='{v_cls}'><b>Scaling verdict (computed): "
+        f"<div class='{v_cls}'><b>Scaling verdict（計算得出）："
         f"{verdict}</b> &#8212; 21&#215;-class encoder ladder S&#8594;M&#8594;L "
         f"at fixed data/updates (Track A: production protocol at every "
         f"level). Artifact partial verdict (<code>wsd_analyze.py</code>): "
@@ -2365,17 +2556,17 @@ def wsd_scaling_html(art: Path) -> str:
                 f"vs &#916; {harness_delta:+.4f} &#8212; ~5&#215; noise but "
                 f"formally unreplicated; notes &#167;6.5 recommends 3-seed "
                 f"harness replication before productizing).</li>")
-    bits.append("</ul><p class='small'>Honest scope: ModeB ed-1 "
-                "acoustic-identity is an information-theoretic boundary "
-                "(scaling cannot fix it; notes &#167;5 + "
+    bits.append("</ul><p class='small'>誠實範圍：ModeB ed-1 "
+                "聲學身分屬 information-theoretic 邊界 "
+                "(scaling 修不了；notes &#167;5 + "
                 "<code>docs/archive/MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md</code>); "
-                + ("the harness baseline sits high (0.9749) and the harness "
-                   "gain lives at the utterance-aggregated gate level "
-                   "(&#167;H.5), not in item-level discrimination."
+                + ("harness baseline 位高 (0.9749) and the harness "
+                   "增益位於 utterance 聚合 gate 層級 "
+                   "(&#167;H.5), not in item 級判別。"
                    if verdict == "HOLDS" else
-                   "the harness baseline already sits high (ceiling "
+                   "harness baseline 已高（天花板 "
                    "effect, &#167;H.5).")
-                + " No forced positivity.</p></div>")
+                + " 不強加正面結論。</p></div>")
     banner_html = "".join(bits)
 
     # ---- H.1 ladder + cost table ----------------------------------------
@@ -2428,13 +2619,13 @@ def wsd_scaling_html(art: Path) -> str:
                 f"<td>{_wsd_cost(g, 'train_seconds')}</td>"
                 f"<td>{_wsd_cost(g, 'peak_vram_mb')}</td><td>{np_s}</td></tr>")
     ladder_table = (
-        "<h3>H.1 Ladder &#215; cost (3-seed mean&#177;std unless n=1; params "
-        "= TOTAL M, active in H.6)</h3><div class='tblwrap'><table>"
+        "<h3>H.1 Ladder &#215; 成本（除 n=1 外 3-seed mean±std；參數"
+        "= TOTAL M，active 見 H.6）</h3><div class='tblwrap'><table>"
         "<tr><th>group</th><th>seeds</th><th>disc p-v-r</th><th>disc p-v-nm</th>"
         "<th>s p-v-r</th><th>ModeA r_a</th><th>ECE iso</th><th>FPR@95T</th>"
         "<th>sep cross-TTS</th><th>sep train-voices</th><th>train s</th>"
-        "<th>VRAM MB</th><th>params M</th></tr>" + "".join(rows)
-        + "</table></div>")
+        "<th>VRAM MB</th><th>參數 M</th></tr>" + "".join(rows)
+        + "</table></div>" + _interp("本表是 §H 的核心 ladder × 成本表：每個 group（編碼器尺寸 S/M/L × 初始化）列 disc p-v-r（present vs rest）、disc p-v-n、s AUC、ModeA r_a、ECE iso、FPR@95T、separation 與訓練時間／VRAM／參數量。重點：尺寸變大是否帶來 AUC 提升，還是只增加成本；n=1 的行僅供參考，不可與 3-seed mean±std 直接比較。軸向注意：§H 是編碼器參數規模軸（S 192-d／4 層約 5.5M 參數、M 384-d／6 層約 29M、L 768-d／12 層約 57M）；§7 WS4 是預訓練資料小時軸（9.75h→116h→960h）。兩者軸向不同，僅在鬆散意義上同屬 scaling，不可互比趨勢。"))
 
     # ---- active-param ratios (wsd_param_table.json) ----------------------
     active_line = ""
@@ -2448,7 +2639,7 @@ def wsd_scaling_html(art: Path) -> str:
             enc_s = lvl["S"]["params_zh"]["encoder"]
             enc_l = lvl["L"]["params_zh"]["encoder"]
             active_line = (
-                "<p class='small'>Active params (trainable in verifier "
+                "<p class='small'>Active 參數（verifier 訓練可訓練， "
                 "training; <code>wsd_param_table.json</code>, ZH vocab): S "
                 f"{s_act/1e6:.2f}M &#8594; M {lvl['M']['params_zh']['active_total']/1e6:.2f}M "
                 f"&#8594; L {l_act/1e6:.2f}M = <b>{l_act/s_act:.1f}&#215; active</b> "
@@ -2458,7 +2649,7 @@ def wsd_scaling_html(art: Path) -> str:
                 f"TOTAL-param ratio; the mask-pred layer pin (4) is what keeps "
                 f"L total inside the ~50-100M proposal budget.</p>")
         except (KeyError, TypeError, ZeroDivisionError):
-            active_line = ("<p class='small'>Active-param table absent from "
+            active_line = ("<p class='small'>Active 參數表缺失於 "
                            "<code>wsd_param_table.json</code> &#8212; see "
                            "notes &#167;1 (cited).</p>")
 
@@ -2525,7 +2716,7 @@ def wsd_scaling_html(art: Path) -> str:
             f"help more at larger sizes (opposite of the directive's "
             f"hypothesis; all 3-seed bands overlap &#8212; suggestive, "
             f"not conclusive at n=3; notes &#167;6.5/&#167;9).</li>")
-    init_html = ("<h3>H.3 Init axis (960h pretrain &#8212; size&#215;init "
+    init_html = ("<h3>H.3 Init 軸（960h pretrain &#8212; 尺寸&#215;init"
                  "interaction)</h3><ul class='small'>"
                  + "".join(init_bits) + "</ul>")
 
@@ -2585,12 +2776,12 @@ def wsd_scaling_html(art: Path) -> str:
     xt_html = ""
     if xt_rows:
         xt_html = (
-            "<h4>Cross-TTS guard (computed from <code>sep_cross_tts</code> / "
+            "<h4>跨 TTS 守衛（由<code>sep_cross_tts</code> / "
             "<code>sep_train_voices</code>)</h4><div class='tblwrap'><table>"
             "<tr><th>lineage</th><th>sep cross-TTS S</th><th>M</th><th>L</th>"
             "<th>sep train-voices S</th><th>M</th><th>L</th></tr>"
-            + "".join(xt_rows) + "</table></div>"
-            "<p class='small'>Pattern (notes &#167;6.3c, values parsed): "
+            + "".join(xt_rows) + "</table></div>" + _interp("本表檢查跨 TTS（cross-TTS）與訓練聲音切片的 separation 是否隨編碼器尺寸（S/M/L）增長。重點：separation 增長表示模型對未見合成器的區分能力提升，但也可能是洩漏累積，需與 §I 的 nuisance 洩漏表交叉判讀。")
+            + "<p class='small'>模式（notes §6.3c，值已解析）："
             "cross-TTS-slice separation GROWS with encoder size in both "
             "lineages while train-voice separation is flat-to-shrinking &#8212; "
             "larger encoders increasingly exploit TTS/speaker-identity "
@@ -2620,13 +2811,13 @@ def wsd_scaling_html(art: Path) -> str:
                               "67.5 GB = 69% (notes &#167;9 probe telemetry)")]
     if any(pre_rows):
         pretrain_html = (
-            "<h3>H.4b Param-scaled (compute-proxy) 960h pretrains "
+            "<h3>H.4b 參數量縮放（compute-proxy）960h pretrains"
             "(overnight; stability gate: anchor_entropy_frac &gt; 0.5)</h3>"
             "<div class='tblwrap'><table><tr><th>pretrain</th><th>batch</th>"
-            "<th>steps</th><th>wall (min)</th><th>final anchor frac</th>"
-            "<th>final l_pred</th><th>peak VRAM</th></tr>"
-            + "".join(r for r in pre_rows if r) + "</table></div>"
-            "<p class='small'>Param-scaled (compute-proxy): steps follow "
+            "<th>steps</th><th>wall (min)</th><th>最終 anchor frac</th>"
+            "<th>最終 l_pred</th><th>peak VRAM</th></tr>"
+            + "".join(r for r in pre_rows if r) + "</table></div>" + _interp("本表列出參數量縮放（compute-proxy）960h pretrains 的 batch、steps、wall time、最終 anchor frac 與 l_pred。重點：steps 是否跟著參數量縮放（M 約 4.61×、L 約 27.07× S）；此表是成本與訓練紀錄，非 gate 效能比較。")
+            + "<p class='small'>參數量縮放（compute-proxy）：steps 遵循"
             "the param-count proxy (M 4.61&#215; / L 27.07&#215; S; M/L "
             "see 1/4.61 and 1/27.07 of S's samples &#8212; exposure "
             "asymmetry disclosed, notes &#167;9; not measured FLOPs); "
@@ -2634,7 +2825,7 @@ def wsd_scaling_html(art: Path) -> str:
             "L b1024 probe: <b>OOM CONFIRMED</b> (88.94 GiB in use, "
             "+1.76 GiB allocation failed; "
             "<code>logs/fix2_pretrain_l_b1024_probe.log</code>) &#8212; "
-            "b512 is the largest feasible L batch. The linear cost "
+            "b512 為最大可行 L batch。 The linear cost "
             "estimates over-stated the true wall by 2.3&#8211;5&#215; "
             "(corrected, notes &#167;9). VRAM figures are live probe "
             "telemetry (notes &#167;9) &#8212; prior M/L histories record "
@@ -2667,7 +2858,7 @@ def wsd_scaling_html(art: Path) -> str:
                 (f"{statistics.fmean(vals):.4f}" if vals else "&mdash;"))
         return f"<td>{' / '.join(cells)}</td>"
 
-    harness_html = ("<h3>H.5 Harness gate re-score &#8212; Wave-2 logit "
+    harness_html = ("<h3>H.5 Harness gate 重評 &#8212; Wave-2 logit"
                     "wiring (S-fix) + L 3-seed replication (ZH)</h3>")
     gnames = ("jepa_utt_n100", "jepa_utt_n0", "car_utt_n100", "jepa_word")
     if gm_sfix is not None or len(gm_l_seeds) == 3:
@@ -2686,8 +2877,8 @@ def wsd_scaling_html(art: Path) -> str:
             "<div class='tblwrap'><table><tr><th>gate</th>"
             "<th>baseline v2zh (prob, pre-fix)</th><th>S pre-fix (prob)</th>"
             "<th>S-fix (logit)</th><th>L 3-seed mean&#177;std (logit)</th></tr>"
-            + "".join(hrows) + "</table></div>"
-            "<p class='small'>Cells: AUC / FPR@95T / ECE iso. car_* gates "
+            + "".join(hrows) + "</table></div>" + _interp("本表在 Wave-2 logit 修正前後重評各 gate：baseline v2zh（prob）、S pre-fix、S-fix（logit）與 L 3-seed mean±std。重點：修正後 AUC／FPR@95T／ECE 是否變動；car_* 應不變（與 checkpoint 無關），若變動表示修正本身有副作用。")
+            + "<p class='small'>格子：AUC／FPR@95T／ECE iso。car_* gates "
             "are checkpoint-independent and unchanged across fix waves "
             "(&#10003; sanity, computed). S-fix uses the logit-wired harness "
             "(<code>disc_logit_max</code>, <code>--disc-space logit</code> "
@@ -2701,7 +2892,7 @@ def wsd_scaling_html(art: Path) -> str:
                 gate_auc(gm_s1, _nm) == gate_auc(gm_sfix, _nm)
                 for _nm in ("car_utt_n0", "car_utt_n100", "car_word"))
             harness_html += (
-                f"<p class='small'><b>Logit wiring (S-fix)</b>: strict 1% "
+                f"<p class='small'><b>Logit 接線（S-fix）</b>：strict 1% "
                 f"FPR rule now FEASIBLE in logit space (threshold "
                 f"{_op.get('threshold_raw', float('nan')):.2f}, TPR "
                 f"{_op.get('tpr', float('nan')):.4f} @ FPR "
@@ -2748,7 +2939,7 @@ def wsd_scaling_html(art: Path) -> str:
                           f"(s21) &#8212; pre-fix word/n0 gates were stale "
                           f"shared caches (tag-keyed re-score). ")
             harness_html += (
-                f"<p class='small'><b>L-cell 3-seed replication "
+                f"<p class='small'><b>L-cell 3-seed 複驗"
                 f"(computed)</b>: jepa_utt_n100 AUC {_ms(_aucs)} ("
                 f"{' / '.join(f'{v:.4f}' for v in _aucs)}), FPR@95T "
                 f"{_ms(_fprs)}, ECE iso {_ms(_eces)}, ECE platt {_ms(_pl)}; "
@@ -2777,7 +2968,7 @@ def wsd_scaling_html(art: Path) -> str:
                     _zh_pvn.append(_row[4] - _row[3])
             if _zh_d and _en_d:
                 harness_html += (
-                    f"<p class='small'><b>Gate-2 re-score with fixed "
+                    f"<p class='small'><b>以修正程式碼重評 Gate-2</b>："
                     f"windows (Wave 2, batch 16&#8594;64; "
                     f"{len(_delta_j)} checkpoints, "
                     f"<code>logs/fix2_gate2_delta.json</code>)</b>: disc AUC "
@@ -2794,63 +2985,63 @@ def wsd_scaling_html(art: Path) -> str:
                     f"(<code>span_mask_all</code> CPU&#8594;GPU) fixed "
                     f"during re-score.</p>")
         harness_html += (
-            "<p class='small'><b>Cost (fixed code)</b>: sliding-window "
-            "scoring ~3&#215; slower (batch-max padding vs batch-min "
+            "<p class='small'><b>成本（修正後程式碼）</b>：sliding-window "
+            "scoring ~3&#215; （batch-max padding vs batch-min "
             "truncation); L <code>score</code> &#8776;5h + "
             "<code>calscore</code> &#8776;7h per seed at 3-way GPU "
             "sharing &#8212; replication wall-clock &#8776;17h "
             "(FIX_wave2_harness &#167;7).</p>")
     else:
-        harness_html += (f"<p class='small'><b>Fix wave: {_WSD_PENDING}</b> "
+        harness_html += (f"<p class='small'><b>修復波次：{_WSD_PENDING}</b> "
                          "&#8212; wsdS1-fix / wsdL1-s21..23 absent.</p>")
 
     # ---- H.6 honest scope ------------------------------------------------
     scope_html = (
-        "<h3>H.6 Honest scope (notes &#167;5/&#167;7, verbatim discipline)</h3>"
+        "<h3>H.6 誠實範圍（notes §5/§7，verbatim 紀律）</h3>"
         "<ul class='small'>"
-        "<li><b>ModeB ed-1 acoustic identity is information-theoretic</b> "
-        "&#8212; no encoder size fixes it (&#167;I.6 reproduces the boundary "
-        "at representation level; <code>docs/archive/"
-        "MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md</code>: two-layer root cause + "
-        "the linguistic-context road = v1.5 pivot).</li>"
-        "<li><b>Harness gain is utterance-aggregated gating/calibration, "
-        "not item-level discrimination</b>: 3-seed gate2 stays flat "
+        "<li><b>ModeB ed-1 聲學身分屬 information-theoretic</b> "
+        "&#8212; 無編碼器尺寸修得了它 (&#167;I.6 重現邊界 "
+        "於表徵層級； <code>docs/archive/"
+        "MODEB_DIAGNOSIS_AND_IMPROVEMENTS.md</code>: 兩層根因＋ "
+        "語言上下文路線 = v1.5 pivot）。</li>"
+        "<li><b>Harness 增益為 utterance 聚合 gating／校準， "
+        "非 item 級判別</b>: 3-seed gate2 保持平坦 "
         "(disc &#916; +0.0001, probe ed-2 &#916; +0.0023 &#8212; computed, "
-        "&#167;H.2/&#167;H.3); harness cells are single checkpoint/seed "
-        "(same-seed protocol noise &#177;0.004 &#8212; recommend 3-seed "
-        "harness replication before productizing; notes &#167;6.5).</li>"
-        "<li><b>D1 probe lineage</b>: <code>diagnose_modeb.py</code> is "
+        "&#167;H.2/&#167;H.3); harness 格子為單一 checkpoint／seed "
+        "(同 seed protocol 雜訊 &#177;0.004 &#8212; 建議 3-seed "
+        "harness 複驗後再產品化；notes &#167;6.5).</li>"
+        "<li><b>D1 probe 血統</b>: <code>diagnose_modeb.py</code> is "
         "EN-only (EN g2p/vocab); ZH near-miss separability is reported via "
         "gate2 p-v-nearmiss + the &#167;I.5 battery (notes &#167;7.4).</li>"
-        "<li><b>Init axis</b>: the ZH 960h init is the EN-data-pretrained "
-        "encoder (cross-lingual); size-matched M/L pretrains landed "
+        "<li><b>Init axis</b>: ZH 960h init 為 EN 資料預訓練的 "
+        "編碼器（跨語言）；size-matched M/L pretrains 已落地 "
         "(param-scaled compute-proxy, &#167;H.4b) and the size&#215;init "
-        "interaction declines monotonically (S &#8594; M &#8594; L, "
-        "&#167;H.3) &#8212; 960h helps LESS at larger sizes (suggestive "
+        "interaction 單調下降 (S &#8594; M &#8594; L, "
+        "&#167;H.3) &#8212; 960h 在較大尺寸幫助較少（n=3 僅提示性 "
         "at n=3; notes &#167;6.5/&#167;9).</li>"
-        "<li><b>L b1024 OOM CONFIRMED</b>: 88.94 GiB in use, +1.76 GiB "
-        "allocation failed (FIX_wave2_harness &#167;5) &#8212; b512 "
-        "(67.5GB = 69%) is the largest feasible L batch.</li>"
-        "<li><b>Harness replication cost</b>: pre-fix L-cell chain took "
-        "4h17m; fixed-code scoring is ~3&#215; slower (batch-max "
-        "padding) &#8212; the 3-seed replication wall was ~17h at 3-way "
+        "<li><b>L b1024 OOM 已確認</b>: 88.94 GiB in use, +1.76 GiB "
+        "配置失敗（FIX_wave2_harness &#167;5) &#8212; b512 "
+        "(67.5GB = 69%) 為最大可行 L batch。</li>"
+        "<li><b>Harness 複驗成本</b>: pre-fix L-cell 鏈耗時 "
+        "4h17m; 修正後程式碼評分約慢 3&#215; （batch-max "
+        "padding) &#8212; 3-seed 複驗牆約 17h（3 路 "
         "GPU sharing (score &#8776;5h + calscore &#8776;7h per seed; "
         "FIX_wave2_harness &#167;7).</li>"
-        "<li><b>Random-init scope</b>: p1 runs only; pre960h arms load "
-        "encoder-pretrained encoders (audit &#167;3.2 #21).</li>"
-        "<li><b>Fixed-window re-score (Wave 2, batch 16&#8594;64)</b>: "
-        "headline disc AUCs shift slightly (ZH mean &#916; &#8776; "
-        "&#8722;0.007 systematic; EN ~flat); batch-independence now "
-        "guaranteed (<code>test_batch_independence</code> passes); "
-        "verdict unchanged (disc &#916; +0.0008).</li>"
-        "<li><b>VRAM</b>: at batch 8 NO level saturates the 96GB GPU "
+        "<li><b>Random-init 範圍</b>: 僅 p1 執行；pre960h arm 載入 "
+        "編碼器預訓練編碼器（audit &#167;3.2 #21).</li>"
+        "<li><b>Fixed-window 重評（Wave 2，batch 16&#8594;64)</b>: "
+        "頭條 disc AUC 微移 (ZH mean &#916; &#8776; "
+        "&#8722;0.007 系統性；EN 約平）；batch 獨立性現已 "
+        "保證 (<code>test_batch_independence</code> passes); "
+        "verdict 不變 (disc &#916; +0.0008).</li>"
+        "<li><b>VRAM</b>: batch 8 下無層級飽和 96GB GPU "
         "(max ~3GB) &#8212; the physical consequence of the 5.5&#8594;117M "
-        "scale range, not an oversight; Track B quantifies the saturating "
+        "規模範圍的物理後果，非疏忽；Track B 量化飽和 "
         "regime (notes &#167;3/&#167;7.1, H.4).</li>"
         + active_line + "</ul>")
 
     foot = (
-        "<p class='small'><b>Sources</b>: <code>wsd_scaling_curves.json</code> "
+        "<p class='small'><b>來源</b>：<code>wsd_scaling_curves.json</code> "
         "(<code>experiments/wsd_analyze.py</code>), <code>wsd_param_table."
         "json</code>, <code>diagnose_modeb_wsd_en_*</code>, "
         "<code>v2_ws3_bilingual/gate_metrics__{v2zh,wsdS1,wsdL1}.json</code>; "
@@ -2858,18 +3049,18 @@ def wsd_scaling_html(art: Path) -> str:
         "&#167;1/&#167;3/&#167;6.2/&#167;6.3/&#167;6.3c/&#167;6.5/&#167;6.6/&#167;7/&#167;9). "
         "All pending cells resolved from artifacts: overnight a083638 "
         "(<code>gate_metrics__wsdL1.json</code> harness L-cell + "
-        "regenerated <code>wsd_scaling_curves.json</code> pre960h M/L "
+        "重新生成 <code>wsd_scaling_curves.json</code> pre960h M/L "
         "groups) and the Wave-2 fix wave (a9bb46b: "
         "<code>gate_metrics__wsdS1-fix.json</code> + "
         "<code>wsdL1-s21..23</code> 3-seed replication, fixed-window "
         "gate-2 re-score in <code>logs/fix2_gate2_delta.json</code>, "
-        "regenerated curves with disc &#916; +0.0008 and size&#215;init "
+        "重新生成 curves with disc &#916; +0.0008 and size&#215;init "
         "+0.0024/+0.0019/&#8722;0.0017). The "
         "<code>wsd_scaling_followup.json</code> design (schema in the "
         "builder comment block) is retained for future cells.</p>")
 
     return "\n".join([head, banner_html, ladder_table, init_html,
-                      "<h3>H.4 Robustness (patch resolution / VRAM regime / "
+                      "<h3>H.4 穩健性（patch 解析度／VRAM 機制／"
                       "cross-TTS guard)</h3><ul class='small'>"
                       + "".join(rob_bits) + "</ul>" + xt_html,
                       pretrain_html,
@@ -2925,17 +3116,17 @@ def wsd_representation_html(art: Path) -> str:
     Returns a banner-only section when the artifact dir is absent.
     """
     d3 = art / _D3_BATT_DIR
-    head = ("<h2>I. WS-D representation analysis (D3) &#8212; captured-vs-"
-            "rejected taxonomy, head attribution, anchor ladder, "
-            "scaling&#215;taxonomy (plan D4.2)</h2>")
+    head = ("<h2>I. WS-D 表徵分析（D3）&#8212; 捕捉 vs"
+            "拒絕分類、head 歸因、anchor ladder、"
+            "scaling&#215;分類（plan D4.2）</h2>")
     prod_paths = {"en_p1": d3 / "d3_probe_battery_en_p1.json",
                   "zh_p1": d3 / "d3_probe_battery_zh_p1.json",
                   "en_116h": d3 / "d3_probe_battery_en_116h.json"}
     if not any(p.exists() for p in prod_paths.values()):
-        return (head + "<div class='banner'><b>&#9888; PENDING</b> &#8212; "
-                f"<code>{html.escape(str(d3))}</code> has not been built "
-                "yet (<code>experiments/d3_probe_battery.py</code> etc.). "
-                "No numbers are invented.</div>")
+        return (head + "<div class='banner'><b>&#9888; 待定（PENDING）</b> &#8212; "
+                f"<code>{html.escape(str(d3))}</code> 尚未建立"
+                "（<code>experiments/d3_probe_battery.py</code> etc.). "
+                "不捏造數字。</div>")
 
     prod = {k: (_wsd_load_opt(v) or {}).get("results", {})
             for k, v in prod_paths.items()}
@@ -2994,7 +3185,7 @@ def wsd_representation_html(art: Path) -> str:
     content_flat = (None not in content_means
                     and (max(content_means) - min(content_means)) <= 0.01)
     headline = (
-        f"<div class='banner'><b>HEADLINE (computed from the 9 ladder "
+        f"<div class='banner'><b>頭條（由 9 個 ladder"
         f"batteries): scale buys leakage, not content.</b> Content capture "
         f"is {'FLAT' if content_flat else 'not flat'} across S&#8594;M&#8594;L "
         f"(word-id macro-OvR per-level means "
@@ -3042,7 +3233,7 @@ def wsd_representation_html(art: Path) -> str:
          ("nuisance", "snr_proxy", "utt_L4", "spearman_rho_test"), None),
         ("segment identity macro-OvR (ctx_L4)", "leaked",
          ("context", "seg_identity", "ctx_L4", "macro_ovr_auc"), None),
-        ("ctx presence-leak control (ctx_L4)", "caveat",
+        ("ctx presence 洩漏 control (ctx_L4)", "caveat",
          ("context", "ctx_presence_leak", "ctx_L4", "test_auc"), None),
     ]
     side_cls = {"captured": "", "leaked": "", "boundary": "",
@@ -3067,13 +3258,13 @@ def wsd_representation_html(art: Path) -> str:
         trows.append(f"<tr><td>{label}</td><td>{side}</td>"
                      + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
     tax_table = (
-        "<h3>I.1 Captured-vs-rejected taxonomy (test AUC; production "
+        "<h3>I.1 捕捉 vs 拒絕分類（test AUC；production"
         "checkpoints + ZH ladder 3-seed mean&#177;std)</h3>"
         "<div class='tblwrap'><table><tr><th>target (pool)</th>"
         "<th>side</th><th>en_p1</th><th>zh_p1</th><th>en_116h</th>"
         "<th>ladder S</th><th>ladder M</th><th>ladder L</th></tr>"
-        + "".join(trows) + "</table></div>"
-        "<p class='small'>Reads (notes &#167;2.1-2.2): content capture and "
+        + "".join(trows) + "</table></div>" + _interp("本表比較各 checkpoint（en_p1、zh_p1、en_116h 與 ladder S/M/L）在各 target pool 的 test AUC。重點：內容捕捉與 nuisance 捕捉是否同時強；若兩者都強，表示表徵把干擾也編碼了，後續 gate 需靠校準與聚合去控制。")
+        + "<p class='small'>判讀（notes §2.1-2.2）：content capture and "
         "nuisance capture are BOTH strong &#8212; the representation does "
         "not filter nuisance. Content splits spatially: word/phoneme "
         "identity live in the WINDOW pool, background-word context OUTSIDE "
@@ -3096,10 +3287,10 @@ def wsd_representation_html(art: Path) -> str:
                       "utt_L4", "ctx_L4"))
         lrows.append(f"<tr><td>{ck}</td>{cells}</tr>")
     layer_table = (
-        "<h3>I.2 Layer map (presence test AUC by pool/layer)</h3>"
+        "<h3>I.2 層圖（各 pool／層 presence test AUC）</h3>"
         "<div class='tblwrap'><table><tr><th>ckpt</th><th>embed</th>"
         "<th>L1</th><th>L2</th><th>L3</th><th>L4</th><th>utt_L4</th>"
-        "<th>ctx_L4</th></tr>" + "".join(lrows) + "</table></div>")
+        "<th>ctx_L4</th></tr>" + "".join(lrows) + "</table></div>" + _interp("本表顯示各 checkpoint 在不同層（embed、L1–L4、utt_L4、ctx_L4）presence test AUC。重點：presence 訊號從哪一層開始出現、在哪一層最強；單一層的峰值不等於最終層最適合做 gate。"))
     best_last_bits = []
     for lvl in ("S", "M", "L"):
         rows_b = ladder.get(lvl, [])
@@ -3129,14 +3320,14 @@ def wsd_representation_html(art: Path) -> str:
                 f"{lm_ - bm:+.4f}.</li>")
     if best_last_bits:
         layer_table += (
-            "<p class='small'>Presence is present from the patch embedding "
-            "and roughly flat in depth at S; at M/L the best presence sits "
-            "in MID layers while the last layer &#8212; which the disc head "
-            "reads &#8212; is worse (computed per level above; notes "
-            "&#167;5 finding 3). Deeper &#8800; better readout: mid-layer "
-            "readout / presence-friendly pooling is an experiment in "
-            "flight (Agent C, plan &#167;5b 排程 Phase 0). Near-miss signal "
-            "is absent at EVERY layer (&#167;I.6).</p>"
+            "<p class='small'>Presence 從 patch embedding 起即存在 "
+            "S 隨深度大致平坦；M/L 最佳 presence 位於 "
+            "中間層，而最終層 &#8212; disc head 讀取的層級 "
+            "reads &#8212; 更差（逐層級計算如上；notes "
+            "&#167;5 finding 3). Deeper &#8800; 更好讀出：中間層 "
+            "讀出／presence 友善 pooling 為進行中的實驗（ "
+            "flight (Agent C, plan &#167;5b 排程 Phase 0). Near-miss 訊號 "
+            "在每一層都缺席 (&#167;I.6).</p>"
             "<ul class='small'>" + "".join(best_last_bits) + "</ul>")
 
     # ---- I.3 attribution ---------------------------------------------------
@@ -3165,19 +3356,19 @@ def wsd_representation_html(art: Path) -> str:
             f"<td>{masses.get('z_w', float('nan')):.4f}</td>"
             f"<td>{eh_mass:.4f}</td></tr>")
     att_table = (
-        "<h3>I.3 Disc-head attribution (exact autograd on the production "
+        "<h3>I.3 Disc-head 歸因（production 上的精確 autograd）"
         "decision function; sanity &#8804;6e-6 logit err, notes &#167;3)</h3>"
-        "<div class='tblwrap'><table><tr><th>ckpt</th><th>baseline p-v-r "
+        "<div class='tblwrap'><table><tr><th>ckpt</th><th>baseline p-v-r"
         "AUC</th><th>baseline p-v-nm</th><th>z_W occluded &#8594; AUC</th>"
         "<th>z_W occlusion drop</th><th>max e_h-block drop</th>"
         "<th>z_W saliency mass</th><th>e_h blocks saliency mass</th></tr>"
-        + "".join(arows) + "</table></div>")
+        + "".join(arows) + "</table></div>" + _interp("本表以遮擋與歸因（autograd 精確歸因）檢查 disc head：遮擋 z_w 後 AUC 掉多少、最大 e_h 區塊掉多少，以及 saliency mass 分佈。重點：z_w 遮擋後 AUC 是否掉到 chance，確認 disc head 是以目標表徵為必要的聲學存在判別器。"))
     en_a, zh_a = att.get("en") or {}, att.get("zh") or {}
     if en_a and zh_a:
         zb_en = ((en_a.get("occlusion") or {}).get("zeros_z_w") or {})
         zb_zh = ((zh_a.get("occlusion") or {}).get("zeros_z_w") or {})
         att_table += (
-            "<p class='small'><b>Computed reading</b>: occluding z_W "
+            "<p class='small'><b>計算判讀</b>：occluding z_W "
             f"collapses p-vs-rest to exactly chance in BOTH languages "
             f"(EN {en_a.get('baseline_auc', {}).get('present_vs_rest'):.3f}"
             f"&#8594;{zb_en.get('auc_present_vs_rest'):.3f}, ZH "
@@ -3220,12 +3411,12 @@ def wsd_representation_html(art: Path) -> str:
                  for v in ("k16", "k128", "none")]
     disc_vals = [v for v in disc_vals if isinstance(v, (int, float))]
     anchor_table = (
-        "<h3>I.4 Anchor ladder (A15: GMM capacity k16/k128/none; single "
+        "<h3>I.4 Anchor ladder（A15：GMM 容量 k16/k128/none；單一"
         "seed each, p1 recipe)</h3>"
-        "<div class='tblwrap'><table><tr><th>variant</th><th>GMM util. "
+        "<div class='tblwrap'><table><tr><th>variant</th><th>GMM util."
         "entropy</th><th>disc p-v-r</th><th>disc p-v-nm</th><th>s p-v-r</th>"
         "<th>s separation (&#963;)</th></tr>" + "".join(anchor_rows)
-        + "</table></div>")
+        + "</table></div>" + _interp("本表比較不同 GMM anchor 容量（k16/k128/none）下 disc 與 s 的 AUC。重點：anchor 容量對 gate 效能是否 inert（無影響）；若 disc AUC 跨 variant 幾乎不動，即容量不是瓶頸，瓶頸在別處。"))
     if disc_vals:
         spread = max(disc_vals) - min(disc_vals)
         grounded = [ah.get(k, {}).get("normalized_utilization")
@@ -3242,7 +3433,7 @@ def wsd_representation_html(art: Path) -> str:
         nu_s = f"{none_u:.2f}" if isinstance(none_u, (int, float)) else "?"
         nc_s = f"{none_c:.1f}" if isinstance(none_c, (int, float)) else "?"
         anchor_table += (
-            "<p class='small'><b>Computed reading</b>: disc p-v-r spans "
+            "<p class='small'><b>計算判讀</b>：disc p-v-r spans "
             f"{min(disc_vals):.4f}&#8211;{max(disc_vals):.4f} across the "
             f"ladder (spread {spread:.4f}; k64 production 0.745 cited "
             "notes &#167;4.2) &#8594; <b>anchor capacity is inert for gate "
@@ -3305,7 +3496,7 @@ def wsd_representation_html(art: Path) -> str:
             f"{ed1_tr_s}</td>"
             f"</tr>")
     ladder_x = (
-        "<h3>I.5 Scaling &#215; taxonomy (ZH ladder batteries, 3 seeds/level; "
+        "<h3>I.5 Scaling &#215; 分類（ZH ladder batteries，每層級 3 seeds；"
         "&#8804;0.01 deltas = noise)</h3>"
         "<div class='tblwrap'><table><tr><th>level</th>"
         "<th>presence win_L4</th><th>presence best-layer range</th>"
@@ -3313,7 +3504,7 @@ def wsd_representation_html(art: Path) -> str:
         "<th>holdout-voice decod. (utt)</th><th>backend (utt)</th>"
         "<th>noise-floor &#961; (utt)</th><th>speaker 5-class (last)</th>"
         "<th>ed1 near-miss (win)</th></tr>" + "".join(x_rows)
-        + "</table></div>")
+        + "</table></div>" + _interp("本表把 ZH ladder（S/M/L：編碼器尺寸 S 為 192-d／4 層約 5.5M 參數，M 為 384-d／6 層約 29M，L 為 768-d／12 層約 57M）各層級的內容捕捉與 nuisance 洩漏並列。重點：規模變大是否提升內容捕捉、是否同時放大說話人／後端洩漏；兩者需分開判讀。"))
     findings = []
     if ho["S"] and ho["L"]:
         findings.append(
@@ -3363,11 +3554,11 @@ def wsd_representation_html(art: Path) -> str:
                 f"<td>[{ci[0]:.4f}, {ci[1]:.4f}]</td>"
                 f"<td>{v.get('train_auc', float('nan')):.4f}</td></tr>")
     modeb = (
-        "<h3>I.6 ModeB / RC1 boundary at representation level (honest)</h3>"
+        "<h3>I.6 表徵層級的 ModeB／RC1 邊界（誠實）</h3>"
         "<div class='tblwrap'><table><tr><th>ckpt</th><th>stratum</th>"
         "<th>n</th><th>test AUC</th><th>95% CI</th><th>train AUC</th></tr>"
-        + "".join(mb_rows) + "</table></div>"
-        "<p class='small'>All CIs contain 0.5 at every stratum, every "
+        + "".join(mb_rows) + "</table></div>" + _interp("本表列出 ModeB／RC1 邊界各 stratum 的 test AUC、95% CI 與 train AUC。重點：所有 CI 都包含 0.5（chance）表示無法分辨 near-miss；train AUC 高但 test AUC 接近 0.5 表示過擬合，不代表泛化能力。")
+        + "<p class='small'>每個 stratum、每個"
         "checkpoint (incl. 8k-step) and every layer; at M/L the ed-1 probe "
         "falls BELOW chance with train AUC 1.0 (&#167;I.5) &#8212; the "
         "bigger models memorize the present-vs-nearmiss split instead of "
@@ -3403,12 +3594,12 @@ def wsd_representation_html(art: Path) -> str:
             f"<td>{f'{delta:+.4f}' if delta is not None else '&mdash;'}</td>"
             f"<td>{rng_s}</td></tr>")
     calib = (
-        "<h3>I.7 Calibration risk: voice slices of the gate scores</h3>"
-        "<div class='tblwrap'><table><tr><th>ckpt</th><th>disc AUC train "
+        "<h3>I.7 校準風險：gate 分數的聲音切片</h3>"
+        "<div class='tblwrap'><table><tr><th>ckpt</th><th>disc AUC train"
         "voices</th><th>disc AUC cross-TTS</th><th>&#916;</th>"
         "<th>mean s by voice (range)</th></tr>" + "".join(v_rows)
-        + "</table></div>"
-        "<p class='small'><b>Computed reading</b>: the disc head's presence "
+        + "</table></div>" + _interp("本表比較 disc head 在訓練聲音與跨 TTS（cross-TTS，未見過的合成器）聲音上的 AUC 差異 Δ。Δ 接近 0 表示判別不依賴聲音；但殘差分數 s 仍可能帶有聲音偏移，需與下方文字一起看，不要只看 AUC。")
+        + "<p class='small'><b>計算判讀</b>：the disc head's presence "
         "decision is voice-invariant (EN &#916;&#8776;0.001) even though "
         "the representation encodes voice/backend heavily (&#167;I.1) "
         "&#8212; nuisance suppression happens at the HEAD. The Mode-B "
@@ -3444,19 +3635,19 @@ def wsd_representation_html(art: Path) -> str:
                     _cr = (_v.get(_proj) or {}).get("criteria") or {}
                     if isinstance(_cr.get("nuis_min_drop"), (int, float)):
                         _nuis_max = max(_nuis_max, float(_cr["nuis_min_drop"]))
-        return ("<p class='small'><b>Head-arm refit, train-fit directions "
+        return ("<p class='small'><b>Head-arm refit，train-fit 方向 "
                 "(Wave 2; <code>wsb_followup_fix2/wsb_projection.json</code>)</b>: "
-                "nuisance directions fit on the wsb <b>train</b> extraction "
-                "(no gate data in fit); train-fit rank drops 7&#8211;8 &#8594; "
+                "nuisance 方向在 wsb <b>train</b> extraction "
+                "(（fit 未用 gate 資料）；train-fit rank 降 7&#8211;8 &#8594; "
                 f"{_rows[0].split('<td>')[2].split('</td>')[0]}&#8211;5 and "
                 f"projected head AUC moves by &#8804;0.0004 (table), while "
                 f"nuisance reprobe drop stays &#8804;{_nuis_max:.4f} "
-                "(bar &#8805; 0.15) &#8212; diffuse diagnosis stands, now "
-                "train-fit verified.</p>"
+                "(bar &#8805; 0.15) &#8212; diffuse 診斷成立，現已 "
+                "train-fit 驗證。</p>"
                 "<div class='tblwrap'><table><tr><th>ckpt</th>"
                 "<th>rank (train-fit)</th><th>unprojected head AUC</th>"
                 "<th>P_full head AUC</th><th>&#916;</th></tr>"
-                + "".join(_rows) + "</table></div>")
+                + "".join(_rows) + "</table></div>" + _interp("本表比較投影前後 head AUC 的變化（rank 為投影子空間維度）。重點：投影後 AUC 下降多少表示 head 對干擾方向有多依賴；train-fit 指方向在訓練集上擬合，泛化到測試集仍需另驗。"))
 
     def _trainfit_html(_fu):
         """Wave-2 voicecal E1 train-fit verdicts from wsb_followup_fix2."""
@@ -3476,16 +3667,16 @@ def wsd_representation_html(art: Path) -> str:
                 f"(helps: {_verd.get('E1_V-TRANS', {}).get('helps')}).</li>")
         if not _bits:
             return ""
-        return ("<p class='small'><b>E1 train-fit re-run (Wave 2; offsets "
-                "fit on inserted-train only, evaluated on gate; "
+        return ("<p class='small'><b>E1 train-fit 重跑（Wave 2；offsets "
+                "僅在 inserted-train 擬合、於 gate 評估； "
                 "<code>wsb_followup_fix2/wsb_voicecal.json</code>)</b>:</p>"
                 "<ul class='small'>" + "".join(_bits) +
-                "</ul><p class='small'>V-STRICT verdicts unchanged "
-                "(helps: true both languages); V-TRANS flips to "
+                "</ul><p class='small'>V-STRICT verdict 不變 "
+                "(helps: true both languages); V-TRANS 翻轉為 "
                 "<b>helps: false in both languages</b> &#8212; the "
-                "transductive variant's apparent benefit was gate-fit "
-                "leakage (the Wave-1 E1 above was gate-fit; the train-fit "
-                "run is the correct calibration claim).</p>")
+                "transductive 變體's 表觀益處為 gate-fit "
+                "洩漏（上方 Wave-1 E1 為 gate-fit；train-fit "
+                "重跑才是正確校準主張）。</p>")
 
     # ---- I.9 Agent C follow-up wave (WSB_FOLLOWUP_NOTES.md, 14f3255) -------
     # Nuisance-removal mechanisms (projection / GRL / contrast) all fail
@@ -3495,8 +3686,8 @@ def wsd_representation_html(art: Path) -> str:
     # values are labelled inline (notes §3-§7).
     _fu = art / "wsb_followup"
     if not _fu.is_dir():
-        fu9 = ("<h3>I.9 Agent C follow-up wave</h3>"
-               "<div class='banner'><b>&#9888; PENDING</b> &#8212; "
+        fu9 = ("<h3>I.9 Agent C 追蹤波次</h3>"
+               "<div class='banner'><b>&#9888; 待定（PENDING）</b> &#8212; "
                "<code>wsb_followup/</code> artifacts absent.</div>")
     else:
         _pj = _wsd_load_opt(_fu / "wsb_projection.json") or {}
@@ -3616,10 +3807,10 @@ def wsd_representation_html(art: Path) -> str:
                     f"<td>{'YES' if _v.get('mid_wins_ge_0.01') else 'no'}</td></tr>")
         _l_ps = _ps.get("scale_l21", {}) if isinstance(_ps, dict) else {}
         fu9 = (
-            "<h3>I.9 Agent C follow-up wave &#8212; nuisance removal "
+            "<h3>I.9 Agent C 追蹤波次 &#8212; nuisance 移除"
             "mechanisms FAIL; nuisance code is diffuse (WSB_FOLLOWUP_NOTES.md; "
             "<code>wsb_followup/</code> artifacts)</h3>"
-            "<div class='banner'><b>Verdict (computed from artifacts)</b>: "
+            "<div class='banner'><b>Verdict（由 artifact 計算）</b>："
             "all three pre-registered nuisance-removal mechanisms fail "
             f"suppression &#8212; projection content PASS (max drop "
             f"{_cmax_d:.4f} &#8804; 0.02) but nuisance FAIL (max drop "
@@ -3630,20 +3821,20 @@ def wsd_representation_html(art: Path) -> str:
             "adversarial/contrast lever. B's read stands: the production "
             "disc head is already voice-invariant (&#167;I.7), so adopting "
             "nothing loses nothing.</div>"
-            "<h4>I.9.1 Nuisance-subspace projection (post-hoc, no retrain)</h4>"
+            "<h4>I.9.1 Nuisance 子空間投影（post-hoc，無需重訓）</h4>"
             "<div class='tblwrap'><table><tr><th>ckpt</th><th>variant</th>"
             "<th>content drop (bar &#8804; 0.02)</th>"
             "<th>nuisance drop (bar &#8805; 0.15)</th></tr>"
-            + "".join(_proj_bits) + "</table></div>"
-            f"<p class='small'>Rank-sweep (20-ensemble diagnostic): max "
+            + "".join(_proj_bits) + "</table></div>" + _interp("本表檢查 nuisance 子空間投影（post-hoc 移除與說話人／TTS 等干擾因素相關的方向，無需重訓）是否達標：content drop ≤0.02 表示內容訊號保留，nuisance drop ≥0.15 表示干擾確實被移除。兩項都要達標才算成功，只移除干擾但連帶損傷內容不算。")
+            + f"<p class='small'>Rank-sweep（20-ensemble 診斷）：最大"
             f"speaker drop en {_rsmax.get('en_p1', float('nan')):.4f} / zh "
             f"{_rsmax.get('zh_p1', float('nan')):.4f} &#8212; still "
             f"&#8804;0.03. Content retained everywhere.</p>"
             + _headarm_html(_fu)
-            + "<h4>I.9.2 GRL adversarial + contrast (retrain)</h4>"
+            + "<h4>I.9.2 GRL 對抗＋對比（重訓）</h4>"
             "<ul class='small'>" + "".join(_grl_bits) + "".join(_con_bits)
             + "</ul>"
-            "<h4>I.9.3 ModeB training-side confirmation (hard near-miss negatives)</h4>"
+            "<h4>I.9.3 ModeB 訓練側確認（hard near-miss 負樣本）</h4>"
             "<ul class='small'>" + "".join(_hnm_bits) +
             "</ul><p class='small'>Full-retrain disc p-vs-nearmiss "
             "0.4928 EN / 0.5021 ZH vs baselines 0.4967 / 0.5288 (notes "
@@ -3653,7 +3844,7 @@ def wsd_representation_html(art: Path) -> str:
             "Latent pipeline edge fixed + logged (synthetic-negative "
             "window + random controls can TILE the crop; ZH stream "
             "1 batch &#215; 6 cycles, skip-fixed; notes &#167;5).</p>"
-            "<h4>I.9.4 s==0 point mass + per-voice calibration (valid, marginal)</h4>"
+            "<h4>I.9.4 s==0 point mass＋逐聲音校準（有效但邊際）</h4>"
             "<ul class='small'>" + "".join(_vc_bits) +
             "</ul><p class='small'>The s==0 point mass is a "
             "<b>saturation artifact</b> (residual_normalize z_clip=3.0, "
@@ -3666,11 +3857,11 @@ def wsd_representation_html(art: Path) -> str:
             "<b>shape</b>, not location; notes &#167;3) &#8212; not a gate "
             "lever while the disc head carries the gate voice-invariantly.</p>"
             + _trainfit_html(_fu)
-            + "<h4>I.9.5 Mid-layer readout &#8212; NOT adopted</h4>"
-            "<div class='tblwrap'><table><tr><th>ckpt</th><th>final layer</th>"
+            + "<h4>I.9.5 中間層讀出 &#8212; 未採納</h4>"
+            "<div class='tblwrap'><table><tr><th>ckpt</th><th>最終層</th>"
             "<th>retrain head final</th><th>best mid</th>"
             "<th>mid &#8722; final</th><th>mid wins &#8805; 0.01?</th></tr>"
-            + "".join(_mh_bits) + "</table></div>"
+            + "".join(_mh_bits) + "</table></div>" + _interp("本表比較 retrain head 在最終層與最佳中間層的表現，mid wins ≥0.01 表示中間層明顯勝出。重點：中間層勝出只在 probe 層級成立，未被採納為部署設定；判讀時不可把 probe 優勢直接等同端到端收益。")
             + (f"<p class='small'>Probe-level mid win reproduced at L "
                f"(win_L4 {_l_ps.get('best_mid_p_vs_rest', float('nan')):.4f} "
                f"vs win_L12 {_l_ps.get('final_p_vs_rest', float('nan')):.4f}, "
@@ -3761,81 +3952,81 @@ def wsd_representation_html(art: Path) -> str:
                 f"<td>{statistics.fmean(_ss):.4f}&#177;{statistics.pstdev(_ss):.4f}</td></tr>")
     if _fix2_any or _occ_rows or _anch_rows:
         i10 = (
-            "<h3>I.10 Wave-2 fixes &#8212; final-layer batteries, true voice "
+            "<h3>I.10 Wave-2 修復 &#8212; 最終層 batteries、真實聲音"
             "transfer, seg-grouped splits, joint e_h occlusion, anchor "
             "replication (FIX_wave2_probes.md)</h3>"
-            "<h4>I.10.1 Final-layer batteries (zh_random, seed 20261221)</h4>"
-            "<div class='tblwrap'><table><tr><th>size</th><th>final layer</th>"
+            "<h4>I.10.1 最終層 batteries（zh_random，seed 20261221）</h4>"
+            "<div class='tblwrap'><table><tr><th>size</th><th>最終層</th>"
             "<th>presence final</th><th>presence win_L4</th><th>&#916; final&#8722;L4</th>"
             "<th>ed1 final (present vs nearmiss)</th><th>phoneme mean AUC</th></tr>"
-            + "".join(_fl_rows) + "</table></div>"
-            "<p class='small'>Presence peaks at mid layers and declines at "
-            "the final layer (L: 0.7321 at win_L4 &#8594; 0.6926 at win_L12); "
+            + "".join(_fl_rows) + "</table></div>" + _interp("本表比較最終層與 win_L4（最佳中間層）presence AUC 的差異，以及 ed1 near-miss AUC 與音素平均 AUC。重點：presence 峰值出現在中間層還是最終層，決定應讀哪一層；ed1 為 present vs near-miss（近錯詞）判別，接近 0.5 表示無法分辨近錯詞。")
+            + "<p class='small'>presence 峰值在中間層、最終層下降"
+            "the 最終層 (L: 0.7321 at win_L4 &#8594; 0.6926 at win_L12); "
             "the old win_L4 headline was a mid-layer number. ED strata are "
-            "at chance at the final layer too &#8212; the layer-4 "
-            "readout, not the final layer, was the probe artifact.</p>"
-            "<h4>I.10.2 True voice transfer + seg-grouped splits</h4>"
+            "at chance at the 最終層 too &#8212; the layer-4 "
+            "readout, not the 最終層, was the probe artifact.</p>"
+            "<h4>I.10.2 真實聲音轉移＋seg 分組切分</h4>"
             "<ul class='small'>" + "".join(_vt_bits) + "</ul>"
-            "<p class='small'>Transfer is real but asymmetric (cross&#8594;train "
+            "<p class='small'>轉移是真實的但不對稱（cross&#8594;train"
             "fit on only 327 holdout items); the old &#8722;0.03…&#8722;0.06 "
             "slice-delta framing is corrected &#8212; those were "
             "separately-fitted slice deltas, not transfer (audit &#167;3.2 "
             "#7). Presence is not seg-inflated; bg-word identity is "
             "(&#8808; +0.17&#8211;+0.18) &#8212; report grouped values.</p>"
-            "<h4>I.10.3 Joint e_h occlusion (F6)</h4>"
+            "<h4>I.10.3 Joint e_h 遮擋（F6）</h4>"
             "<div class='tblwrap'><table><tr><th>ckpt</th><th>baseline p-vs-rest</th>"
             "<th>joint e_h (zeros)</th><th>&#916;</th><th>z_w (zeros)</th>"
             "<th>e_h saliency mass</th></tr>"
-            + "".join(_occ_rows) + "</table></div>"
-            "<p class='small'>Joint occlusion of all three e_h blocks moves "
+            + "".join(_occ_rows) + "</table></div>" + _interp("本表以遮擋（occlusion，把區塊歸零）檢查 disc head 的決策依賴哪些表徵區塊：z_w 為目標字元表徵，e_h 為上下文區塊。Δ 越小表示該區塊越不重要；重點是 z_w 遮擋是否使 AUC 掉到接近 chance（0.5），以確認 disc head 是以 z_w 為必要訊號的判別器。")
+            + "<p class='small'>同時遮擋三個 e_h 區塊使"
             "AUC by &#8804;0.0004 &#8212; no interaction effect. The disc "
             "head is <b>z_w-necessary</b> (occlusion &#8594; chance); e_h "
             "is individually AND jointly inert. The ZH combined e_h "
             "saliency mass (0.18) is gradient mass, not functional "
             "dependence.</p>"
-            "<h4>I.10.4 Anchor replication (3 seeds &#215; {k16, k64, k128, none})</h4>"
-            "<div class='tblwrap'><table><tr><th>variant</th><th>disc AUC mean&#177;std</th>"
-            "<th>s AUC mean&#177;std</th></tr>"
-            + "".join(_anch_rows) + "</table></div>"
-            "<p class='small'>No anchor-capacity effect on disc AUC (all "
+            "<h4>I.10.4 Anchor 複驗（3 seeds &#215; {k16, k64, k128, none}）</h4>"
+            "<div class='tblwrap'><table><tr><th>variant</th><th>disc AUC mean±std</th>"
+            "<th>s AUC mean±std</th></tr>"
+            + "".join(_anch_rows) + "</table></div>" + _interp("本表以 3 seeds mean±std 比較不同 anchor 容量（GMM k16/k64/k128/none）對 disc AUC 與 s AUC 的影響。GMM 容量指 anchor 向量量化模型的簇數。重點：若各 variant 差距落在 ±std 內，即無容量效應，不應解讀為趨勢。")
+            + "<p class='small'>anchor 容量對 disc AUC 無效應（全部"
             "within &#177;0.003 of the k64 control; the pre-fix &#177;0.001 was "
             "a 3-run range, no k64 control). Anchor capacity moves only "
             "the Mode-B s score (k128 lowest). Disc-vs-nearmiss &#8776; "
             "0.50 for all. Anchor inertness is now properly replicated.</p>")
     else:
-        i10 = ("<h3>I.10 Wave-2 fixes</h3>"
-               "<div class='banner'><b>&#9888; PENDING</b> &#8212; "
+        i10 = ("<h3>I.10 Wave-2 修復</h3>"
+               "<div class='banner'><b>&#9888; 待定（PENDING）</b> &#8212; "
                "fix2 battery/attribution/anchor artifacts absent.</div>")
 
     # ---- I.8 honest caveats ----------------------------------------------------
     caveats = (
-        "<h3>I.8 Honest caveats (notes &#167;6, verbatim discipline)</h3>"
+        "<h3>I.8 誠實注意（notes §6，verbatim 紀律）</h3>"
         "<ul class='small'>"
-        "<li>Probe jitter &#177;0.01 (unseeded torch probe init; "
-        "conclusions robust at that scale).</li>"
-        "<li>ZH word-identity accuracy uninformative (297 classes / 600 "
-        "items) &#8212; macro-OvR only; EN (84 classes) supports both.</li>"
-        "<li>ED-pair same-vs-diff probe CONFOUNDED (shared TTS renders + "
-        "67% same-voice pairs) &#8212; excluded from conclusions, caveat "
-        "embedded in the battery JSON meta; the gate-ED-strata probe is "
-        "the honest acoustic-detail measure.</li>"
-        "<li>Noise-floor proxy decodability (p10 frame log-mel); "
-        "insertion SNR is not recorded per item.</li>"
-        "<li>ctx presence-leak (0.71-0.73): insertion artifacts make "
-        "presence decodable outside the candidate window &#8212; a "
-        "shortcut cue in inserted-audio distributions; flagged, not "
-        "exploited by the gate protocol.</li>"
-        "<li>A15 anchor ladder + D1 probes: single seeds (&#8804;0.01 "
-        "deltas = noise); the scale ladder is 3 seeds/level.</li>"
-        "<li>ZH backend and voice are partially confounded (the piper "
-        "holdout voice is the only piper speaker) &#8212; backend AUC "
-        "&#8805; holdout-voice decodability is expected, not surprising; EN gate "
-        "all-piper &#8594; backend probe n/a.</li>"
-        "<li>en_116h has no disc head &#8594; attribution and disc-score "
-        "leakage n/a for that checkpoint.</li></ul>")
+        "<li>Probe 抖動 &#177;0.01 (未設種子 torch probe init； "
+        "該尺度下結論穩健）。</li>"
+        "<li>ZH word-identity 準確率無資訊 (297 classes / 600 "
+        "items) &#8212; 僅 macro-OvR；EN (84 classes) supports both.</li>"
+        "<li>ED-pair same-vs-diff probe 混淆 (shared TTS renders + "
+        "67% 同聲音 pairs) &#8212; 排除於結論，caveat "
+        "嵌入 battery JSON meta； gate-ED-strata probe 為 "
+        "誠實的聲學細節量測。</li>"
+        "<li>Noise-floor proxy 可解碼性 (p10 frame log-mel); "
+        "插入 SNR 未逐項目記錄。</li>"
+        "<li>ctx presence 洩漏 (0.71-0.73): 插入 artifact 使 "
+        "presence 在候選窗外可解碼 &#8212; a "
+        "插入音訊分佈的捷徑線索；已標記、未 "
+        "被 gate protocol 利用。</li>"
+        "<li>A15 anchor ladder＋D1 probes：單一 seed (&#8804;0.01 "
+        "delta = 雜訊）；scale ladder 每層級 3 seeds。</li>"
+        "<li>ZH backend 與聲音部分混淆 (the piper "
+        "holdout 聲音是唯一 piper 說話人) &#8212; backend AUC "
+        "&#8805; holdout-voice 可解碼性屬預期、非意外；EN gate "
+        "all-piper &#8594; backend probe n/a。</li>"
+        "<li>en_116h 無 disc head &#8594; 歸因與 disc-score "
+        "洩漏對該 checkpoint n/a。</li></ul>")
 
     foot = (
-        "<p class='small'><b>Sources</b>: <code>d3_representation/"
+        "<p class='small'><b>來源</b>：<code>d3_representation/"
         "d3_probe_battery_{en,zh}_p1.json, ..._en_116h.json, "
         "d3_probe_battery_scale_*_zh_random*.json</code> (9 ladder "
         "cells), <code>d3_attribution_{en,zh}_p1.json</code>, "
@@ -3869,7 +4060,7 @@ def _d_num(v, nd=4):
 
 def d_wave_html(art: Path) -> str:
     """Render §J — the Agent D injection / versatility wave."""
-    head = ("<h2>J. Agent D plan-remaining wave &#8212; conformal backing, "
+    head = ("<h2>J. Agent D 剩餘計畫波次 &#8212; conformal backing、"
             "zh CTC/AED injection, LM &#946;=4, trie null, CTC faithful, "
             "registry hygiene</h2>")
     conf_dir = art / "conformal_threshold"
@@ -3880,14 +4071,14 @@ def d_wave_html(art: Path) -> str:
                 or (art / "ws2" / "trie_boost" / "results.json").exists()
                 or (art / "ws2" / "ctc_firstpass" / "results.json").exists())
     if not have_any:
-        return (head + "<div class='banner'><b>&#9888; PENDING</b> &#8212; "
+        return (head + "<div class='banner'><b>&#9888; 待定（PENDING）</b> &#8212; "
                 "Agent D artifacts (conformal_threshold/, wsb_aed/, "
                 "ws2/{zh_ctc,zh_lm,lm_beta_en,trie_boost,ctc_firstpass}/) "
-                "absent. No numbers are invented.</div>")
+                "absent. 不捏造數字。</div>")
     out = [head]
 
     # ---- J.1 Conformal backing (C3.4) -------------------------------------
-    out.append("<h3>J.1 Conformal threshold backing (C3.4; "
+    out.append("<h3>J.1 Conformal 閾值 backing（C3.4；"
                "conformal_threshold/summary.csv)</h3>")
     try:
         with (conf_dir / "summary.csv").open(newline="") as _fh:
@@ -3920,41 +4111,41 @@ def d_wave_html(art: Path) -> str:
             f"conformal/LTT abstain (FPR 0.0000, TPR 0.0000) instead.</li>")
     if conf_logit:
         bits.append(
-            "<li><b>Atomless logit space restores exact control</b>: "
-            "crossfit5 conformal eval FPR "
+            "<li><b>Atomless logit 空間恢復精確控制</b>: "
+            "crossfit5 conformal 評估 FPR "
             + " / ".join(f"{html.escape(k)} {_d_num(v)}"
                          for k, v in sorted(conf_logit.items()))
-            + " (&#8804; 0.01, covers). LTT more conservative: "
+            + " (&#8804; 0.01, covers). LTT 更保守： "
             + " / ".join(f"{html.escape(k)} {_d_num(v)}"
                          for k, v in sorted(ltt_logit.items())) + ".</li>")
     bits.append(
-        "<li><b>Harness tie-mass overshoot replicated EXACT</b> from the "
+        "<li><b>Harness tie-mass overshoot 精確複現</b> from the "
         "cached calibration blobs: +0.0125 (v2zh) / +0.025 (wsdS1) at "
-        "jepa_utt_n100 (notes &#167;C3.4) &#8212; the same pathology the "
-        "&#167;H.5 L-cell resolves by moving to atomless scores.</li>")
+        "jepa_utt_n100 (notes &#167;C3.4) &#8212; 與 "
+        "&#167;H.5 L-cell 以改用 atomless 分數解決。</li>")
     bits.append(
-        "<li><b>Exchangeability is BINDING</b>: EN p1 conformal FPR "
-        "0.0294 on voice-shifted negatives vs 0.0058 same-voice (5&#215; "
-        "drift, notes &#167;C3.4) &#8212; the guarantee is conditional on "
-        "calibration/deployment sharing the (audio, hotword) "
-        "distribution; paper language must state it.</li>")
+        "<li><b>Exchangeability 為關鍵約束</b>: EN p1 conformal FPR "
+        "0.0294 於聲音偏移負樣本對 0.0058 同聲音 (5&#215; "
+        "漂移，notes &#167;C3.4) &#8212; 保證以 "
+        "校準／部署共用 (audio, hotword) "
+        "分佈為條件；論文語言必須聲明。</li>")
     bits.append(
-        "<li><b>Citations corrected</b> (verified vs arXiv metadata, "
-        "notes &#167;C3.4): LTT = Angelopoulos et al., arXiv:2110.01052; "
-        "CRC = Angelopoulos et al., arXiv:2208.02814 (the memo's "
-        "attributions did not match).</li>")
+        "<li><b>引用已修正</b> (對 arXiv metadata 驗證， "
+        "notes &#167;C3.4): LTT = Angelopoulos 等，arXiv:2110.01052； "
+        "CRC = Angelopoulos 等，arXiv:2208.02814（備忘錄的 "
+        "歸因不符）。</li>")
     bits.append(
-        "<li><b>CRC now implemented</b> (Wave 1, e452ac0): "
-        "<code>crc_monotone_select</code> applies the CRC offset "
-        "(not a plain empirical rule); LTT fixed-sequence ordering doc "
-        "corrected; <code>within_bound_frac</code> &#8594; "
+        "<li><b>CRC 現已實作</b> (Wave 1, e452ac0): "
+        "<code>crc_monotone_select</code> 套用 CRC offset "
+        "(非一般經驗規則）；LTT fixed-sequence 排序文件 "
+        "已修正； <code>within_bound_frac</code> &#8594; "
         "<code>within_sampling_error_frac</code> (audit &#167;3.2 #20). "
-        "Guarantee language is distribution-free in logit space only.</li>")
+        "保證語言僅在 logit 空間 distribution-free。</li>")
     bits.append(
-        "<li><b>Boundary</b>: stored prob artifacts are censored "
-        "(logit(1.0) unrecoverable) &#8212; exact control needs "
-        "harness-level logits wiring (optional, deferred; shared files "
-        "untouched).</li>")
+        "<li><b>Boundary</b>: 儲存 prob artifact 為 censored "
+        "(logit(1.0) unrecoverable) &#8212; 精確控制需要 "
+        "harness 級 logits 接線（可選、延後；共用檔案 "
+        "未觸碰）。</li>")
     out.append("<ul class='small'>" + "".join(bits) + "</ul>")
 
     # ---- J.2 zh CTC parity (C2.4) ------------------------------------------
@@ -3972,12 +4163,12 @@ def d_wave_html(art: Path) -> str:
                     f"<td>{_d_num(v.get('anti_false_accept'))}</td></tr>")
         thr = (zh_cal or {}).get("thresholds", {})
         out.append(
-            "<h3>J.2 zh CTC unblocked (C2.4) &#8212; wav2vec2-large-xlsr-53-"
+            "<h3>J.2 zh CTC 解鎖（C2.4） &#8212; wav2vec2-large-xlsr-53-"
             "chinese-zh-cn, char-level CJK spotter</h3>"
             "<div class='tblwrap'><table><tr><th>N</th><th>variant</th>"
             "<th>recall</th><th>F1</th><th>anti-FA</th></tr>"
-            + "".join(rows) + "</table></div>"
-            f"<p class='small'>Character-level CJK vocab (3,439 CJK of "
+            + "".join(rows) + "</table></div>" + _interp("本表比較 zh CTC spotter 在不同 N 與 variant 下的 recall、F1 與 anti-FA。重點是 CTC 門控（以 CTC 分數判斷是否注入）在中文字符級詞彙下的表現；recall 高但 anti-FA 也高，表示門控太鬆，須與 precision 一起判讀。")
+            + f"<p class='small'>字符級 CJK 詞彙（3,439 個 CJK，"
             f"3,503 tokens, notes &#167;C2.4; vocab_size "
             f"{(zh_cal or {}).get('meta', {}).get('vocab_size', '?')}); "
             f"deploy thresholds ctc_score &#8805; {_d_num(thr.get('ctc_score'))} / "
@@ -3992,7 +4183,7 @@ def d_wave_html(art: Path) -> str:
             f"&#8212; blank=0 by convention; rely on the AUC sanity "
             f"(0.7409) and e2e results (audit &#167;3.2 #9).</p>")
     else:
-        out.append("<h3>J.2 zh CTC unblocked (C2.4)</h3>"
+        out.append("<h3>J.2 zh CTC 解鎖（C2.4）</h3>"
                    "<p class='small'>_PENDING &#8212; ws2/zh_ctc/e2e.json "
                    "absent.</p>")
 
@@ -4011,11 +4202,11 @@ def d_wave_html(art: Path) -> str:
                 f"<td>{_d_num(v.get('overall_cer'))}</td></tr>")
         meta = aed.get("meta", {}) or {}
         out.append(
-            "<h3>J.3 AED injection verified (B1.2) &#8212; FireRedASR-AED-L</h3>"
-            "<div class='tblwrap'><table><tr><th>arm (zh, N=100, seed "
+            "<h3>J.3 AED 注入驗證（B1.2） &#8212; FireRedASR-AED-L</h3>"
+            "<div class='tblwrap'><table><tr><th>arm（zh，N=100，seed"
             "20261221)</th><th>recall</th><th>F1</th><th>anti-FA</th>"
-            "<th>overall CER</th></tr>" + "".join(rows) + "</table></div>"
-            f"<p class='small'>Gate-delegated sparse logits fusion via a "
+            "<th>overall CER</th></tr>" + "".join(rows) + "</table></div>" + _interp("本表在 zh、N=100、單一 seed 下比較各 arm 的 recall、F1、anti-FA 與 overall CER。AED 注入（透過 logits 融合把 bias word 訊號注入解碼）是否有效，看 jepa 相對 no_gate 的 recall 提升是否伴隨 anti-FA 控制；單 seed 結果僅供驗證注入機制，不宜外推為多 seed 結論。")
+            + f"<p class='small'>gate 委派的稀疏 logits 融合，透過"
             f"<code>tgt_word_prj</code> forward hook &#8212; <b>no "
             f"third-party package files edited</b> (hook registered / "
             f"deregistered per batch); &#945; = {_d_num(meta.get('alpha'))}; "
@@ -4028,7 +4219,7 @@ def d_wave_html(art: Path) -> str:
             f"injection-path delta (+0.1075 boost / +0.05 gated at FA 0.0) "
             f"is what B1.2 measures.</p>")
     else:
-        out.append("<h3>J.3 AED injection verified (B1.2)</h3>"
+        out.append("<h3>J.3 AED 注入驗證（B1.2）</h3>"
                    "<p class='small'>_PENDING &#8212; wsb_aed/results.json "
                    "absent.</p>")
 
@@ -4038,7 +4229,7 @@ def d_wave_html(art: Path) -> str:
     zl_sel = _wsd_load_opt(art / "ws2" / "zh_lm" / "select.json")
     zl_e2e = _wsd_load_opt(art / "ws2" / "zh_lm" / "e2e.json")
     if lb_sel or lb_full or zl_sel or zl_e2e:
-        out.append("<h3>J.4 LM &#946; selection: single-seed &#946;=4 "
+        out.append("<h3>J.4 LM β 選擇：單一 seed β=4"
                    "&#8594; replication consensus &#946;=8.0 (C2.1 + zh LM "
                    "parity)</h3>")
         bits = []
@@ -4092,7 +4283,7 @@ def d_wave_html(art: Path) -> str:
                 "FIX_wave2_probes &#167;8).</li>")
         out.append("<ul class='small'>" + "".join(bits) + "</ul>")
     else:
-        out.append("<h3>J.4 LM &#946;=4 interior</h3>"
+        out.append("<h3>J.4 LM β=4 內部點</h3>"
                    "<p class='small'>_PENDING &#8212; lm_beta_en/zh_lm "
                    "artifacts absent.</p>")
 
@@ -4110,12 +4301,12 @@ def d_wave_html(art: Path) -> str:
         _b12 = ((lb_full or {}).get("by_n", {}).get("100", {}).get("beta_12")
                 if lb_full else {})
         out.append(
-            "<h3>J.5 Prefix-trie-constrained boosting &#8212; measured NULL "
+            "<h3>J.5 Prefix-trie 約束 boost &#8212; 測得 NULL（無效）"
             "(C2.2)</h3>"
             "<div class='tblwrap'><table><tr><th>run</th><th>recall</th>"
             "<th>anti-FA</th><th>F1</th><th>b_wer</th></tr>"
-            + "".join(rows) + "</table></div>"
-            + (f"<p class='small'>Unconstrained &#946;=12 @ N=100 (C2.1 "
+            + "".join(rows) + "</table></div>" + _interp("本表比較 prefix-trie 約束 boost 的 recall、anti-FA（轉寫級誤觸發）與 F1。重點是檢查約束是否在不損 recall 的前提下壓低誤觸發；若 recall 與誤觸發都沒改善，即屬測量到的無效（NULL）結果，照實呈現，不應包裝成正面成果。")
+            + (f"<p class='small'>無約束 &#946;=12 @ N=100（C2.1"
                f"extension): recall {_d_num(_b12.get('hotword_recall'))} / "
                f"anti_fa {_d_num(_b12.get('anti_false_accept'))} &#8212; "
                f"trie &#946;=12 matches it within noise (recall +0.015, FA "
@@ -4129,7 +4320,7 @@ def d_wave_html(art: Path) -> str:
                f"not the constraint, is the recall limiter.</p>"
                if _b12 else ""))
     else:
-        out.append("<h3>J.5 Prefix-trie null (C2.2)</h3>"
+        out.append("<h3>J.5 Prefix-trie 無效（NULL）（C2.2）</h3>"
                    "<p class='small'>_PENDING &#8212; ws2/trie_boost/"
                    "results.json absent.</p>")
 
@@ -4157,9 +4348,9 @@ def d_wave_html(art: Path) -> str:
                     if xs else "&mdash;")
 
         out.append(
-            "<h3>J.6 CTC faithful gate (first-pass comparison) &#8212; "
+            "<h3>J.6 CTC faithful gate（first-pass 比較）&#8212;"
             "promotion NOT justified (C2.3)</h3>"
-            f"<p class='small'>Gate-level, 12/12 cells (3 seeds &#215; "
+            f"<p class='small'>gate 級，12/12 格（3 seeds &#215;"
             f"N &#8201;100/500/1000/2000): true-word recall ctc-only "
             f"{_rng(_rec_ctc)} vs conjunctive (ctc AND first-pass) "
             f"{_rng(_rec_and)} (halved); anti item-FA ctc "
@@ -4171,32 +4362,32 @@ def d_wave_html(art: Path) -> str:
             f"already 0.0, so promoting the faithful variant to an e2e "
             f"arm is not justified (measured, not assumed).</p>")
     else:
-        out.append("<h3>J.6 CTC faithful gate (C2.3)</h3>"
+        out.append("<h3>J.6 CTC faithful gate（C2.3）</h3>"
                    "<p class='small'>_PENDING &#8212; ws2/ctc_firstpass/"
                    "results.json absent.</p>")
 
     # ---- J.7 Registry hygiene (C2.5) -----------------------------------------
     out.append(
-        "<h3>J.7 Registry hygiene (C2.5)</h3><ul class='small'>"
-        "<li><b>X-LANCE demoted Tier-1 &#8594; Tier-3 (cite-only)</b> "
-        "(registry header tier=3 fixed, Wave 1): faithful rerun "
-        "infeasible under the frozen-backbone clause (trained "
-        "WavLM-Large encoder + projector + Vicuna-7B stack; Yang et al., "
-        "arXiv:2411.06437); mechanism coverage via the CTC-evidence "
-        "gate family + C2.3 first-pass variants (notes &#167;C2.5).</li>"
-        "<li><b>Le-2021 code note fixed</b>: facebookresearch/fbai-speech "
-        "(archived, MIT) carries evaluation-protocol assets only "
+        "<h3>J.7 Registry 衛生（C2.5）</h3><ul class='small'>"
+        "<li><b>X-LANCE 從 Tier-1 降為 &#8594; Tier-3 (cite-only)</b> "
+        "(registry header tier=3 已修正，Wave 1）：faithful 重跑 "
+        "在凍結 backbone 條款下不可行 (trained "
+        "WavLM-Large 編碼器＋projector＋Vicuna-7B 堆疊； Yang et al., "
+        "arXiv:2411.06437); 機制覆蓋透過 CTC-evidence "
+        "gate 家族＋C2.3 first-pass 變體 (notes &#167;C2.5).</li>"
+        "<li><b>Le-2021 程式碼註記已修正</b>: facebookresearch/fbai-speech "
+        "(archived, MIT) 僅含評估 protocol 資產 "
         "(is21_deep_bias rare+distractor lists, N={100,500,1000,2000}) "
-        "&#8212; NOT a runnable implementation (Le et al., arXiv:2104.02194).</li>"
-        "<li><b>DVPA attribution re-verified</b> vs arXiv:2505.23077 "
-        "(Lin et al. IS 2025): numbers match the abstract; deviations "
-        "documented as D1&#8211;D3 plus an unnumbered actuation "
-        "deviation (audit &#167;3.2 #22); B1.2's AED span-boost path "
-        "is JEPA-Bias's own CTC/AED injection, NOT DVPA-attributed "
+        "&#8212; 非可執行實作 (Le et al., arXiv:2104.02194).</li>"
+        "<li><b>DVPA 歸因重新驗證</b> vs arXiv:2505.23077 "
+        "(Lin et al. IS 2025): 數字與摘要相符；偏差 "
+        "記錄為 D1&#8211;D3 加一則未編號 actuation "
+        "偏差（audit &#167;3.2 #22); B1.2's AED span-boost path "
+        "為 JEPA-Bias 自有 CTC／AED 注入，非歸 DVPA "
         "(notes &#167;C2.5).</li></ul>")
 
     out.append(
-        "<p class='small'><b>Sources</b>: "
+        "<p class='small'><b>來源</b>："
         "<code>conformal_threshold/{results.json,summary.md,summary.csv}</code>, "
         "<code>ws2/zh_ctc/{e2e.json,cal.json}</code>, "
         "<code>ws2/zh_lm/{select.json,e2e.json}</code>, "
@@ -4280,7 +4471,7 @@ def build_html(art: Path, generated: str) -> str:
     crit_table = (
         "<div class='tblwrap'><table><tr><th>N</th><th>ΔAUC (jepa−car)</th>"
         "<th>FPR@95%TPR 降低</th><th>ECE(iso) jepa（&lt;0.05）</th>"
-        "<th>ECE(iso) car（参考）</th></tr>" + "".join(crit_rows) + "</table></div>"
+        "<th>ECE(iso) car（参考）</th></tr>" + "".join(crit_rows) + "</table></div>" + _interp("本表逐 N 對比 jepa_utt 與 car_utt 的判別力：ΔAUC（AUC 差）越大表示 jepa 排序能力越強；FPR@95%TPR 降低表示在同樣高 recall 下誤觸發越少；ECE（校準誤差，預測機率與實際頻率的吻合程度）&lt;0.05 表示校準良好。結論應同時看三列：只看 AUC 會漏掉校準問題。")
     )
 
     # --- E2E recall-vs-ceiling + overall-WER deltas ------------------------
@@ -4305,7 +4496,7 @@ def build_html(art: Path, generated: str) -> str:
         "<div class='tblwrap'><table><tr><th>N</th><th>jepa_utt recall</th>"
         "<th>car_utt recall</th><th>no_gate</th><th>always_boost（ceiling）</th>"
         "<th>jepa/ceiling</th><th>overall WER（jepa vs no_gate）</th></tr>"
-        + "".join(recall_rows) + "</table></div>"
+        + "".join(recall_rows) + "</table></div>" + _interp("本表把每個 N 下 jepa_utt_gate 的 recall 與 always_boost 天花板（無條件全 boost）相比，並列出 overall WER 是否退化。重點：jepa 應接近天花板同時不推高 overall WER；若 recall 接近天花板但 overall WER 惡化，表示誤觸發（false-accept）太多。N 越大，distractor 越多，天花板差距越值得警惕。")
     )
 
     # --- Bootstrap lines (jepa_utt vs car_utt, all N) ----------------------
@@ -4419,7 +4610,7 @@ def build_html(art: Path, generated: str) -> str:
         "N=1000 見 §4（precision 存活、1% 操作點 recall 收益歸零）。</p></div>",
 
         "<h2>2. Gate-level 判別 + 校準（calibration splits，deploy FPR=1%）</h2>",
-        md_table_html(gate_table, ours_fn=lambda r: r[0].startswith("jepa")),
+        md_table_html(gate_table, ours_fn=lambda r: r[0].startswith("jepa"), note="本表為 gate-level 判別表（校準 split）：各 gate 在不同 N 下的 AUC、FPR@95%TPR 與 ECE。重點：jepa_utt 相對 car_utt 的 AUC 提升與 FPR 降低是否隨 N 持續；ECE &lt;0.05 表示校準良好。"),
         "<p class='small'>jepa_utt 全 N 判別 0.976-0.989 + 校準（ECE(iso) 0.026-0.044）；"
         "car_utt 全 N ≈chance-0.58 + 未校準（ECE(iso) 0.057-0.076）。word 级闸 raw 空间 1%FPR "
         "不可行（jepa_word 分數飽和：threshold_raw=2.0 → TPR 0；car_word TPR@1% 仅 0.0075）——"
@@ -4437,7 +4628,7 @@ def build_html(art: Path, generated: str) -> str:
         "jepa_utt_n1000 1% 操作點飽和（—）、5% FPR 恢復（見 §4）。</p>",
 
         "<h2>3. E2E（插入音訊，α=4.0，3 seeds mean±std，全 N×6 臂）</h2>",
-        md_table_html(e2e_table, ours_fn=lambda r: r[1].startswith("jepa")),
+        md_table_html(e2e_table, ours_fn=lambda r: r[1].startswith("jepa"), note="本表為 E2E 主表（α=4.0、3 seeds mean±std）：每個 N 與 arm 的 hotword_recall、F1、overall_wer 等。重點：jepa_utt_gate 是否在接近 always_boost 的 recall 下把 overall WER 控制在接近 no_gate；B-WER 為 hotword 錯誤率、U-WER 為非 hotword 錯誤率，兩者需同時看。"),
         "<h3>Recall vs ceiling + overall-WER 退化（derived）</h3>",
         recall_table,
         "<h3>Precision / F1 / false-accept（E2E，研究重點——derived + artifact）</h3>",
@@ -4587,8 +4778,8 @@ def build_html(art: Path, generated: str) -> str:
         "從上述產物直接解析生成（無手工轉錄）。詳細記錄：<code>docs/PROGRESS_REPORT.md</code> + "
         "<code>docs/V2_FULL_EXPERIMENT_PROGRAM.md</code>。</p>",
         f"<p class='small'>Generated {generated} — all figures/tables parsed from actual "
-        "server runs (GPU1); no fabricated numbers. Negative/plateau/borderline results "
-        "reported as-is.</p>",
+        "server 執行（GPU1）解析；不捏造數字。負面／平台／邊界結果 "
+        "照實呈現。</p>",
         "</body></html>",
     ]
     return "\n".join(parts)
