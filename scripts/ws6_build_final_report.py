@@ -1668,7 +1668,7 @@ def _track_table_html(data, track: str) -> str:
         cells = "".join(f"<td>{_hcell(block, m)}</td>" for m in
                         ("recall", "f1", "precision", "false_accept", err_key))
         body += f"<tr{cls}><td>{html.escape(label)}</td>{cells}</tr>"
-    _track_note = (("本表為 EN track 正式主結果表（凍結 Whisper-large-v3 + LibriSpeech rare5k，overall WER 家族）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall WER。誠實解讀：jepa（綠色）主列採 refinement 最佳 operating point α=3.0（預註冊 WER regression ≤0.2 容忍內，regression +0.1151，overall WER 0.2307），recall 0.2492／F1 0.2306／precision 0.2302 仍勝過所有 gated／faithful baseline（CAR、AFG、DVPA、TCPGen），false-accept 0.0000；但 overall WER 仍輸給 no_gate／CAR／AFG／TCPGen／DVPA——結構性原因：注入必然擾亂 unbiased words（U-WER 主導 overall WER，因熱詞稀少），WER 低的方法（CAR／AFG／TCPGen）recall 僅 0.12、幾乎不 fire。下方 sensitivity 表：α=4.0 recall 最大點（recall 0.3042、regression +0.2430 超出容忍）與 α=2.5／α=2.0、top-K 10／30（α=2.0／3.0／4.0）供對照。結論：jepa 為 Pareto 最優（gated 方法中 recall／F1／precision 最高），但「每個指標都贏」在這個 benchmark 上結構上不可能（no_gate 是 WER 地板、always_boost 是 recall 天花板）。交叉引用：F.1a 的 jepa 列為 policy_alpha_results.json 的 α=3.0 點（alpha × top-K refinement，policy_refine_en.json；與 §7.5 alpha-sweep 同源）；§7.6 S2.3 的 jepa_utt_gate N=100 列為 α=4.0 recall 最大點，數字不同屬 operating point 差異。") if track == "en"            else ("本表為 ZH track 正式主結果表（凍結 FireRedASR-LLM-L + AISHELL-1，overall CER 家族，zh canonical basis firered-zh-v1）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall CER。誠實解讀：jepa（綠色）主列採 ZH policy sweep 最佳點 α=3.0（recall／F1／precision／FA／CER 五項全勝 faithful AFG-Bias：recall 0.1933、CER 0.2666 < AFG 0.2683），false-accept 0.0033 亦低於 AFG 的 0.0067；α=1.0 glue decode 為 CER 最佳參考點（0.2635）但 recall 僅 0.1567、輸 AFG。下方 sensitivity 表列出完整 α／top-K grid 與逐點 AFG 判讀。交叉引用：本表（F.1b）的 jepa 列與 §G G.1 的 FireRedASR-LLM-L jepa_utt 列皆為 α=3.0 最佳點——同一測量（同 zh canonical basis），G.1 僅以依 backbone 的適用性視角重現，不是獨立複驗。"))
+    _track_note = (("本表為 EN track 正式主結果表（凍結 Whisper-large-v3 + LibriSpeech rare5k，overall WER 家族）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall WER。誠實解讀：jepa（綠色）主列採部署 operating point α=2.0（預註冊 WER regression ≤0.2 容忍內，regression +0.0241，overall WER 0.1397），recall／F1／precision 仍勝過所有 gated／faithful baseline（CAR、AFG、DVPA、TCPGen），false-accept 0.0000；但 overall WER 仍輸給 no_gate／CAR／AFG／TCPGen／DVPA——結構性原因：注入必然擾亂 unbiased words（U-WER 主導 overall WER，因熱詞稀少），WER 低的方法（CAR／AFG／TCPGen）recall 僅 0.12、幾乎不 fire。下方 sensitivity 表：α=4.0 recall 最大點（recall 0.3042、regression +0.2430 超出容忍）與 α=2.5／α=3.0（recall 更高但 WER 太高）、top-K 10／30（α=2.0／3.0／4.0）供對照。結論：jepa 為 Pareto 最優（gated 方法中 recall／F1／precision 最高），但「每個指標都贏」在這個 benchmark 上結構上不可能（no_gate 是 WER 地板、always_boost 是 recall 天花板）。交叉引用：F.1a 的 jepa 列為 Phase 4 policy_alpha_results.json 的 α=2.0 點（與 §7.5 alpha-sweep 同源）；α=3.0 點見 policy_refine_en.json（alpha × top-K refinement）；§7.6 S2.3 的 jepa_utt_gate N=100 列為 α=4.0 recall 最大點，數字不同屬 operating point 差異。") if track == "en"            else ("本表為 ZH track 正式主結果表（凍結 FireRedASR-LLM-L + AISHELL-1，overall CER 家族，zh canonical basis firered-zh-v1）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall CER。誠實解讀：jepa（綠色）主列採 ZH policy sweep 最佳點 α=3.0（recall／F1／precision／FA／CER 五項全勝 faithful AFG-Bias：recall 0.1933、CER 0.2666 < AFG 0.2683），false-accept 0.0033 亦低於 AFG 的 0.0067；α=1.0 glue decode 為 CER 最佳參考點（0.2635）但 recall 僅 0.1567、輸 AFG。下方 sensitivity 表列出完整 α／top-K grid 與逐點 AFG 判讀。交叉引用：本表（F.1b）的 jepa 列與 §G G.1 的 FireRedASR-LLM-L jepa_utt 列皆為 α=3.0 最佳點——同一測量（同 zh canonical basis），G.1 僅以依 backbone 的適用性視角重現，不是獨立複驗。"))
     return head + body + "</table></div>" + _interp(_track_note)
 
 
@@ -1709,7 +1709,7 @@ def final_operating_point_sensitivity_html(sens) -> str:
             "（同 gate、N=100、3 seeds）</h3>"
             "<p class='small'>只變注入策略：alpha_gate"
             "（全列表 logits 融合）或 gate 觸發時對 disc top-K 限制。gate、閾值（部署 FPR 1%）、bias list"
-            "與 seeds 相同；alpha=4.0 為 recall 最大點參考（F.1a 主列改用 refinement 最佳點 α=3.0，regression +0.1151 ≤ 0.2 容忍內）。來源："
+            "與 seeds 相同；alpha=4.0 為 recall 最大點參考（F.1a 主列改用部署點 α=2.0：WER regression 僅 +0.0241；α=3.0 recall 更高（0.2492）但 WER 0.2307 太高，不採為主列）。來源："
             "<code>outputs/experiments/v2_phase4_ablations/"
             "policy_{alpha,topk}_results.json</code>（Dec-23 GPU 執行）與 "
             "<code>policy_refine_en.json</code>（alpha × top-K refinement："
@@ -1722,7 +1722,7 @@ def final_operating_point_sensitivity_html(sens) -> str:
     body = ""
     for p in policies:
         c = p.get("cells", {})
-        cls = " class='ours-row'" if p.get("key") == "alpha3" else ""
+        cls = " class='ours-row'" if p.get("key") == "alpha2" else ""
         body += (f"<tr{cls}><td>{html.escape(str(p.get('label', '')))}</td>"
                  f"<td>{_hcell(c, 'recall')}</td><td>{_hcell(c, 'f1')}</td>"
                  f"<td>{_hcell(c, 'precision')}</td>"
@@ -1737,8 +1737,10 @@ def final_operating_point_sensitivity_html(sens) -> str:
             "超過預註冊 ≤0.2 容忍度 — 代價在"
             "U-WER（非 hotword），而 b_wer 改善。refinement search"
             "（α=2.5／3.0 與 top-K × α=2.0／3.0）找到 α=3.0 全列表點："
-            "recall 0.2492、regression +0.1151（容忍內）——現為 F.1a 主列；"
-            "top-K 在 α=2.0／3.0 下皆低於對應全列表點 recall（限制候選數"
+            "recall 0.2492、regression +0.1151（容忍內），但 WER 0.2307 太高"
+            "——主列維持 α=2.0（recall 0.1975、WER 0.1397、regression "
+            "+0.0241），以 WER 預算換 recall 的取捨由使用者定；top-K 在 "
+            "α=2.0／3.0 下皆低於對應全列表點 recall（限制候選數"
             "砍掉真詞），不帶來額外收益。除 alpha=4.0 外其餘點皆恢復"
             f"≤0.2 容忍度，recall 上限為{rec_range}。沒有單一政策能同時在"
             "recall 上勝 always_boost（無 gate 天花板）、在 overall WER 上勝 no_gate"

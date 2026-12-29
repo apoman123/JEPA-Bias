@@ -220,13 +220,14 @@ def build(art: Path) -> dict:
                      "alpha=4.0 primary row; only the injection policy "
                      "varies)"),
             "control": ("alpha4 = recall-maximal reference point (F.1a "
-                        "primary is alpha=3.0 from the alpha x top-K "
-                        "refinement search, regression +0.1151 inside the "
-                        "<=0.2 WER-regression tolerance, recall "
-                        "0.2492&#177;0.0012); alpha4 cells: recall "
-                        "0.3042&#177;0.0024, f1 0.2582&#177;0.0021, "
-                        "precision 0.2572, wer 0.3586&#177;0.0095 "
-                        "(regression +0.2430, over tolerance)"),
+                        "primary is alpha=2.0, the deployable point with "
+                        "WER regression +0.0241; alpha=3.0 from the "
+                        "refinement search has higher recall 0.2492 but "
+                        "WER 0.2307 is too high for the primary); "
+                        "alpha4 cells: recall 0.3042&#177;0.0024, f1 "
+                        "0.2582&#177;0.0021, precision 0.2572, wer "
+                        "0.3586&#177;0.0095 (regression +0.2430, over "
+                        "tolerance)"),
         },
         "policies": policies,
     }

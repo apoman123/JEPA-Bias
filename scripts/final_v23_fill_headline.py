@@ -51,7 +51,7 @@ EN_SOURCES = (
     ("afg_en", "afgen", "afgbias_en"),
     ("dvpa_en", "ws2", "dvpa_conf_gate"),
     ("tcpogen_en", "tcpogen", "tcpogen_en"),
-    ("jepa", "phase4_refine", "full_list_a3.0"),
+    ("jepa", "phase4_alpha", "2.0"),
 )
 
 METRIC_KEYS = ("recall", "f1", "precision", "false_accept", "wer")

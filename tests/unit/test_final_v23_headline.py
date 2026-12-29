@@ -180,7 +180,7 @@ def test_operating_point_sensitivity_html():
     for row in data_rows:
         assert row.count("<td>") == 9, row
         assert row.count("</td>") == 9, row
-    assert "class='ours-row'" in data_rows[1]  # alpha3 refinement primary
+    assert "class='ours-row'" in data_rows[2]  # alpha2 deployable primary
     assert "<td>0.2492±0.0012</td>" in html_out
     assert "<td>0.1975±0.0020</td>" in html_out
     assert "<td>0.1397±0.0033</td>" in html_out
@@ -431,10 +431,10 @@ def test_g1_table_renders_f1_precision_and_fa():
     assert "+0.0267" in data_rows[0]  # Δrecall lift
 
 
-def test_en_jepa_primary_is_alpha3():
-    """EN primary = alpha x top-K refinement best point (alpha=3.0)."""
+def test_en_jepa_primary_is_alpha2():
+    """EN primary = deployable alpha=2.0 (alpha=3.0 WER 0.2307 too high)."""
     import final_v23_fill_headline as fill
-    assert ("jepa", "phase4_refine", "full_list_a3.0") in fill.EN_SOURCES
+    assert ("jepa", "phase4_alpha", "2.0") in fill.EN_SOURCES
 
 
 def test_en_cell_phase4_alpha_deployable_point():
