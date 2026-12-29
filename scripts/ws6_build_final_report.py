@@ -149,7 +149,7 @@ _HEADING_ZH = {
     "P4.2 component ablation (which signal carries precision)":
         "P4.2 元件消融（precision 訊號來自哪個元件）",
     "Policy table at alpha=4 (cached v2)": "alpha=4 政策表（cached v2）",
-    "Alpha sweep (N=100)": "Alpha sweep（N=100）",
+    "Alpha sweep (N=100)": "α 掃描（N=100）",
     "Top-K injection (N=100, alpha=4)": "Top-K 注入（N=100，alpha=4）",
     "Recal rank-1% gate + Top-K injection (N=1000)":
         "重校準 rank-1% gate + Top-K 注入（N=1000）",
@@ -165,7 +165,7 @@ _HEADING_ZH = {
     "S2.1 Tier-1 rerun comparison (unified harness)":
         "S2.1 Tier-1 重跑比較（統一 harness）",
     "S2.3 full metrics suite (e2e)": "S2.3 完整指標套件（e2e）",
-    "S2.3 gate-level precision": "S2.3 gate-level precision",
+    "S2.3 gate-level precision": "S2.3 閘層級 precision",
     "S2.5 paired-bootstrap 95% CI (per-item, seed-averaged)":
         "S2.5 paired-bootstrap 95% CI（per-item，seed 平均）",
     "S2.5 exact McNemar on per-item recall hits":
@@ -178,7 +178,7 @@ _HEADING_ZH = {
         "CAR top-K retrieval recall（zh，seeds 平均）",
     "Cross-language verdict (calibrated minus heuristic gate)":
         "跨語言 verdict（校準 gate 減 heuristic gate）",
-    "Gate-level (EN vs zh)": "Gate-level（EN vs zh）",
+    "Gate-level (EN vs zh)": "閘層級（EN vs zh）",
 }
 
 
