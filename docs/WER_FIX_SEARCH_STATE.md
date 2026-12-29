@@ -67,15 +67,55 @@ precision 0.2054, FA 0.0000, WER 0.1397 (only WER loses).
     segment-timestamp fallback used. best_twopass=none.
 (c) first-token-only x margin-relative combined (alpha {3.0,4.0},
     Delta {1.0,2.0}) -- low prior: both components failed alone.
-    IN FLIGHT (dispatched by cron b557c38772e5 at 22:50 CST;
-    driver experiments/run_policy_fto_mgn_combined_en.py).
+    DONE (deleg_aab6d080, 1cfbb50, policy_fto_mgn_combined_en.json).
+    NEGATIVE, verified from disk: d1.0 a3.0/a4.0 identical
+    recall 0.1358 F1 0.1358 prec 0.1358 FA 0.0000 WER 0.1198
+    (recall collapse, alpha-invariant); d2.0 a3.0/a4.0 identical
+    recall 0.1908 F1 0.1900 prec 0.1893 FA 0.0000 WER 0.1402
+    (worse than full a2.25 on recall and WER). Combined = no
+    interaction benefit; each component's failure mode persists.
+    best_combined=none, dvpa_sweep=False.
 (d) first-token-only with stronger alpha {3.5,4.0,5.0} -- low
     prior: fto tracks frontier at 2.25/3.0/4.0.
+    DONE (deleg_690f40ad, 467f65c, policy_fto_strong_en.json;
+    alpha=4.0 prior in policy_fix_en.json). NEGATIVE, verified:
+    fto_a3.5 recall 0.2717 F1 0.2427 prec 0.2194 FA 0.0000
+    WER 0.2782; fto_a5.0 recall 0.3442 F1 0.2532 prec 0.2003
+    FA 0.0000 WER 0.6806. WER monotonic in alpha -- stronger
+    first-token boost hijacks more, not less. best_strong=none.
 (e) margin-relative Delta {0.5,1.5} x alpha {4.0,5.0} -- low
     prior: Delta=1.0/2.0 already bracketed the behavior.
+    DONE (deleg_c1798b03, c79df34, policy_margin_delta_en.json).
+    NEGATIVE, verified: d0.5 a4.0/a5.0 identical recall 0.1217
+    WER 0.1154 (recall collapse); d1.5 a4.0/a5.0 identical
+    recall 0.1650 WER 0.1282 (fails recall/F1/prec AND WER
+    vs DVPA). Alpha-invariant -- eligibility, not magnitude,
+    is binding. best_margin_delta=none.
 (f) per-candidate disc-score weight x first-token-only
+    DONE (deleg_2e9e5745, 1c9942a, policy_disc_weight_fto_en.json).
+    NEGATIVE, verified: disc_lin_a3.0 recall 0.2425 WER 0.2289;
+    disc_lin_a4.0 recall 0.2975 WER 0.3618; disc_med_a3.0
+    recall 0.2167 WER 0.1654; disc_med_a4.0 recall 0.2583
+    WER 0.2375. All pass recall/F1/prec/FA, all fail WER
+    (>0.165 > 0.1397). Weighting reallocates damage, does not
+    remove it. best_disc_weight=none.
 (g) alpha decay schedule (high first 3 steps, taper to 0.5x),
     alpha0 {3.0,4.0}
+    DONE (deleg_11922c0a, c9ed268, policy_alpha_decay_en.json).
+    NEGATIVE, verified: decay_a3.0 recall 0.2433 F1 0.2258
+    prec 0.2107 FA 0.0000 WER 0.2252; decay_a4.0 recall 0.2867
+    WER 0.3417. Tracks constant-alpha frontier. best_decay=none.
+
+## Queue exhausted (2026-12-29)
+
+All mechanisms (a)-(g) plus first-token-only / margin-relative
+alone are DONE and NEGATIVE (verified from disk). No config
+beats full-subword alpha=2.25 on recall with lower WER, and
+none beats DVPA on all five metrics. EN primary stays
+alpha=2.25. Honest negative-results section added to the
+final report (wer_fix_search_html in
+scripts/ws6_build_final_report.py). Cron job b557c38772e5
+to be REMOVED on this fire.
 
 ## Rules
 

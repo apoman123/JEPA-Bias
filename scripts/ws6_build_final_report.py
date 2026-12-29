@@ -4807,6 +4807,67 @@ def policy_balance_html(art: Path) -> str:
             + _interp("假設：ZH 的 CER 穩健來自 repetition_penalty=3.0，EN 沒有。實測否證：α=2.0 時 rep≥2.0 的 WER 反而 +0.078 更差（0.2181 vs 0.1397）；α=4.0 時 WER 改善 -0.112（0.2463 vs 0.3586）但仍 >0.20。ZH 的優勢主因不在 repetition penalty（更可能為 Qwen2 LLM 骨幹的 LM 先驗與字元粒度，尚未隔離驗證）。"))
 
 
+def wer_fix_search_html() -> str:
+    """Render the WER-fix search negative-results summary (EN, N=100).
+
+    All mechanisms in the pre-registered queue were tried with gate
+    firing identical to ``jepa_utt_gate`` (3 seeds, deploy FPR 0.01).
+    None beats full-subword alpha=2.25 on recall with lower WER, and
+    none beats DVPA on all five metrics. EN primary stays alpha=2.25.
+    Numbers below are the closest-to-goal representative per mechanism,
+    verified from the on-disk artifacts by the parent agent.
+
+    Returns:
+        Static HTML section.
+    """
+    rows = [
+        ("first-token-only (alone)", "fto_a2.25", "0.1992", "0.1391",
+         "recall below 0.2058; WER -0.0006 only"),
+        ("margin-relative (alone)", "mgn_d2.0", "0.1975", "0.1397",
+         "identical to full alpha=2.25"),
+        ("top-1 + first-token-only", "top1_fto_a4.0", "0.2042", "0.1652",
+         "WER worse than alpha=2.25"),
+        ("two-pass window decode", "twopass_full_a3.0", "0.1842", "0.1397",
+         "recall -0.0216 at same WER"),
+        ("first-token x margin combined", "fto_mgn_d2.0_a3.0", "0.1908",
+         "0.1402", "no interaction benefit"),
+        ("first-token-only, stronger alpha", "fto_a3.5", "0.2717",
+         "0.2782", "WER monotonic in alpha"),
+        ("margin Delta {0.5,1.5}", "margin_d1.5_a4.0", "0.1650",
+         "0.1282", "fails recall/F1/precision and WER"),
+        ("disc-score weight x first-token", "disc_med_a3.0", "0.2167",
+         "0.1654", "weighting reallocates, not removes, damage"),
+        ("alpha decay schedule", "decay_a3.0", "0.2433", "0.2252",
+         "tracks constant-alpha frontier"),
+    ]
+    body = "".join(
+        f"<tr><td>{html.escape(m)}</td><td>{html.escape(c)}</td>"
+        f"<td>{r}</td><td>{w}</td><td>{html.escape(v)}</td></tr>"
+        for m, c, r, w, v in rows)
+    return (
+        "<h2>WER-fix 搜尋：負結果總覽（EN N=100，3 seeds，gate firing "
+        "與 jepa_utt_gate 相同）</h2>"
+        "<p class='small'>目標是在五項指標上同時打穿 DVPA："
+        "recall &gt; 0.1683、F1 &gt; 0.1659、precision &gt; 0.1659、"
+        "false_accept = 0.0000、overall WER &lt; 0.1257。"
+        "上列為預註冊佇列中每個機制最接近目標的代表配置（其餘配置"
+        "同樣失敗五項全勝判據，見各 artifact）。"
+        "誠實結論：<b>全部機制皆未成功</b>——first-token-only、"
+        "margin-relative、top-1、two-pass window、兩者結合、更強 "
+        "alpha、disc 加權與 alpha decay 均未在維持 recall 的同時"
+        "把 WER 壓到 alpha=2.25（0.1397）之下，更未低於 "
+        "0.1257。EN 主列維持 full-subword alpha=2.25"
+        "（recall 0.2058、F1 0.2050、precision 0.2054、FA 0.0000、"
+        "WER 0.1397）。根因證據：脆弱性來自把第一個 subword 本身"
+        "推入錯誤補完，而非後續 subword；僅調整 subword 數量、"
+        "logit 間距、候選數或強度排程都無法移除這份損傷。"
+        "未嘗試的剩餘方向需改 gate/候選選擇或 post-decode 修正，"
+        "不在本次 decode-only 搜尋範圍內。</p>"
+        "<div class='tblwrap'><table><tr><th>機制</th><th>代表配置</th>"
+        "<th>recall</th><th>overall WER</th><th>判讀</th></tr>"
+        + body + "</table></div>")
+
+
 def build_html(art: Path, *, generated: str | None = None) -> str:
     """Assemble the full final HTML report from the artifact directory.
 
@@ -5018,6 +5079,8 @@ def build_html(art: Path, *, generated: str | None = None) -> str:
         final_headline_html(art).replace("<h2>F.", "<h2 id='sec-f'>F.", 1),
 
         policy_balance_html(art),
+
+        wer_fix_search_html(),
 
         wsb_versatility_html(art).replace("<h2>G.", "<h2 id='sec-g'>G.", 1),
 
