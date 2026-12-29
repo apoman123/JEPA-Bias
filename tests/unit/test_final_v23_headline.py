@@ -171,7 +171,7 @@ def test_operating_point_sensitivity_html():
     import re
     ws6 = _load_ws6()
     html_out = ws6.final_operating_point_sensitivity_html(_sens_fixture())
-    assert "F.1a operating-point sensitivity" in html_out
+    assert "F.1a 操作點敏感度" in html_out
     rows = re.findall(r"<tr[^>]*>.*?</tr>", html_out, flags=re.S)
     data_rows = [r for r in rows if "<td>" in r]
     assert len(data_rows) == 3
@@ -332,7 +332,7 @@ def test_wsb_versatility_renders_criterion_met():
             _json.dumps(_versatility_fixture()))
         html_out = ws6.wsb_versatility_html(Path(td))
     # criterion banner: 2 filled non-whisper backbones -> MET
-    assert "criterion MET" in html_out
+    assert "適用性判據 MET" in html_out
     assert "FireRedASR-LLM-L" in html_out and "OSUM" in html_out
     # gate verdicts computed from the fixture (not hand-typed)
     assert "+0.4280" in html_out       # AUC delta jepa_utt_n100 vs car_utt_n100
@@ -368,7 +368,7 @@ def test_wsb_versatility_verdict_computed_not_hardcoded():
         html_out = ws6.wsb_versatility_html(Path(td))
     assert "NOT MET" in html_out
     # the >=2-backbone criterion is independent of gate metrics: still MET
-    assert "criterion MET" in html_out
+    assert "適用性判據 MET" in html_out
 
 
 def test_wsb_versatility_placeholder_when_absent():
@@ -415,7 +415,7 @@ def test_g1_table_renders_f1_precision_and_fa():
         (art / "wsb_versatility" / "versatility_table.json").write_text(
             json.dumps(data), encoding="utf-8")
         html_out = ws6.wsb_versatility_html(art)
-    seg = html_out[html_out.find("G.1 End-to-end"):html_out.find("G.1 End-to-end") + 3000]
+    seg = html_out[html_out.find("G.1 依 backbone"):html_out.find("G.1 依 backbone") + 3000]
     for hdr in ("no_gate F1", "no_gate precision", "no_gate FA",
                 "jepa_utt F1", "jepa_utt precision", "jepa_utt FA"):
         assert hdr in seg, hdr
