@@ -8,20 +8,8 @@
    20261223
   ],
   "batch": 8,
-  "wall_clock_s": 0.0,
-  "status": "STOP_preflight",
-  "preflight_problems": [
-   "no CUDA visible (torch.cuda.is_available()=False)",
-   "FireRed model dir missing: /data/apoman/models/FireRedASR-LLM-L",
-   "inserted_zh harness data missing",
-   "pivot_cal.json missing (gate thresholds)",
-   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261221_n100__v2zh_pos.json",
-   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261221_n100__v2zh_anti.json",
-   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261222_n100__v2zh_pos.json",
-   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261222_n100__v2zh_anti.json",
-   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261223_n100__v2zh_pos.json",
-   "e2e_scores cache missing: /home/apoman123/JEPA-Bias/outputs/experiments/v2_ws3_bilingual/cache/e2e_scores_zh_s20261223_n100__v2zh_anti.json"
-  ]
+  "wall_clock_s": 230.5,
+  "status": "STOP_sanity"
  },
  "sanity": {
   "point": {
@@ -30,10 +18,45 @@
    "alpha": 4.0,
    "K": null
   },
+  "all_cache_hit": false,
+  "aggregate": {
+   "n_seeds": 3,
+   "hotword_recall": {
+    "mean": 0.2033,
+    "std": 0.0012
+   },
+   "hotword_f1": {
+    "mean": 0.2026,
+    "std": 0.0017
+   },
+   "hotword_precision": {
+    "mean": 0.2023,
+    "std": 0.0019
+   },
+   "anti_false_accept": {
+    "mean": 0.0033,
+    "std": 0.0
+   },
+   "cer": {
+    "mean": 0.2725,
+    "std": 0.0011
+   },
+   "overall_cer": {
+    "mean": 0.1639,
+    "std": 0.0005
+   },
+   "b_cer": null,
+   "u_cer": null
+  },
   "reproduced": false,
-  "reason": "preflight failed; sanity not attempted"
+  "tolerance": 0.001,
+  "f1b_target": {
+   "recall": 0.1567,
+   "cer": 0.2635
+  }
  },
  "grid": [],
  "best_point": null,
- "win_achieved": false
+ "win_achieved": false,
+ "note": "sanity point decoded but not reproduced (cache-hit requirement dropped: no a4.0 jepa_utt_gate decodes pre-existed); full grid withheld per STOP rule"
 }
