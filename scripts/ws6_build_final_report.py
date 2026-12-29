@@ -1978,15 +1978,25 @@ def wsb_versatility_html(art: Path) -> str:
         if not ng or not je:
             continue
         lift = _mean(je["recall"]) - _mean(ng["recall"])
+
+        def _v(d, k):
+            """Escaped cell value; em-dash when the artifact lacks the key."""
+            val = d.get(k)
+            return html.escape(str(val)) if val not in (None, "") else "&mdash;"
+
         bb_rows.append(
             f"<tr><td>{html.escape(name)}</td>"
             f"<td><code>{html.escape(str(bb.get('basis_id', '')))}</code></td>"
-            f"<td>{html.escape(str(ng['recall']))}</td>"
-            f"<td>{html.escape(str(ng['false_accept']))}</td>"
-            f"<td>{html.escape(str(ng['cer']))}</td>"
-            f"<td>{html.escape(str(je['recall']))}</td>"
-            f"<td>{html.escape(str(je['false_accept']))}</td>"
-            f"<td>{html.escape(str(je['cer']))}</td>"
+            f"<td>{_v(ng, 'recall')}</td>"
+            f"<td>{_v(ng, 'f1')}</td>"
+            f"<td>{_v(ng, 'precision')}</td>"
+            f"<td>{_v(ng, 'false_accept')}</td>"
+            f"<td>{_v(ng, 'cer')}</td>"
+            f"<td>{_v(je, 'recall')}</td>"
+            f"<td>{_v(je, 'f1')}</td>"
+            f"<td>{_v(je, 'precision')}</td>"
+            f"<td>{_v(je, 'false_accept')}</td>"
+            f"<td>{_v(je, 'cer')}</td>"
             f"<td>{lift:+.4f}</td></tr>"
         )
 
@@ -2034,8 +2044,10 @@ def wsb_versatility_html(art: Path) -> str:
         + "</ul></div>",
         "<h3>G.1 End-to-end by backbone (N=100, 3 seeds mean&#177;std)</h3>",
         "<table><tr><th>backbone</th><th>basis</th><th>no_gate "
-        "recall</th><th>no_gate FA</th><th>no_gate CER</th><th>jepa_utt "
-        "recall</th><th>jepa_utt FA</th><th>jepa_utt CER</th>"
+        "recall</th><th>no_gate F1</th><th>no_gate precision</th>"
+        "<th>no_gate FA</th><th>no_gate CER</th><th>jepa_utt "
+        "recall</th><th>jepa_utt F1</th><th>jepa_utt precision</th>"
+        "<th>jepa_utt FA</th><th>jepa_utt CER</th>"
         "<th>&#916;recall lift</th></tr>" + "".join(bb_rows) + "</table>",
         ("<ul class='small'>" + "".join(note_bits) + "</ul>") if note_bits
         else "",

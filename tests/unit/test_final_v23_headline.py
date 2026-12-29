@@ -379,3 +379,50 @@ def test_wsb_versatility_placeholder_when_absent():
         html_out = ws6.wsb_versatility_html(Path(td))
     assert "PENDING" in html_out
     assert "build_wsb_versatility.py" in html_out
+
+
+def test_g1_table_renders_f1_precision_and_fa():
+    """G.1 must carry recall/F1/precision/FA/CER for both arms (13 cells/row)."""
+    import json
+    import re
+    import tempfile
+    ws6 = _load_ws6()
+
+    def block(recall, f1, precision, fa, cer):
+        return {"recall": recall, "f1": f1, "precision": precision,
+                "false_accept": fa, "cer": cer}
+
+    data = {
+        "meta": {},
+        "gate_metrics_shared": {},
+        "backbones": {
+            "FireRedASR-LLM-L": {
+                "status": "filled", "basis_id": "firered-zh-v1",
+                "arms": {
+                    "no_gate": {"100": block("0.1300±0.0000", "0.1300±0.0000",
+                                             "0.1300±0.0000", "0.0033±0.0000",
+                                             "0.2663±0.0000")},
+                    "jepa_utt": {"100": block("0.1567±0.0024", "0.1567±0.0024",
+                                              "0.1567±0.0024", "0.0033±0.0000",
+                                              "0.2635±0.0018")},
+                },
+            },
+        },
+    }
+    with tempfile.TemporaryDirectory() as td:
+        art = Path(td)
+        (art / "wsb_versatility").mkdir()
+        (art / "wsb_versatility" / "versatility_table.json").write_text(
+            json.dumps(data), encoding="utf-8")
+        html_out = ws6.wsb_versatility_html(art)
+    seg = html_out[html_out.find("G.1 End-to-end"):html_out.find("G.1 End-to-end") + 3000]
+    for hdr in ("no_gate F1", "no_gate precision", "no_gate FA",
+                "jepa_utt F1", "jepa_utt precision", "jepa_utt FA"):
+        assert hdr in seg, hdr
+    rows = re.findall(r"<tr[^>]*>.*?</tr>", seg, flags=re.S)
+    data_rows = [r for r in rows if "<td>" in r]
+    assert len(data_rows) == 1
+    assert data_rows[0].count("<td>") == 13, data_rows[0]
+    assert "<td>0.1567±0.0024</td>" in data_rows[0]  # jepa_utt F1/precision
+    assert "<td>0.2635±0.0018</td>" in data_rows[0]  # jepa_utt CER
+    assert "+0.0267" in data_rows[0]  # Δrecall lift
