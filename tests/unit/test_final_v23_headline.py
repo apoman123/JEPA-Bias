@@ -113,6 +113,39 @@ def test_track_tables_render():
     assert "⟨pending⟩" in html_out
 
 
+def test_track_table_rows_have_td_cells():
+    """Regression: every data row wraps all 5 metric cells in <td>.
+
+    _track_table_html previously concatenated bare _hcell() text after the
+    method <td>, rendering the numbers as a stray line above the table with
+    empty cells. Assert structure, not just presence.
+    """
+    import re
+    ws6 = _load_ws6()
+    data = {"main_table": {"jepa": {"en": {"recall": "0.3042±0.0024",
+                                           "f1": "0.2582±0.0021",
+                                           "precision": "0.2572±0.0021",
+                                           "false_accept": "0.0000±0.0000",
+                                           "wer": "0.3586±0.0095"},
+                                   "zh": {"recall": "0.1567±0.0024",
+                                          "f1": "0.1567±0.0024",
+                                          "precision": "0.1567±0.0024",
+                                          "false_accept": "0.0033±0.0000",
+                                          "cer": "0.2635±0.0018"}}}}
+    html_out = ws6.final_main_table_html(data)
+    rows = re.findall(r"<tr[^>]*>.*?</tr>", html_out, flags=re.S)
+    data_rows = [r for r in rows if "<td>" in r]
+    assert len(data_rows) >= 2  # at least one data row per track
+    for row in data_rows:
+        assert row.count("<td>") == 6, row
+        assert row.count("</td>") == 6, row
+        remainder = re.sub(r"<td>.*?</td>", "", row, flags=re.S)
+        assert "±" not in remainder, f"bare numeric text outside <td>: {row}"
+    # filled values land inside cells
+    assert "<td>0.3042±0.0024</td>" in html_out
+    assert "<td>0.2635±0.0018</td>" in html_out
+
+
 def test_zh_fragment_ingestion():
     """Pending markers drop; jepa_utt remaps to the schema 'jepa' row."""
     import json as _json

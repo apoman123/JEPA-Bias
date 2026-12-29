@@ -1580,7 +1580,7 @@ def _track_table_html(data, track: str) -> str:
             continue
         cls = " class='ours-row'" if key == "jepa" else ""
         block = (mt.get(key) or {}).get(track)
-        cells = "".join(_hcell(block, m) for m in
+        cells = "".join(f"<td>{_hcell(block, m)}</td>" for m in
                         ("recall", "f1", "precision", "false_accept", err_key))
         body += f"<tr{cls}><td>{html.escape(label)}</td>{cells}</tr>"
     return head + body + "</table></div>"
