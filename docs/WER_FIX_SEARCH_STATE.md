@@ -41,6 +41,11 @@ precision 0.2054, FA 0.0000, WER 0.1397 (only WER loses).
 (a) top-1 candidate only + first-token-only (inject only the
     highest-disc candidate, first token only), alpha {3.0,4.0}
     -- addresses "which words", highest prior after EN fix.
+    IN FLIGHT (deleg_427a84bb, dispatched 2026-12-29 ~22:16 CST,
+    GPU-wait behind ZH fix). Includes top-1 full-subword control
+    alpha {3.0,4.0} to isolate top-1 vs first-token effects.
+    Verdict: beats alpha=2.25 at matched recall with lower WER?
+    DVPA five-metric sweep?
 (b) two-pass window decode (priority raised):
     decode no_gate first; if gate fires, re-decode with bias
     restricted to a time window around the detected hotword
