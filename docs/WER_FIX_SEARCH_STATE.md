@@ -23,24 +23,37 @@ precision 0.2054, FA 0.0000, WER 0.1397 (only WER loses).
   alpha=2.0 WER +0.078 worse; alpha=4.0 -0.112 but still 0.246.
   REJECTED (not the ZH root cause).
 - first-token-only x alpha {2.25,3.0,4.0} + margin-relative
-  Delta {1.0,2.0} x alpha {3.0,4.0}: IN FLIGHT (deleg_3c2e754d,
-  EN). ZH mirror IN FLIGHT / queued (deleg_e08f4e87).
-  Early EN signals (seed 1): fto_a2.25 recall 0.2000 WER 0.1443
-  (worse than full-subword 0.2058/0.1397); mgn_d1.0_a3.0 recall
-  0.1425 (too restrictive); mgn_d2.0_a3.0 recall 0.2000 WER 0.1442.
-  Await 3-seed verdicts.
+  Delta {1.0,2.0} x alpha {3.0,4.0}: DONE (deleg_3c2e754d,
+  0bbaa0d/e1b7f47, policy_fix_en.json). NEGATIVE, verified:
+  fto_a2.25 recall 0.1992 (below 0.2058) WER 0.1391 (-0.0006);
+  fto_a3.0/a4.0 track full-subword frontier almost exactly;
+  mgn_d2.0 recall 0.1975 WER 0.1397 (identical to full a2.25);
+  mgn_d1.0 recall collapses to 0.1425. Key insight: fragility
+  is caused by boosting the FIRST token itself into a wrong
+  completion, not by continuation subwords; fix must act on
+  WHICH words are injected or post-decode correction, not on
+  subword count / logit closeness. best_fix=none.
+- ZH mirror (first-token-only + margin-relative, alpha {3.0,4.0}):
+  IN FLIGHT (deleg_e08f4e87).
 
-## Queue (next untried, in order)
+## Queue (next untried, re-ordered by EN-fix evidence)
 
-(a) first-token-only x margin-relative combined (alpha {3.0,4.0},
-    Delta {1.0,2.0})
-(b) first-token-only with stronger alpha {3.5,4.0,5.0}
-(c) margin-relative Delta {0.5,1.5} x alpha {4.0,5.0}
-(d) top-1 candidate only + first-token-only, alpha {3.0,4.0}
-(e) alpha decay schedule (high first 3 steps, taper to 0.5x),
-    alpha0 {3.0,4.0}
+(a) top-1 candidate only + first-token-only (inject only the
+    highest-disc candidate, first token only), alpha {3.0,4.0}
+    -- addresses "which words", highest prior after EN fix.
+(b) two-pass window decode (priority raised):
+    decode no_gate first; if gate fires, re-decode with bias
+    restricted to a time window around the detected hotword
+    span (needs span alignment via CTC/attention).
+(c) first-token-only x margin-relative combined (alpha {3.0,4.0},
+    Delta {1.0,2.0}) -- low prior: both components failed alone.
+(d) first-token-only with stronger alpha {3.5,4.0,5.0} -- low
+    prior: fto tracks frontier at 2.25/3.0/4.0.
+(e) margin-relative Delta {0.5,1.5} x alpha {4.0,5.0} -- low
+    prior: Delta=1.0/2.0 already bracketed the behavior.
 (f) per-candidate disc-score weight x first-token-only
-(g) two-pass window decode (last resort)
+(g) alpha decay schedule (high first 3 steps, taper to 0.5x),
+    alpha0 {3.0,4.0}
 
 ## Rules
 
