@@ -5149,11 +5149,11 @@ def wer_root_cause_html(art: Path) -> str:
         cost = r.get("wer_cost_per_recall")
         cost_s = f"{cost:.4f}" if isinstance(cost, (int, float)) else "—"
         cost_rows += (f"<tr><td>{html.escape(name)}</td>"
-                      f"<td>{r.get('delta_recall', ''):+.4f}</td>"
-                      f"<td>{r.get('delta_wer', ''):+.4f}</td>"
+                      f"<td>{float(r.get('delta_recall', 0.0)):+.4f}</td>"
+                      f"<td>{float(r.get('delta_wer', 0.0)):+.4f}</td>"
                       f"<td>{cost_s}</td>"
-                      f"<td>{r.get('d_u_wer', ''):+.4f}</td>"
-                      f"<td>{r.get('d_b_wer', ''):+.4f}</td></tr>")
+                      f"<td>{float(r.get('u_wer_delta', 0.0)):+.4f}</td>"
+                      f"<td>{float(r.get('b_wer_delta', 0.0)):+.4f}</td></tr>")
     return (
         "<h3>WER 退化根因拆解（α 注入強度 × pos/anti × B/U-WER；"
         "probe: experiments/probe_wer_root_cause.py）</h3>"
