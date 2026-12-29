@@ -34,7 +34,14 @@ precision 0.2054, FA 0.0000, WER 0.1397 (only WER loses).
   WHICH words are injected or post-decode correction, not on
   subword count / logit closeness. best_fix=none.
 - ZH mirror (first-token-only + margin-relative, alpha {3.0,4.0}):
-  IN FLIGHT (deleg_e08f4e87).
+  DONE (deleg_e08f4e87, 2066ce8, f1_zh_fix.json). NEGATIVE,
+  verified: fto_a3.0 CER 0.2648 (-0.0018) but recall -0.0075
+  (outside +-0.005); fto_a4.0 recall 0.1892 (within tol) but CER
+  0.2701 > 0.2666; margin configs >=0.015 recall below ref;
+  no alpha=4.0 fix keeps recall >= 0.2033 with CER < 0.2683.
+  Consistent with token granularity: ZH words mostly single-token
+  (1.43 avg), little continuation damage to remove. Primary
+  unchanged (alpha=3.0).
 
 ## Queue (next untried, re-ordered by EN-fix evidence)
 
