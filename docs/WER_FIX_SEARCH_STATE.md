@@ -152,6 +152,24 @@ EN disc_rank (deleg_d52fb5ae): IN FLIGHT (feature
 extraction, expanded-data steer applied: 5800-item pool,
 superset features, list resampling).
 
+## EN disc_rank verdict (deleg_d52fb5ae, 7b399b0)
+
+DONE. Selection did NOT improve: top-1 ~0.00 for ALL configs
+(incl. production head logit-space top-1 0.0050, in-list AUC
+0.5115). Prob-space top-1 0.4700 was a tie artifact (true word
+always index 0; saturated probs tie). Retrained heads improve
+in-list AUC only to 0.63 max (zw_eh h256 LambdaRank); width
+64/256/1024 all flat (capacity NOT the bottleneck); named
+losses (ListNet/ListMLE/top-k/LambdaRank) and cross-encoder
+all ~top-1 0.00. Sanity top-1 decode: recall 0.1175 (no better
+than no_gate). Limitations: features = top-3 windows by
+ORIGINAL disc_logit only (true aligned window may be excluded);
+training pool only 2400 items (first 1000 train + 800 gate +
+anti/nm), not full 5800. Primary unchanged (alpha=2.25).
+Next: expanded-pool retrain (disc_rank_expanded_driver,
+topk=3 superset 200, 20k items) + all-windows (topk>=16)
+follow-up if top-1 stays ~0.
+
 ## Rules
 
 - One experiment at a time on GPU1; never dispatch while another
