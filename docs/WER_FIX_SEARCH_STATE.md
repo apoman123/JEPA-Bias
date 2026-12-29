@@ -48,15 +48,16 @@ precision 0.2054, FA 0.0000, WER 0.1397 (only WER loses).
 (a) top-1 candidate only + first-token-only (inject only the
     highest-disc candidate, first token only), alpha {3.0,4.0}
     -- addresses "which words", highest prior after EN fix.
-    IN FLIGHT (deleg_427a84bb, dispatched 2026-12-29 ~22:16 CST,
-    GPU-wait behind ZH fix). Includes top-1 full-subword control
-    alpha {3.0,4.0} to isolate top-1 vs first-token effects.
-    Verdict: beats alpha=2.25 at matched recall with lower WER?
-    DVPA five-metric sweep?
-(b) two-pass window decode (priority raised):
-    decode no_gate first; if gate fires, re-decode with bias
-    restricted to a time window around the detected hotword
-    span (needs span alignment via CTC/attention).
+    DONE (deleg_427a84bb, 54e6abe, policy_top1_en.json). NEGATIVE,
+    verified: top1_full_a4.0 recall 0.2100 WER 0.1668 (worse than
+    alpha=2.25 0.1397); top1_fto_a4.0 recall 0.2042 WER 0.1652;
+    others below recall floor. Restricting candidate count does
+    not cut WER proportionally -- damage is per-injection, not
+    per-candidate-count. best_top1=none, dvpa_sweep=False.
+(b) two-pass window decode: decode no_gate first; if gate fires,
+    re-decode with bias restricted to a time window around the
+    detected hotword span (needs span alignment via word
+    timestamps from pass 1).
 (c) first-token-only x margin-relative combined (alpha {3.0,4.0},
     Delta {1.0,2.0}) -- low prior: both components failed alone.
 (d) first-token-only with stronger alpha {3.5,4.0,5.0} -- low
