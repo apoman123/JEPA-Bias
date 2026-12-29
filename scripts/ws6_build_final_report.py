@@ -2655,37 +2655,17 @@ def wsd_scaling_html(art: Path) -> str:
                            "notes &#167;1 (cited).</p>")
 
     # ---- H.3 init axis (computed deltas) ---------------------------------
-    init_bits = []
-    if zp and zs:
-        dz = mean_of(zp, "disc_pvr") - mean_of(zs, "disc_pvr")
-        band = (std_of(zp, "disc_pvr") or 0) + (std_of(zs, "disc_pvr") or 0)
-        xchk = ((vp.get("init_interaction_zh_960h_minus_random") or {})
-                .get("s") or {}).get("disc_pvr", {}).get("delta_mean")
-        xchk_s = (f" Artifact cross-check (verdict_partial): "
-                  f"{float(xchk):+.4f}." if isinstance(xchk, (int, float))
-                  else "")
-        init_bits.append(
-            f"<li>ZH S: 960h-init &#8722; random = <b>{dz:+.4f}</b> "
-            f"({_wsd_ms(zs, 'disc_pvr')} &#8594; {_wsd_ms(zp, 'disc_pvr')}; "
-            f"combined &#177;bands {band:.4f} &#8594; "
-            f"{'inside bands (not significant at n=3)' if abs(dz) <= band else 'exceeds combined bands'})."
-            f"{xchk_s}</li>")
-    if ep and es:
-        de = mean_of(ep, "disc_pvr") - mean_of(es, "disc_pvr")
-        band = (std_of(ep, "disc_pvr") or 0) + (std_of(es, "disc_pvr") or 0)
-        init_bits.append(
-            f"<li>EN S (ws4-reuse 960h): &#916; = <b>{de:+.4f}</b> "
-            f"({_wsd_ms(es, 'disc_pvr')} &#8594; {_wsd_ms(ep, 'disc_pvr')}; "
-            f"bands {band:.4f} &#8594; "
-            f"{'inside' if abs(de) <= band else 'exceeds'} combined bands).</li>")
-    def _init_level(tag, rand_g, pre_g):
-        """One init-axis bullet: computed disc delta + side effects."""
+    # Table: one row per size x language, 960h-init vs random-init.
+    def _init_row(tag, rand_g, pre_g, extra=""):
+        """One init-axis table row: computed disc delta + side effects."""
         if not (rand_g and pre_g):
-            return (f"<li>{tag} size-matched 960h init axis: {_WSD_PENDING} "
+            return (f"<tr><td>{tag}</td><td colspan='5'>{_WSD_PENDING} "
                     f"(fill via <code>wsd_scaling_followup.json:init_axis_ml</code> "
-                    f"/ regenerated curves JSON).</li>")
+                    f"/ regenerated curves JSON)</td></tr>")
         d = mean_of(pre_g, "disc_pvr") - mean_of(rand_g, "disc_pvr")
         band = (std_of(pre_g, "disc_pvr") or 0) + (std_of(rand_g, "disc_pvr") or 0)
+        verdict = ("inside bands（n=3 內不顯著）" if abs(d) <= band
+                   else "exceeds bands（超出 bands）")
         side = []
         if mean_of(pre_g, "ece_iso") is not None and mean_of(rand_g, "ece_iso") is not None:
             side.append(f"ECE iso {mean_of(pre_g, 'ece_iso'):.4f} "
@@ -2698,59 +2678,101 @@ def wsd_scaling_html(art: Path) -> str:
         tr = ((rand_g.get("cost") or {}).get("train_seconds") or {}).get("mean")
         if isinstance(ts, (int, float)) and isinstance(tr, (int, float)):
             side.append(f"verifier train {ts:.1f}s vs {tr:.1f}s")
-        return (f"<li>{tag}: 960h-init &#8722; random = <b>{d:+.4f}</b> "
-                f"({_wsd_ms(rand_g, 'disc_pvr')} &#8594; "
-                f"{_wsd_ms(pre_g, 'disc_pvr')}; combined &#177;bands "
-                f"{band:.4f} &#8594; "
-                f"{'inside bands' if abs(d) <= band else 'exceeds combined bands'}"
-                + (f"; " + "; ".join(side) if side else "") + ").</li>")
-    init_bits.append(_init_level("ZH M", zm, zmp))
-    init_bits.append(_init_level("ZH L", zl, zlp))
+        return (f"<tr><td>{tag}</td><td>{_wsd_ms(rand_g, 'disc_pvr')}</td>"
+                f"<td>{_wsd_ms(pre_g, 'disc_pvr')}</td>"
+                f"<td><b>{d:+.4f}</b></td><td>{verdict}</td>"
+                f"<td>{'; '.join(side) if side else extra}</td></tr>")
+
+    init_rows = []
+    if zp and zs:
+        dz = mean_of(zp, "disc_pvr") - mean_of(zs, "disc_pvr")
+        band = (std_of(zp, "disc_pvr") or 0) + (std_of(zs, "disc_pvr") or 0)
+        xchk = ((vp.get("init_interaction_zh_960h_minus_random") or {})
+                .get("s") or {}).get("disc_pvr", {}).get("delta_mean")
+        xchk_s = (f" Artifact cross-check (verdict_partial): "
+                  f"{float(xchk):+.4f}." if isinstance(xchk, (int, float))
+                  else "")
+        init_rows.append(
+            f"<tr><td>ZH S</td><td>{_wsd_ms(zs, 'disc_pvr')}</td>"
+            f"<td>{_wsd_ms(zp, 'disc_pvr')}</td>"
+            f"<td><b>{dz:+.4f}</b></td><td>"
+            f"{'inside bands（n=3 內不顯著）' if abs(dz) <= band else 'exceeds bands（超出 bands）'}</td>"
+            f"<td>{xchk_s.strip()}</td></tr>")
+    if ep and es:
+        de = mean_of(ep, "disc_pvr") - mean_of(es, "disc_pvr")
+        band = (std_of(ep, "disc_pvr") or 0) + (std_of(es, "disc_pvr") or 0)
+        init_rows.append(
+            f"<tr><td>EN S（ws4-reuse 960h）</td><td>{_wsd_ms(es, 'disc_pvr')}</td>"
+            f"<td>{_wsd_ms(ep, 'disc_pvr')}</td>"
+            f"<td><b>{de:+.4f}</b></td><td>"
+            f"{'inside bands（n=3 內不顯著）' if abs(de) <= band else 'exceeds bands（超出 bands）'}</td>"
+            f"<td>960h 預訓練為 EN 資料（跨語言 init）</td></tr>")
+    init_rows.append(_init_row("ZH M", zm, zmp))
+    init_rows.append(_init_row("ZH L", zl, zlp))
+    interaction_note = ""
     if zp and zs and zmp and zm and zlp and zl:
         d_s = mean_of(zp, "disc_pvr") - mean_of(zs, "disc_pvr")
         d_m = mean_of(zmp, "disc_pvr") - mean_of(zm, "disc_pvr")
         d_l = mean_of(zlp, "disc_pvr") - mean_of(zl, "disc_pvr")
-        init_bits.append(
-            f"<li><b>Size&#215;init interaction (computed)</b>: "
-            f"S {d_s:+.4f} &#8594; M {d_m:+.4f} &#8594; L {d_l:+.4f} "
-            f"&#8212; <b>monotone decline</b>; the 960h data does <b>not</b> "
-            f"help more at larger sizes (opposite of the directive's "
-            f"hypothesis; all 3-seed bands overlap &#8212; suggestive, "
-            f"not conclusive at n=3; notes &#167;6.5/&#167;9).</li>")
+        interaction_note = (f"<p class='small'><b>Size&#215;init interaction "
+                            f"（計算）</b>: S {d_s:+.4f} &#8594; M {d_m:+.4f} "
+                            f"&#8594; L {d_l:+.4f} &#8212; <b>單調下降</b>；"
+                            f"960h 資料在較大尺寸幫助較少（與假設相反；"
+                            f"三組 3-seed bands 皆重疊 &#8212; 僅提示性，"
+                            f"n=3 不 conclusive；notes &#167;6.5/&#167;9）。</p>")
     init_html = ("<h3>H.3 Init 軸（960h pretrain &#8212; 尺寸&#215;init"
-                 "interaction)</h3><ul class='small'>"
-                 + "".join(init_bits) + "</ul>")
+                 "interaction）</h3>"
+                 "<p class='small'><b>本節是什麼（init 軸）</b>：在每個編碼器尺寸"
+                 "（S／M／L）下，分別用兩種初始化訓練 verifier——random-init"
+                 "（隨機初始化）與 960h-pretrain-init（先在 960h 音訊上預訓練"
+                 "編碼器再初始化），比較 disc p-v-r（present vs rest 的判別 "
+                 "AUC）。&#916; = 960h-init 減 random-init；判定看 &#916; 是否"
+                 "落在兩組 std 相加的 combined bands 內（落在內 = n=3 內不顯著）。</p>"
+                 "<div class='tblwrap'><table>"
+                 "<tr><th>尺寸／語言</th><th>random-init disc p-v-r</th>"
+                 "<th>960h-init disc p-v-r</th><th>&#916;（960h &#8722; random）</th>"
+                 "<th>判定（combined &#177;bands）</th><th>附註（ECE／sep／訓練時間）</th></tr>"
+                 + "".join(init_rows) + "</table></div>"
+                 + _interp("本表為 H.3 init 軸：同一尺寸下兩種初始化的 disc p-v-r 差。重點：&#916; 隨尺寸 S &#8594; M &#8594; L 單調下降——960h 預訓練在較大尺寸幫助較少，與「資料越充足、越大模型越受益」的假設相反；三組 bands 皆重疊，僅提示性（n=3）。附註欄的 ECE iso／sep cross-TTS／訓練時間是 init 的副作用指標，不影響主判定。")
+                 + interaction_note)
 
     # ---- H.4 robustness (patch1 / Track B / cross-TTS guard) -------------
-    rob_bits = []
+    rob_rows = []
     ps1, ps3 = groups.get("zh|s|random|patch1"), groups.get("zh|s|random|trackA")
     pl1, pl3 = groups.get("zh|l|random|patch1"), groups.get("zh|l|random|trackA")
     if ps1 and ps3:
         d1 = mean_of(ps1, "disc_pvr") - mean_of(ps3, "disc_pvr")
-        rob_bits.append(
-            f"<li><b>patch_frames 3&#8594;1 (D2.5, n=1)</b>: ZH S disc "
-            f"{_wsd_ms(ps1, 'disc_pvr')} vs Track-A {_wsd_ms(ps3, 'disc_pvr')} "
-            f"(&#916; {d1:+.4f} &#8212; {'within bands' if abs(d1) <= (std_of(ps1, 'disc_pvr') or 0) + (std_of(ps3, 'disc_pvr') or 0) else 'outside bands'}); "
-            f"wall time {_wsd_cost(ps1, 'train_seconds')}s vs "
-            f"{_wsd_cost(ps3, 'train_seconds')}s (3&#215; tokens/step improves "
-            f"GPU utilization at batch 8).</li>")
+        rob_rows.append(
+            f"<tr><td>patch_frames 3&#8594;1（D2.5，n=1）</td>"
+            f"<td>{_wsd_ms(ps1, 'disc_pvr')}</td>"
+            f"<td>{_wsd_ms(ps3, 'disc_pvr')}</td>"
+            f"<td>{d1:+.4f}</td>"
+            f"<td>{_wsd_cost(ps1, 'train_seconds')}s vs "
+            f"{_wsd_cost(ps3, 'train_seconds')}s</td>"
+            f"<td>{'within bands' if abs(d1) <= (std_of(ps1, 'disc_pvr') or 0) + (std_of(ps3, 'disc_pvr') or 0) else 'outside bands'}；"
+            f"3&#215; tokens/step 提升 batch 8 GPU 利用率</td></tr>")
     if pl1 and pl3:
         d2 = mean_of(pl1, "disc_pvr") - mean_of(pl3, "disc_pvr")
-        rob_bits.append(
-            f"<li>ZH L patch1: {_wsd_ms(pl1, 'disc_pvr')} vs Track-A "
-            f"{_wsd_ms(pl3, 'disc_pvr')} (&#916; {d2:+.4f}; n=1, single-seed "
-            f"noise caveat); wall {_wsd_cost(pl1, 'train_seconds')}s vs "
-            f"{_wsd_cost(pl3, 'train_seconds')}s.</li>")
+        rob_rows.append(
+            f"<tr><td>patch_frames 3&#8594;1（ZH L，n=1）</td>"
+            f"<td>{_wsd_ms(pl1, 'disc_pvr')}</td>"
+            f"<td>{_wsd_ms(pl3, 'disc_pvr')}</td>"
+            f"<td>{d2:+.4f}</td>"
+            f"<td>{_wsd_cost(pl1, 'train_seconds')}s vs "
+            f"{_wsd_cost(pl3, 'train_seconds')}s</td>"
+            f"<td>n=1 單一 seed 雜訊 caveat</td></tr>")
     tb = followup.get("track_b")
     if tb:
-        for row in tb:
-            rob_bits.append(
-                f"<li><b>Track B</b> {html.escape(str(row.get('group', '')))}: "
-                f"disc {row.get('disc_pvr')} &#8212; "
-                f"{html.escape(str(row.get('note', '')))} (follow-up artifact).</li>")
+        track_b_html = (
+            "<p class='small'><b>Track B</b>（VRAM 飽和 regime）：" +
+            "；".join(
+                f"{html.escape(str(row.get('group', '')))}: disc "
+                f"{row.get('disc_pvr')} &#8212; "
+                f"{html.escape(str(row.get('note', '')))}"
+                for row in tb) + "（follow-up artifact）。</p>")
     else:
-        rob_bits.append(
-            "<li><b>Track B (VRAM-saturating regime)</b> &#8212; cited from "
+        track_b_html = (
+            "<p class='small'><b>Track B (VRAM-saturating regime)</b> &#8212; cited from "
             "<code>docs/WSB_SCALING_NOTES.md</code> &#167;6.3 (not in the "
             "curves JSON): L b512&#215;62 (31,744 samples, 77,376MB = 79% "
             "VRAM) disc p-v-r 0.7663 &#8212; inside the Track-A L band "
@@ -2762,7 +2784,21 @@ def wsd_scaling_html(art: Path) -> str:
             "steps at every level); VRAM saturation is physically "
             "incompatible with the 32k-sample budget at 5-117M params "
             "(notes &#167;3/&#167;7.1) &#8212; the two directives are "
-            "mutually exclusive at this scale, so BOTH regimes are reported.</li>")
+            "mutually exclusive at this scale, so BOTH regimes are reported.</p>")
+    h4_html = (
+        "<h3>H.4 穩健性（patch 解析度／VRAM 機制／"
+        "cross-TTS guard)</h3>"
+        "<p class='small'><b>本節是什麼（穩健性檢查）</b>：驗證 scaling "
+        "結論在訓練細節改變時是否翻轉——patch_frames（編碼器 patch "
+        "解析度）3&#8594;1 與 batch/steps regime（Track A 固定 batch 8 × "
+        "4000 steps vs Track B VRAM 飽和）是否改變 disc p-v-r。n=1 "
+        "僅供參考，不可與 3-seed mean±std 直接比較。</p>"
+        "<div class='tblwrap'><table>"
+        "<tr><th>檢查</th><th>patch1 disc p-v-r</th><th>Track-A disc p-v-r</th>"
+        "<th>&#916;</th><th>wall time</th><th>判讀／caveat</th></tr>"
+        + "".join(rob_rows) + "</table></div>"
+        + _interp("本表為 H.4 patch 解析度穩健性：patch_frames 3&#8594;1（每 patch 涵蓋較少幀、tokens/step 增加 3 倍）後 disc p-v-r 是否仍在 Track-A bands 內。重點：若 &#916; 落在 bands 內，結論對 patch 解析度穩健；n=1 的行僅供參考。下方 Track B 段落補 batch/steps regime 的穩健性（VRAM 飽和 vs 固定 update-count 兩種 regime，verdict 皆穩健）。")
+        + track_b_html)
     # cross-TTS guard pattern (computed from JSON columns)
     seq = [("ZH", zs, zm, zl), ("EN", es, None, el)]
     xt_rows = []
@@ -3060,10 +3096,21 @@ def wsd_scaling_html(art: Path) -> str:
         "<code>wsd_scaling_followup.json</code> design (schema in the "
         "builder comment block) is retained for future cells.</p>")
 
-    return "\n".join([head, banner_html, ladder_table, init_html,
-                      "<h3>H.4 穩健性（patch 解析度／VRAM 機制／"
-                      "cross-TTS guard)</h3><ul class='small'>"
-                      + "".join(rob_bits) + "</ul>" + xt_html,
+    return "\n".join([head,
+                      "<p class='small'><b>scaling ladder（階梯）是什麼</b>："
+                      "本節把編碼器尺寸由小到大排成三階——"
+                      "<b>S（小）</b> d_model 192、4 層、約 5.5M 參數 &#8594; "
+                      "<b>M（中）</b> d_model 384、6 層、約 29M 參數 &#8594; "
+                      "<b>L（大）</b> d_model 768、12 層、約 57M 參數，"
+                      "觀察 disc p-v-r、ECE、harness AUC 等指標隨尺寸如何變化"
+                      "（H.1 表）。<b>init 軸</b>（H.3）：每個尺寸各測 "
+                      "random-init 與 960h-pretrain-init 兩種初始化。"
+                      "<b>成本軸</b>（H.1／H.4b）：訓練時間、VRAM、參數量。"
+                      "本節回答：放大編碼器是否值得、960h 預訓練初始化是否"
+                      "助益、助益是否隨尺寸變化。與 §7 WS4（資料小時軸 "
+                      "9.75h &#8594; 116h &#8594; 960h）軸向不同，不可互比。</p>",
+                      banner_html, ladder_table, init_html,
+                      h4_html + xt_html,
                       pretrain_html,
                       harness_html, scope_html, foot])
 
