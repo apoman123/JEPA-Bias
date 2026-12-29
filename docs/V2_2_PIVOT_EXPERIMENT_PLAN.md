@@ -644,6 +644,24 @@ scope 续跑中（resume point：commit 761c243，見 §3 A5）。
       exchangeability binding；stored-prob censoring（logits wiring deferred）。Source-code
       validity audit in flight（deleg_2d15c90e、5 workstreams）——findings may trigger a
       correction round before paper content selection。
+      ——Correction round 2 完成（Edith、e2e2cab）：Wave 2 re-runs 全部折入（§H：gate2
+      fixed-window re-score ZH −0.0070/EN −0.0003；logit-wired S-fix 0.9832；L-cell 3-seed
+      replication 0.9957±0.0026、Δ vs S-fix +0.0125、strict-rule 全數；init interaction
+      fixed-window S +0.0024 → M +0.0019 → L −0.0017；b1024 OOM 確認；§I.10 final-layer
+      batteries + true voice transfer + seg-grouped + joint e_h + anchor replication 3-seed；
+      §I.9.1/9.4 head-arm refit + voicecal train-fit；§J beta consensus 8.0 + CRC offset +
+      blank unidentifiable）＋~15 個 audit MAJOR 修正（precision→AUC、z_w-necessary、
+      compute-proxy、magnitude-match、holdout-voice decodability、noise-floor proxy、
+      ed-1 layer-4 artifact、anchor replication、random-init scope、early-stop claims、
+      VRAM provenance、d1probe delta artifact-sourced、within_sampling_error_frac 等）。
+      Rebuilt REPORT_V2_FINAL.html 1,873,141 B（pending cells resolved、nan leaks 0、
+      stale phrases 0——pending-cell grep hit = CSS class def only；1 個 speaker-holdout
+      cross-reference 殘留於 §H 敘事、§I.5 本身已修正）。誠實邊界總結 v2：single-seed
+      caveat 已解決（3-seed replication）；item-level gate2 FLAT（disc Δ +0.0008）；
+      L b1024 OOM；L-cell replication ~17h wall；diffuse-nuisance diagnosis（train-fit
+      驗證）；conformal exchangeability binding；stored-prob censoring（logits wiring
+      已完成、harness 預設 logit space）。Final report 為最正確版本——paper content
+      selection 待用戶對齊。
 
 ### 排程（使用者指示 2026-12-28：報告整合先做、follow-up 實驗都做、mid-layer readout 做、
 ### plan 剩餘全做、cron 殺掉）
