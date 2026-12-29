@@ -181,7 +181,7 @@ def test_operating_point_sensitivity_html():
     assert "class='ours-row'" in data_rows[0]  # alpha4 control
     assert "<td>0.1975±0.0020</td>" in html_out
     assert "<td>0.1397±0.0033</td>" in html_out
-    assert "+0.0241" in html_out and "0.198-0.213" in html_out
+    assert "0.0241±0.0033" in html_out and "0.198-0.213" in html_out
     # absent artifact degrades to ""
     assert ws6.final_operating_point_sensitivity_html(None) == ""
     assert ws6.final_operating_point_sensitivity_html({}) == ""
