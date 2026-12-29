@@ -313,7 +313,7 @@ class VerifierModel(nn.Module):
             per_item.append(torch.stack(chunks, dim=0))  # (1+K, W, d)
             span_masks.append(torch.stack(masks, dim=0))  # (1+K, W)
         target_all = torch.stack(per_item, dim=0)  # (B, 1+K, W, d)
-        span_mask_all = torch.stack(span_masks, dim=0)  # (B, 1+K, W)
+        span_mask_all = torch.stack(span_masks, dim=0).to(target_all.device)  # (B, 1+K, W)
         cand_mask = span_mask_all[:, 0, :]  # (B, W) candidate validity
 
         # candidate + control windows are all masked out of the attention

@@ -608,3 +608,20 @@ init runs ~0.5h). ACTUAL: 02:43→11:31 UTC = **8h48m** (pretrain linear
 estimates over-stated ~2.3-5×; harness L-cell was the long pole at 4h17m).
 Results folded into `wsd_scaling_curves.{json,md}` (init axis by size) +
 notes §6.3/§6.5 + plan D1.4/D1.7/D2.2-D2.4/D2.6 annotations.
+
+## 10. Wave-2 re-run (fixed code, logit harness) — 2026-12-28/29
+
+Full record: `docs/FIX_wave2_harness.md`. Gate2 re-scored for all 30
+checkpoints with fixed per-item windows: ZH disc AUC moves ≈ −0.007
+(pre-fix batch-min truncation inflated it), EN ≈ flat; disc L−S Δ
++0.0008 (unchanged). Harness wired to `disc_logit` (strict 1% FPR
+rule feasible, no rank-fallback overshoot). S-cell (wsdS1-fix):
+jepa_utt_n100 AUC 0.9832 (was 0.9709). L-cell 3-seed replication
+(wsdL1-s21/s22/s23): jepa_utt_n100 AUC **0.9957 ± 0.0026**,
+FPR@95TPR 0.0217, ECE iso 0.0223 — Δ vs S-fix +0.0125.
+**Verdict HOLDS via the harness OR-branch, now replicated across
+3 seeds** (single-seed caveat resolved for the harness branch;
+disc-level criteria still flat). L b1024 pretrain probe OOM-confirmed
+(88.9 GiB in use, +1.76 GiB allocation failed; b512 remains the
+feasible L batch). Regenerated `wsd_scaling_curves.{json,md}` with
+`--harness-tag-s wsdS1-fix --harness-tag-l wsdL1-s21`.

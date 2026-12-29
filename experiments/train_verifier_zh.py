@@ -233,7 +233,7 @@ def main() -> int:
         v = scoring.score_gate_set(
             model, gate_waves, gate_items, frontend, phoneme_vocab, char_vocab,
             zh_lang.zh_g2p, control_windows=vcfg.control_windows,
-            batch_size=16, seed=11, ms_per_phoneme=ZH_MS_PER_SYLLABLE,
+            batch_size=64, seed=11, ms_per_phoneme=ZH_MS_PER_SYLLABLE,
         )
     log(f"zh gate scoring done in {t.elapsed:.1f}s")
     labels = v["labels"]

@@ -273,6 +273,7 @@ def build_ctx_zh(args: argparse.Namespace, need_model: bool = True,
         "asr": asr, "ckpt_dir": str(ckpt_dir), "tag": args.tag,
         "gate_waves": gate_waves, "gate_items": gate_items,
         "cal_waves": cal_waves, "cal_items": cal_items, "nm_cal": nm_cal,
+        "disc_space": getattr(args, "disc_space", "logit"),
     }
 
 
@@ -388,6 +389,7 @@ def get_e2e_scores_zh(seed: int, n_bias: int, set_name: str,
         ctx["model"], waves, lists, nm_map, ctx["frontend"],
         ctx["phoneme_vocab"], ctx["char_vocab"], ctx["g2p"], seed_base=seed + 31,
         ms_per_phoneme=ZH_MS_PER_SYLLABLE,
+        disc_space=ctx.get("disc_space", "logit"),
     )
     car = rpe.car_scores_sliding(
         waves, lists, ctx["templates"], ctx["frontend"], ctx["g2p"],
@@ -465,6 +467,7 @@ def cal_single_zh(ctx: dict) -> dict:
         ctx["model"], ctx["cal_waves"], cal_words, ctx["nm_cal"],
         ctx["frontend"], ctx["phoneme_vocab"], ctx["char_vocab"], ctx["g2p"],
         seed_base=501, ms_per_phoneme=ZH_MS_PER_SYLLABLE,
+        disc_space=ctx.get("disc_space", "logit"),
     )
     car = rpe.car_scores_sliding(
         ctx["cal_waves"], cal_words, ctx["templates"], ctx["frontend"],
@@ -530,6 +533,7 @@ def score_calibration_zh(ctx: dict, n_cand: int) -> dict:
         ctx["model"], waves, cand_words, ctx["nm_cal"], ctx["frontend"],
         ctx["phoneme_vocab"], ctx["char_vocab"], ctx["g2p"],
         seed_base=901 + n_cand, ms_per_phoneme=ZH_MS_PER_SYLLABLE,
+        disc_space=ctx.get("disc_space", "logit"),
     )
     car = rpe.car_scores_sliding(
         waves, cand_words, ctx["templates"], ctx["frontend"], ctx["g2p"],
@@ -590,6 +594,7 @@ def hybrid_zh(ctx: dict) -> dict:
         ctx["model"], ctx["cal_waves"], cand_words, ctx["nm_cal"],
         ctx["frontend"], ctx["phoneme_vocab"], ctx["char_vocab"], ctx["g2p"],
         seed_base=901, ms_per_phoneme=ZH_MS_PER_SYLLABLE,
+        disc_space=ctx.get("disc_space", "logit"),
     )
     car = rpe.car_scores_sliding(
         ctx["cal_waves"], cand_words, ctx["templates"], ctx["frontend"],
@@ -1102,13 +1107,15 @@ def stage_verify(args: argparse.Namespace) -> int:
         ctx["model"], ctx["pos_waves"][:5], bias_pos[:5], nm_map,
         ctx["frontend"], ctx["phoneme_vocab"], ctx["char_vocab"], ctx["g2p"],
         seed_base=SEEDS_DEFAULT[0] + 31, ms_per_phoneme=ZH_MS_PER_SYLLABLE,
+        disc_space=ctx.get("disc_space", "logit"),
     )
     s2, _ = rpe.score_words_sliding(
         ctx["model"], ctx["pos_waves"][:5], bias_pos[:5], nm_map,
         ctx["frontend"], ctx["phoneme_vocab"], ctx["char_vocab"], ctx["g2p"],
         seed_base=SEEDS_DEFAULT[0] + 31, ms_per_phoneme=ZH_MS_PER_SYLLABLE,
+        disc_space=ctx.get("disc_space", "logit"),
     )
-    range_ok = all(0.0 <= float(v[0]) <= 1.0 for v in s1 if len(v))
+    range_ok = all(0.0 <= float(v[0]) <= 1.0 for v in s1 if len(v)) if ctx.get("disc_space", "logit") == "prob" else all(np.isfinite(float(v[0])) for v in s1 if len(v))
     det_ok = all(np.array_equal(np.asarray(a), np.asarray(b))
                  for a, b in zip(s1, s2) if len(a) and len(b))
     checks["modea_checkpoint"] = {
@@ -1730,6 +1737,8 @@ def main() -> int:
     parser.add_argument("--limit-anti", type=int, default=None)
     parser.add_argument("--tag", default="v2zh")
     parser.add_argument("--no-cache", action="store_true")
+    parser.add_argument("--disc-space", default="logit", choices=["logit", "prob"],
+                        help="disc-head score space for harness gates: logit (pre-saturation, exact FPR control) or prob (legacy saturated)")
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
 

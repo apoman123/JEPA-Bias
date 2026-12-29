@@ -507,6 +507,12 @@ def score_utterance_sliding(
     disc_all: list[list[float]] | None = (
         [[] for _ in words] if getattr(model, "disc_head", None) is not None else None
     )
+    # Pre-saturation disc logits (atomless): prob-space max-pooling ties at
+    # float32 1.0 for logits >= ~16.6, breaking exact FPR control. Logit
+    # max-pooling is the production harness statistic (Wave-2 F-5 fix).
+    disc_logit_all: list[list[float]] | None = (
+        [[] for _ in words] if getattr(model, "disc_head", None) is not None else None
+    )
     device = mel.device
     word_index = {w: i for i, w in enumerate(words)}
     for b in range(0, len(specs), batch_size):
@@ -527,6 +533,9 @@ def score_utterance_sliding(
             )
             has_disc = disc_all is not None and "disc_prob" in out
             disc_vals = out["disc_prob"].tolist() if has_disc else None
+            disc_logit_vals = (
+                out["disc_logit"].tolist() if has_disc and "disc_logit" in out else None
+            )
             for k, ((w, _n, _s, _e), v, ra) in enumerate(
                 zip(chunk, out["s"].tolist(), out["r_a_raw"].tolist())
             ):
@@ -535,6 +544,8 @@ def score_utterance_sliding(
                 r_a_all[i].append(-float(ra))
                 if has_disc:
                     disc_all[i].append(float(disc_vals[k]))
+                    if disc_logit_vals is not None:
+                        disc_logit_all[i].append(float(disc_logit_vals[k]))
         except (ValueError, RuntimeError):
             # Degenerate window(s) in this chunk (e.g. candidate + controls
             # mask the whole utterance on a short clip, or a window exceeds
@@ -561,6 +572,8 @@ def score_utterance_sliding(
                     r_a_all[i].append(-float(out1["r_a_raw"][0]))
                     if disc_all is not None and "disc_prob" in out1:
                         disc_all[i].append(float(out1["disc_prob"][0]))
+                        if "disc_logit" in out1:
+                            disc_logit_all[i].append(float(out1["disc_logit"][0]))
                 except (ValueError, RuntimeError):
                     pass
     s_max = np.asarray([max(vals) if vals else 0.0 for vals in s_all])
@@ -572,10 +585,16 @@ def score_utterance_sliding(
         if disc_all is not None
         else None
     )
+    disc_logit_max = (
+        np.asarray([max(vals) if vals else -10.0 for vals in disc_logit_all])
+        if disc_logit_all is not None
+        else None
+    )
     return {
         "s_max": s_max,
         "r_a_max": r_a_max,
         "disc_max": disc_max,
+        "disc_logit_max": disc_logit_max,
         "s_all": s_all,
         "win_lens": win_lens,
         "word_windows": word_windows,

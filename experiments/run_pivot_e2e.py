@@ -241,6 +241,7 @@ def score_words_sliding(
     control_windows: int = 8,
     batch_size: int = 128,
     ms_per_phoneme: tuple | None = None,
+    disc_space: str = "prob",
 ) -> tuple[list[np.ndarray], list[np.ndarray]]:
     """Sliding-window disc-head + Mode-A scores for every candidate word.
 
@@ -258,6 +259,10 @@ def score_words_sliding(
         batch_size: Scoring batch size.
         ms_per_phoneme: Window-duration prior; None = scoring default
             (EN phoneme scale). WS3 zh passes the Mandarin syllable range.
+    disc_space: "logit" (default for the zh harness) returns the
+        pre-saturation disc_logit max-pool; "prob" returns the legacy
+        saturated disc_prob max-pool (kept for comparison). Falls back to
+        disc_prob when the model emits no logits.
 
     Returns:
         Tuple (disc_scores, ra_scores): ragged lists of per-item np arrays
@@ -281,6 +286,8 @@ def score_words_sliding(
             seed=seed_base + i, **kwargs,
         )
         disc = res["disc_max"]
+        if disc_space == "logit" and res.get("disc_logit_max") is not None:
+            disc = res["disc_logit_max"]
         disc_out.append(np.asarray(disc if disc is not None else res["r_a_max"]))
         ra_out.append(np.asarray(res["r_a_max"]))
     return disc_out, ra_out

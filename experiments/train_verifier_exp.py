@@ -431,7 +431,7 @@ def main() -> int:
     with common.Timer() as t:
         v = scoring.score_gate_set(
             model, gate_waves, gate_items, frontend, phoneme_vocab, char_vocab,
-            g2p, control_windows=vcfg.control_windows, batch_size=16, seed=11,
+            g2p, control_windows=vcfg.control_windows, batch_size=64, seed=11,
         )
     log(f"gate scoring done in {t.elapsed:.1f}s")
     labels = v["labels"]

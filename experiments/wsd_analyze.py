@@ -258,7 +258,7 @@ def load_d1probe(base: Path | None = None) -> dict:
             "delta": None, "sources": found, "status": "uncomputed"}
 
 
-def verdict(groups: dict) -> dict:
+def verdict(groups: dict, tag_s: str = "wsdS1-fix", tag_l: str = "wsdL1-s21") -> dict:
     """Apply the pre-registered D1.5 criteria to ZH L vs ZH S (Track A).
 
     Args:
@@ -299,7 +299,7 @@ def verdict(groups: dict) -> dict:
         d_modea and d_modea["delta_mean"] >= -0.01)
     calls["ece_iso_L_lt_0.05"] = bool(ece_l is not None and ece_l < 0.05)
     # harness criterion (D1.4c cells, fresh-tag re-scores): jepa_utt_n100 AUC
-    h = load_harness()
+    h = load_harness(tag_s, tag_l)
     h_auc_s = h["n100_auc"].get("S")
     h_auc_l = h["n100_auc"].get("L")
     h_delta = (round(h_auc_l - h_auc_s, 4)
@@ -356,10 +356,12 @@ def main() -> int:
                         default=str(OUT_DIR / "wsd_scaling_curves.json"))
     parser.add_argument("--output-md", type=str,
                         default=str(OUT_DIR / "wsd_scaling_curves.md"))
+    parser.add_argument("--harness-tag-s", default="wsdS1-fix")
+    parser.add_argument("--harness-tag-l", default="wsdL1-s21")
     args = parser.parse_args()
 
     groups = collect()
-    v = verdict(groups)
+    v = verdict(groups, tag_s=args.harness_tag_s, tag_l=args.harness_tag_l)
     payload = {"groups": groups, "verdict_partial": v}
     common.write_json(args.output_json, payload)
 
