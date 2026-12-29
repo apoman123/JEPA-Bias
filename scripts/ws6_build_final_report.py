@@ -1586,18 +1586,96 @@ def _track_table_html(data, track: str) -> str:
     return head + body + "</table></div>"
 
 
-def final_main_table_html(data) -> str:
+def final_operating_point_sensitivity_html(sens) -> str:
+    """Render the EN operating-point sensitivity table (injection policy only).
+
+    Args:
+        sens: Parsed ``v2_phase4_ablations/
+            f1_operating_point_sensitivity.json`` (or None when absent).
+
+    Returns:
+        HTML: a small table of JEPA-Bias policies at N=100 (same gate,
+        thresholds, bias lists and seeds as the F.1a primary row; only
+        alpha_gate or the disc top-K restriction varies) + a reading note.
+        "" when absent. All quantitative claims in the note are injected
+        from the parsed artifact.
+    """
+    if not sens or not sens.get("policies"):
+        return ""
+    policies = sens["policies"]
+
+    def _mean(cell) -> float | None:
+        """Mean of a 'mean±std' cell string; None when unparseable."""
+        try:
+            return float(str(cell).split("±")[0])
+        except (TypeError, ValueError):
+            return None
+
+    alt = [p for p in policies if p.get("key") != "alpha4"]
+    reg_bits = ", ".join(
+        f"{p.get('label', p.get('key'))} "
+        f"{p.get('ower_regression_vs_no_gate', '?')}" for p in alt)
+    recalls = [_mean(p.get("cells", {}).get("recall")) for p in alt]
+    rec_range = (f"{min(r for r in recalls if r is not None):.3f}-"
+                 f"{max(r for r in recalls if r is not None):.3f}"
+                 if recalls and any(r is not None for r in recalls) else "?")
+    head = ("<h3>F.1a operating-point sensitivity — injection policy only "
+            "(same gate, N=100, 3 seeds)</h3>"
+            "<p class='small'>Only the injection policy varies: alpha_gate "
+            "(full-list logits fusion) or disc top-K restriction when the "
+            "utt gate fires. Gate, thresholds (deploy FPR 1%), bias lists "
+            "and seeds are identical to the F.1a primary row; the alpha=4.0 "
+            "control reproduces F.1a exactly. Source: "
+            "<code>outputs/experiments/v2_phase4_ablations/"
+            "policy_{alpha,topk}_results.json</code> (Dec-23 GPU runs), "
+            "precision by the same exact per-item inversion as F.1a.</p>"
+            "<div class='tblwrap'><table><tr><th>policy</th><th>recall</th>"
+            "<th>F1</th><th>precision</th><th>false-accept</th>"
+            "<th>overall WER</th><th>u_wer</th><th>b_wer</th>"
+            "<th>WER regression vs no_gate</th></tr>")
+    body = ""
+    for p in policies:
+        c = p.get("cells", {})
+        cls = " class='ours-row'" if p.get("key") == "alpha4" else ""
+        body += (f"<tr{cls}><td>{html.escape(str(p.get('label', '')))}</td>"
+                 f"<td>{_hcell(c, 'recall')}</td><td>{_hcell(c, 'f1')}</td>"
+                 f"<td>{_hcell(c, 'precision')}</td>"
+                 f"<td>{_hcell(c, 'false_accept')}</td>"
+                 f"<td>{_hcell(c, 'wer')}</td><td>{_hcell(c, 'u_wer')}</td>"
+                 f"<td>{_hcell(c, 'b_wer')}</td>"
+                 f"<td>{_hcell(p, 'ower_regression_vs_no_gate')}</td></tr>")
+    return (head + body + "</table></div>"
+            "<p class='small'><b>Reading (honest)</b>: the alpha=4.0 "
+            "full-list point maximizes recall but its WER regression "
+            f"({(policies[0].get('ower_regression_vs_no_gate', '?') if policies else '?')}) "
+            "exceeds the pre-registered ≤0.2 tolerance — the cost is "
+            "U-WER (unbiased words), while b_wer improves. "
+            f"{reg_bits} recover the ≤0.2 tolerance at a recall ceiling of "
+            f"{rec_range}. No single policy beats both always_boost on "
+            "recall (the ungated ceiling) and no_gate on overall WER "
+            "(any injection perturbs unbiased words) — the frontier, not "
+            "a free lunch.</p>")
+
+
+def final_main_table_html(data, sensitivity=None) -> str:
     """Render the two track-grouped main results tables (EN track + ZH track).
 
     Args:
         data: Parsed headline artifact dict, or None for the placeholder
             template.
+        sensitivity: Optional parsed operating-point sensitivity artifact;
+            when present, its table renders between the EN and ZH tracks.
 
     Returns:
-        HTML: EN track table followed by the ZH track table (see
-        :func:`_track_table_html`).
+        HTML: EN track table, optional sensitivity table, ZH track table
+        (see :func:`_track_table_html`).
     """
-    return "\n".join(_track_table_html(data, t) for t in ("en", "zh"))
+    parts = [_track_table_html(data, "en")]
+    sens_html = final_operating_point_sensitivity_html(sensitivity)
+    if sens_html:
+        parts.append(sens_html)
+    parts.append(_track_table_html(data, "zh"))
+    return "\n".join(parts)
 
 
 def final_headtohead_html(data) -> str:
@@ -1656,6 +1734,14 @@ def final_headline_html(art: Path) -> str:
         instructions. Placeholder-only when the artifact is absent.
     """
     data, src = load_final_headline(art)
+    sens_path = (art / "v2_phase4_ablations"
+                 / "f1_operating_point_sensitivity.json")
+    sensitivity = None
+    if sens_path.exists():
+        try:
+            sensitivity = json.loads(sens_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{sens_path}: invalid JSON ({exc})") from exc
     if data is not None:
         meta = data.get("meta", {})
         bits = []
@@ -1718,7 +1804,7 @@ def final_headline_html(art: Path) -> str:
         "= the WS2 Tier-1 arm; utt variant in §7.6), faithful baselines, "
         "ours (JEPA-Bias utt-level calibrated gate = primary config, green "
         "highlight; word variant in §7).</p>",
-        final_main_table_html(data),
+        final_main_table_html(data, sensitivity),
         "<p class='small'><b>Row sources</b> — EN track: "
         "<code>v2_core</code> (no_gate / always_boost / car_style / jepa), "
         "<code>ws2</code> (dvpa_en), <code>afgbias_en</code> (afg_en), "

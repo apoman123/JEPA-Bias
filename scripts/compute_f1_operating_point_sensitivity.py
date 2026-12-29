@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Compute F.1-format operating-point sensitivity cells from Phase-4 results.
+
+Reads ``outputs/experiments/v2_phase4_ablations/{policy_alpha_results,
+policy_topk_results}.json`` (Dec-23 GPU runs: jepa_utt_gate at N=100,
+3 protocol seeds, same gate/thresholds/bias lists as the F.1a primary
+alpha=4.0 row) and derives mean±std cells (recall / F1 / precision /
+false_accept / WER + u_wer / b_wer / WER regression vs no_gate) per
+injection policy: alpha=2.0 (full-list), disc top-K 10, disc top-K 30,
+with alpha=4.0 kept as control. Precision uses the same exact per-item
+inversion as :mod:`final_v23_fill_headline` (the runners store per-item
+recall/f1 but never exported precision).
+
+Only the injection policy varies between policies; gate_tpr_true is
+identical across alpha values in the source artifacts (verified at
+runtime: the control block must reproduce the F.1a alpha=4.0 cells).
+
+Usage (server, CPU only):
+    python3 scripts/compute_f1_operating_point_sensitivity.py \\
+        --artifacts-dir outputs/experiments
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from final_v23_fill_headline import _mean_std, derive_precision_from_items
+
+SEEDS = (20261221, 20261222, 20261223)
+POLICIES = (
+    ("alpha4", "alpha", "4.0", "JEPA-Bias @ alpha=4.0 (primary, F.1a)"),
+    ("alpha2", "alpha", "2.0", "JEPA-Bias @ alpha=2.0 (full-list)"),
+    ("topk10", "topk", "10", "JEPA-Bias @ disc top-K 10"),
+    ("topk30", "topk", "30", "JEPA-Bias @ disc top-K 30"),
+)
+
+
+def _block_cells(block: dict) -> dict:
+    """Aggregate one seed's block into per-seed cell values.
+
+    Args:
+        block: One seed's evaluate_block dict (policy_alpha / policy_topk
+            results JSON, or the cached v2 block for the control).
+
+    Returns:
+        Dict metric -> float (recall/f1/precision/false_accept/wer/u_wer/b_wer).
+
+    Raises:
+        ValueError: On per-item/aggregate disagreement.
+    """
+    pi = block.get("per_item") or {}
+    if "recall" not in pi or "f1" not in pi:
+        raise ValueError("per_item recall/f1 arrays missing")
+    precs = derive_precision_from_items(pi["recall"], pi["f1"])
+    macro_r = statistics.fmean(float(x) for x in pi["recall"])
+    if abs(macro_r - float(block["hotword_recall"])) > 1e-3:
+        raise ValueError(
+            f"per-item recall mean {macro_r:.6f} != stored {block['hotword_recall']}")
+    return {
+        "recall": float(block["hotword_recall"]),
+        "f1": float(block["hotword_f1"]),
+        "precision": statistics.fmean(precs),
+        "false_accept": float(block["anti_false_accept"]),
+        "wer": float(block["overall_wer"]),
+        "u_wer": float(block["u_wer"]),
+        "b_wer": float(block["b_wer"]),
+    }
+
+
+def _policy_cells(results: dict, cfg_key: str) -> dict:
+    """Aggregate one policy over the 3 protocol seeds into mean±std cells.
+
+    Args:
+        results: Loaded policy_alpha_results / policy_topk_results JSON.
+        cfg_key: Config key inside ``results["seeds"][seed]`` ("2.0" / "10").
+
+    Returns:
+        Dict metric -> "mean±std" cell string.
+
+    Raises:
+        KeyError: When a seed/config is missing from the artifact.
+    """
+    per_metric: dict[str, list[float]] = {}
+    for seed in SEEDS:
+        vals = _block_cells(results["seeds"][str(seed)][cfg_key])
+        for k, v in vals.items():
+            per_metric.setdefault(k, []).append(v)
+    return {k: _mean_std(v) for k, v in per_metric.items()}
+
+
+def _no_gate_wers(art: Path) -> list[float]:
+    """Return per-seed no_gate overall_wer at N=100 from the v2 core results.
+
+    Args:
+        art: Artifacts directory (contains v2_core/).
+
+    Returns:
+        Per-seed overall_wer floats (seed order: SEEDS).
+    """
+    d = json.loads((art / "v2_core" / "v2_results__v2.json")
+                   .read_text(encoding="utf-8"))
+    return [float(d["seeds"][str(s)]["100"]["no_gate"]["overall_wer"])
+            for s in SEEDS]
+
+
+def build(art: Path) -> dict:
+    """Build the operating-point sensitivity artifact dict.
+
+    Args:
+        art: Artifacts directory (contains v2_phase4_ablations/ + v2_core/).
+
+    Returns:
+        Dict with meta + policies (control first), each carrying F.1-format
+        cells and the WER regression vs no_gate.
+
+    Raises:
+        KeyError: When a required artifact file/key is missing.
+    """
+    alpha_results = json.loads(
+        (art / "v2_phase4_ablations" / "policy_alpha_results.json")
+        .read_text(encoding="utf-8"))
+    topk_results = json.loads(
+        (art / "v2_phase4_ablations" / "policy_topk_results.json")
+        .read_text(encoding="utf-8"))
+    ng_wers = _no_gate_wers(art)
+    ng_mean = statistics.fmean(ng_wers)
+
+    policies = []
+    for key, kind, cfg, label in POLICIES:
+        src = alpha_results if kind == "alpha" else topk_results
+        cells = _policy_cells(src, cfg)
+        # Paired-by-seed regression of overall_wer vs no_gate.
+        per_seed_wer = [_block_cells(src["seeds"][str(s)][cfg])["wer"]
+                        for s in SEEDS]
+        reg = _mean_std([w - ng for w, ng in zip(per_seed_wer, ng_wers)])
+        policies.append({
+            "key": key,
+            "label": label,
+            "policy": kind,
+            "value": float(cfg),
+            "cells": cells,
+            "ower_regression_vs_no_gate": reg,
+            "no_gate_wer_mean": round(ng_mean, 4),
+        })
+    return {
+        "meta": {
+            "source": ("v2_phase4_ablations/policy_alpha_results.json + "
+                       "policy_topk_results.json (Dec-23 GPU runs)"),
+            "n_bias": 100,
+            "seeds": "20261221-22-23 (3 protocol seeds)",
+            "gate": ("jepa_utt_gate, deploy target FPR 1% "
+                     "(identical gate/thresholds/bias lists as the F.1a "
+                     "alpha=4.0 primary row; only the injection policy "
+                     "varies)"),
+            "control": ("alpha4 block must reproduce the F.1a primary "
+                        "cells: recall 0.3042±0.0024, f1 0.2582±0.0021, "
+                        "precision 0.2572, wer 0.3586±0.0095"),
+        },
+        "policies": policies,
+    }
+
+
+def main() -> int:
+    """CLI entry: build and write the sensitivity artifact.
+
+    Returns:
+        0 on success.
+    """
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--artifacts-dir", required=True, type=Path)
+    ap.add_argument("--out", type=Path, default=None,
+                    help="default: <artifacts-dir>/v2_phase4_ablations/"
+                         "f1_operating_point_sensitivity.json")
+    args = ap.parse_args()
+    out = args.out or (args.artifacts_dir / "v2_phase4_ablations"
+                       / "f1_operating_point_sensitivity.json")
+    data = build(args.artifacts_dir)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                   encoding="utf-8")
+    print(f"wrote {out}")
+    for p in data["policies"]:
+        c = p["cells"]
+        print(f"  {p['label']}: recall={c['recall']} p={c['precision']} "
+              f"fa={c['false_accept']} wer={c['wer']} "
+              f"u_wer={c['u_wer']} b_wer={c['b_wer']} "
+              f"reg={p['ower_regression_vs_no_gate']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

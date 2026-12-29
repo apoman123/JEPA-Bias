@@ -146,6 +146,61 @@ def test_track_table_rows_have_td_cells():
     assert "<td>0.2635±0.0018</td>" in html_out
 
 
+def _sens_fixture():
+    """Minimal sensitivity artifact: alpha4 control + alpha2 + topk10."""
+    def pol(key, label, recall, wer, reg):
+        return {
+            "key": key, "label": label,
+            "cells": {"recall": recall, "f1": "0.1967±0.0031",
+                      "precision": "0.1967±0.0031", "false_accept": "0.0000±0.0000",
+                      "wer": wer, "u_wer": "0.2311±0.0112", "b_wer": "0.8275±0.0020"},
+            "ower_regression_vs_no_gate": reg,
+        }
+    return {"policies": [
+        pol("alpha4", "JEPA-Bias @ alpha=4.0 (primary, F.1a)",
+            "0.3042±0.0024", "0.3586±0.0095", "0.2430±0.0095"),
+        pol("alpha2", "JEPA-Bias @ alpha=2.0 (full-list)",
+            "0.1975±0.0020", "0.1397±0.0033", "0.0241±0.0033"),
+        pol("topk10", "JEPA-Bias @ disc top-K 10",
+            "0.2133±0.0072", "0.1755±0.0123", "0.0599±0.0123"),
+    ]}
+
+
+def test_operating_point_sensitivity_html():
+    """Sensitivity table: 9 <td> per row, control highlighted, note injected."""
+    import re
+    ws6 = _load_ws6()
+    html_out = ws6.final_operating_point_sensitivity_html(_sens_fixture())
+    assert "F.1a operating-point sensitivity" in html_out
+    rows = re.findall(r"<tr[^>]*>.*?</tr>", html_out, flags=re.S)
+    data_rows = [r for r in rows if "<td>" in r]
+    assert len(data_rows) == 3
+    for row in data_rows:
+        assert row.count("<td>") == 9, row
+        assert row.count("</td>") == 9, row
+    assert "class='ours-row'" in data_rows[0]  # alpha4 control
+    assert "<td>0.1975±0.0020</td>" in html_out
+    assert "<td>0.1397±0.0033</td>" in html_out
+    assert "+0.0241" in html_out and "0.198-0.213" in html_out
+    # absent artifact degrades to ""
+    assert ws6.final_operating_point_sensitivity_html(None) == ""
+    assert ws6.final_operating_point_sensitivity_html({}) == ""
+
+
+def test_main_table_inserts_sensitivity_between_tracks():
+    """Sensitivity renders between F.1a (EN) and F.1b (ZH) when provided."""
+    ws6 = _load_ws6()
+    data = {"main_table": {"jepa": {"en": {"recall": "0.3042±0.0024"},
+                                    "zh": {"recall": "0.1567±0.0024"}}}}
+    html_out = ws6.final_main_table_html(data, _sens_fixture())
+    i_en = html_out.find("F.1a EN track")
+    i_sens = html_out.find("operating-point sensitivity")
+    i_zh = html_out.find("F.1b ZH track")
+    assert 0 <= i_en < i_sens < i_zh
+    # without sensitivity, only the two track tables render
+    assert "operating-point sensitivity" not in ws6.final_main_table_html(data)
+
+
 def test_zh_fragment_ingestion():
     """Pending markers drop; jepa_utt remaps to the schema 'jepa' row."""
     import json as _json
