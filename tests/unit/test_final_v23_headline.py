@@ -434,7 +434,7 @@ def test_g1_table_renders_f1_precision_and_fa():
 def test_en_jepa_primary_is_alpha3():
     """EN primary = alpha x top-K refinement best point (alpha=3.0)."""
     import final_v23_fill_headline as fill
-    assert ("jepa", "phase4_alpha", "3.0") in fill.EN_SOURCES
+    assert ("jepa", "phase4_refine", "full_list_a3.0") in fill.EN_SOURCES
 
 
 def test_en_cell_phase4_alpha_deployable_point():

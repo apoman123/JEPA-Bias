@@ -51,7 +51,7 @@ EN_SOURCES = (
     ("afg_en", "afgen", "afgbias_en"),
     ("dvpa_en", "ws2", "dvpa_conf_gate"),
     ("tcpogen_en", "tcpogen", "tcpogen_en"),
-    ("jepa", "phase4_alpha", "3.0"),
+    ("jepa", "phase4_refine", "full_list_a3.0"),
 )
 
 METRIC_KEYS = ("recall", "f1", "precision", "false_accept", "wer")
@@ -178,6 +178,11 @@ def load_arm_block(art: Path, source: str, seed: int, n_key: str,
             p = (art / "v2_phase4_ablations" / "policy_alpha_results.json")
             d = json.loads(p.read_text(encoding="utf-8"))
             return d["seeds"][str(seed)][arm]
+        if source == "phase4_refine":
+            p = (art / "v2_phase4_ablations" / "policy_refine_en.json")
+            d = json.loads(p.read_text(encoding="utf-8"))
+            point = next(q for q in d["points"] if q["point_id"] == arm)
+            return point["per_seed"][str(seed)]
     except (OSError, KeyError) as exc:
         raise ValueError(f"{source}/{arm} seed={seed} n={n_key}: {exc}") from exc
     raise ValueError(f"unknown source: {source}")
@@ -211,6 +216,11 @@ def en_cell(art: Path, source: str, arm: str):
         per_metric["f1"].append(float(b["hotword_f1"]))
         per_metric["false_accept"].append(float(b["anti_false_accept"]))
         per_metric["wer"].append(float(b["overall_wer"]))
+        if source == "phase4_refine":
+            # Refinement-search blocks store aggregates only (empty
+            # per_item); precision is taken from the stored aggregate.
+            per_metric["precision"].append(float(b["hotword_precision"]))
+            continue
         pi = b.get("per_item") or {}
         if "recall" not in pi or "f1" not in pi:
             raise ValueError(f"{source}/{arm} seed={seed}: per_item "
