@@ -485,6 +485,12 @@ def _zh_sweep_fixture():
          "afg_verdict": {"win": True, "per_metric": {
              "recall": "win", "f1": "win", "precision": "win",
              "false_accept": "win", "cer": "win"}}},
+        {"point_id": "full_list_fpr0.01_a3",
+         "point": {"policy": "full_list", "fpr": 0.01, "alpha": 3.0, "K": None},
+         "aggregate": agg(0.1933, 0.1931, 0.1929, 0.0033, 0.2666),
+         "afg_verdict": {"win": True, "per_metric": {
+             "recall": "win", "f1": "win", "precision": "win",
+             "false_accept": "win", "cer": "win"}}},
     ]}
 
 
@@ -503,19 +509,19 @@ def test_zh_policy_sensitivity_html():
     assert "F.1b 操作點敏感度" in html_out
     rows = re.findall(r"<tr[^>]*>.*?</tr>", html_out, flags=re.S)
     data_rows = [r for r in rows if "<td>" in r]
-    assert len(data_rows) == 2
+    assert len(data_rows) == 3
     for row in data_rows:
         assert row.count("<td>") == 10, row
-    assert "class='ours-row'" in data_rows[1]  # a2.0 deployable point
-    assert "<td>0.1783±0.0024</td>" in html_out
+    assert "class='ours-row'" in data_rows[2]  # a3.0 sweep best point
+    assert "<td>0.1933±0.0024</td>" in html_out
     assert "全勝 AFG" in html_out and "輸：" in html_out
     # absent artifact degrades to ""
     with tempfile.TemporaryDirectory() as td:
         assert ws6.final_zh_policy_sensitivity_html(Path(td)) == ""
 
 
-def test_g1_firered_override_uses_alpha2():
-    """G.1 FireRed jepa_utt must follow the F.1b alpha=2.0 primary."""
+def test_g1_firered_override_uses_alpha3():
+    """G.1 FireRed jepa_utt must follow the F.1b alpha=3.0 best point."""
     import json
     import re
     import tempfile
@@ -555,7 +561,7 @@ def test_g1_firered_override_uses_alpha2():
     rows = [r for r in re.findall(r"<tr[^>]*>.*?</tr>", seg, flags=re.S)
             if "<td>" in r]
     assert len(rows) == 1
-    # alpha=2.0 sweep cells, not the glue alpha=1.0 cells
-    assert "<td>0.1783±0.0024</td>" in rows[0]
-    assert "<td>0.2662±0.0018</td>" in rows[0]
+    # alpha=3.0 sweep best-point cells, not the glue alpha=1.0 cells
+    assert "<td>0.1933±0.0024</td>" in rows[0]
+    assert "<td>0.2666±0.0018</td>" in rows[0]
     assert "0.1567±0.0024" not in rows[0]
