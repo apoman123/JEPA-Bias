@@ -462,3 +462,100 @@ def test_en_cell_phase4_alpha_deployable_point():
     assert cells["false_accept"] == "0.0000±0.0000"
     # per-item inversion: (0.8/1.2 + 0 + 0.9/1.1) / 3 = 0.4949
     assert cells["precision"] == "0.4949±0.0000"
+
+
+def _zh_sweep_fixture():
+    """Minimal ZH policy sweep artifact: a1.0 loss + a2.0 win vs AFG."""
+    def agg(r, f1, p, fa, cer):
+        return {"hotword_recall": {"mean": r, "std": 0.0024},
+                "hotword_f1": {"mean": f1, "std": 0.0024},
+                "hotword_precision": {"mean": p, "std": 0.0024},
+                "anti_false_accept": {"mean": fa, "std": 0.0},
+                "cer": {"mean": cer, "std": 0.0018}}
+    return {"grid": [
+        {"point_id": "full_list_fpr0.01_a1",
+         "point": {"policy": "full_list", "fpr": 0.01, "alpha": 1.0, "K": None},
+         "aggregate": agg(0.1567, 0.1567, 0.1567, 0.0033, 0.2635),
+         "afg_verdict": {"win": False, "per_metric": {
+             "recall": "loss", "f1": "loss", "precision": "loss",
+             "false_accept": "win", "cer": "win"}}},
+        {"point_id": "full_list_fpr0.01_a2",
+         "point": {"policy": "full_list", "fpr": 0.01, "alpha": 2.0, "K": None},
+         "aggregate": agg(0.1783, 0.1783, 0.1783, 0.0033, 0.2662),
+         "afg_verdict": {"win": True, "per_metric": {
+             "recall": "win", "f1": "win", "precision": "win",
+             "false_accept": "win", "cer": "win"}}},
+    ]}
+
+
+def test_zh_policy_sensitivity_html():
+    """ZH sensitivity: 11-col grid, a2 highlighted, AFG verdicts rendered."""
+    import json
+    import re
+    import tempfile
+    ws6 = _load_ws6()
+    with tempfile.TemporaryDirectory() as td:
+        art = Path(td)
+        (art / "wsb_zh").mkdir()
+        (art / "wsb_zh" / "f1_zh_policy_sweep.json").write_text(
+            json.dumps(_zh_sweep_fixture()), encoding="utf-8")
+        html_out = ws6.final_zh_policy_sensitivity_html(art)
+    assert "F.1b 操作點敏感度" in html_out
+    rows = re.findall(r"<tr[^>]*>.*?</tr>", html_out, flags=re.S)
+    data_rows = [r for r in rows if "<td>" in r]
+    assert len(data_rows) == 2
+    for row in data_rows:
+        assert row.count("<td>") == 10, row
+    assert "class='ours-row'" in data_rows[1]  # a2.0 deployable point
+    assert "<td>0.1783±0.0024</td>" in html_out
+    assert "全勝 AFG" in html_out and "輸：" in html_out
+    # absent artifact degrades to ""
+    with tempfile.TemporaryDirectory() as td:
+        assert ws6.final_zh_policy_sensitivity_html(Path(td)) == ""
+
+
+def test_g1_firered_override_uses_alpha2():
+    """G.1 FireRed jepa_utt must follow the F.1b alpha=2.0 primary."""
+    import json
+    import re
+    import tempfile
+    ws6 = _load_ws6()
+
+    def block(recall, f1, precision, fa, cer):
+        return {"recall": recall, "f1": f1, "precision": precision,
+                "false_accept": fa, "cer": cer}
+
+    data = {
+        "meta": {},
+        "gate_metrics_shared": {},
+        "backbones": {
+            "FireRedASR-LLM-L": {
+                "status": "filled", "basis_id": "firered-zh-v1",
+                "arms": {
+                    "no_gate": {"100": block("0.1300±0.0000", "0.1300±0.0000",
+                                             "0.1300±0.0000", "0.0033±0.0000",
+                                             "0.2663±0.0000")},
+                    "jepa_utt": {"100": block("0.1567±0.0024", "0.1567±0.0024",
+                                              "0.1567±0.0024", "0.0033±0.0000",
+                                              "0.2635±0.0018")},
+                },
+            },
+        },
+    }
+    with tempfile.TemporaryDirectory() as td:
+        art = Path(td)
+        (art / "wsb_versatility").mkdir()
+        (art / "wsb_versatility" / "versatility_table.json").write_text(
+            json.dumps(data), encoding="utf-8")
+        (art / "wsb_zh").mkdir()
+        (art / "wsb_zh" / "f1_zh_policy_sweep.json").write_text(
+            json.dumps(_zh_sweep_fixture()), encoding="utf-8")
+        html_out = ws6.wsb_versatility_html(art)
+    seg = html_out[html_out.find("G.1 End-to-end"):html_out.find("G.1 End-to-end") + 3000]
+    rows = [r for r in re.findall(r"<tr[^>]*>.*?</tr>", seg, flags=re.S)
+            if "<td>" in r]
+    assert len(rows) == 1
+    # alpha=2.0 sweep cells, not the glue alpha=1.0 cells
+    assert "<td>0.1783±0.0024</td>" in rows[0]
+    assert "<td>0.2662±0.0018</td>" in rows[0]
+    assert "0.1567±0.0024" not in rows[0]
