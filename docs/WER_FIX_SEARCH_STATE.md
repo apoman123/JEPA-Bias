@@ -138,6 +138,20 @@ targets (EN +8000/+3000, ZH +4000/+1500) or distractor-
 resampling on existing pools if generation is blocked;
 report achieved counts honestly.
 
+## ZH disc_rank verdict (deleg_3f79411b, 379ef19)
+
+DONE. Production ZH head per-candidate top-1 = 0.005,
+in-list AUC 0.401 (anti-predictive; utt gate works only via
+saturation). Retrained cross-encoder (800 train items):
+top-1 0.37, AUC 0.513 -- relative gain, absolute fail
+(gate 0.65/0.80 not met). Sanity top-1 decode a3.0: recall
+0.17 CER 0.2615 (recall below primary 0.1933). Primary
+unchanged. Expanded ZH pool (20k pos + 10k anti) is the
+next test via disc_rank_expanded_driver (queued).
+EN disc_rank (deleg_d52fb5ae): IN FLIGHT (feature
+extraction, expanded-data steer applied: 5800-item pool,
+superset features, list resampling).
+
 ## Rules
 
 - One experiment at a time on GPU1; never dispatch while another
