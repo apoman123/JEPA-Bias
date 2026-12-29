@@ -476,25 +476,27 @@ def build_firered(art: Path, seeds=SEEDS) -> dict:
             f"{wsb_meta.get('rep_penalty', '?')}, batch "
             f"{wsb_meta.get('batch', '?')}, alpha "
             f"{wsb_meta.get('primary_alpha', '?')})"]
-        # --- JEPA primary operating point: zh policy sweep alpha=2.0 ---
+        # --- JEPA primary operating point: zh policy sweep alpha=3.0 ---
         # The glue decode (alpha=1.0) is the CER-best reference; the
-        # deployable primary is the alpha=2.0 point from the decode-only
-        # policy sweep (wsb_zh/f1_zh_policy_sweep.json), which beats AFG
-        # on recall/F1/precision/FA/CER. When the sweep artifact is
+        # deployable primary is the alpha=3.0 point (the sweep's best
+        # point: highest recall among the AFG wins, CER still below
+        # AFG) from the decode-only policy sweep
+        # (wsb_zh/f1_zh_policy_sweep.json), which beats AFG on
+        # recall/F1/precision/FA/CER. When the sweep artifact is
         # present it overrides the jepa_utt N=100 seed blocks; the
         # alpha=1.0 cells stay visible in the F.1b sensitivity table.
         _sweep_path = art / "wsb_zh" / "f1_zh_policy_sweep.json"
         if _sweep_path.exists():
             _sweep = _load_json(_sweep_path)
             for _g in _sweep.get("grid", []):
-                if _g.get("point_id") == "full_list_fpr0.01_a2":
+                if _g.get("point_id") == "full_list_fpr0.01_a3":
                     _per_seed = _g.get("per_seed") or []
                     if len(_per_seed) == len(seeds):
                         wsb_blocks[("jepa_utt", 100)] = dict(
                             zip(seeds, _per_seed))
                         sources["jepa_utt_primary"] = [
-                            "wsb_zh/f1_zh_policy_sweep.json alpha=2.0 "
-                            "(deployable; beats AFG on recall/F1/"
+                            "wsb_zh/f1_zh_policy_sweep.json alpha=3.0 "
+                            "(sweep best point; beats AFG on recall/F1/"
                             "precision/FA/CER; alpha=1.0 glue decode "
                             "kept as CER-best reference in the "
                             "sensitivity table)"]
