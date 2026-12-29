@@ -428,6 +428,12 @@ def test_g1_table_renders_f1_precision_and_fa():
     assert "+0.0267" in data_rows[0]  # Δrecall lift
 
 
+def test_en_jepa_primary_is_alpha3():
+    """EN primary = alpha x top-K refinement best point (alpha=3.0)."""
+    import final_v23_fill_headline as fill
+    assert ("jepa", "phase4_alpha", "3.0") in fill.EN_SOURCES
+
+
 def test_en_cell_phase4_alpha_deployable_point():
     """JEPA EN primary = Phase-4 alpha=2.0 block (deployable operating point).
 

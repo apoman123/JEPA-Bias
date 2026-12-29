@@ -107,6 +107,31 @@ def _no_gate_wers(art: Path) -> list[float]:
             for s in SEEDS]
 
 
+def _refine_policy_cells(refine: dict, point_id: str) -> tuple[dict, list[float]]:
+    """Aggregate one refinement-search point over the 3 protocol seeds.
+
+    Args:
+        refine: Loaded ``policy_refine_en.json`` (points carry per_seed
+            blocks in the same evaluate_block layout as Phase 4).
+        point_id: Refinement point id, e.g. ``"full_list_a3.0"``.
+
+    Returns:
+        (mean±std cells dict, per-seed overall_wer list in SEEDS order).
+
+    Raises:
+        KeyError: When the point id is absent from the refinement artifact.
+    """
+    point = next(p for p in refine["points"] if p["point_id"] == point_id)
+    per_metric: dict[str, list[float]] = {}
+    wers: list[float] = []
+    for seed in SEEDS:
+        vals = _block_cells(point["per_seed"][str(seed)])
+        wers.append(vals["wer"])
+        for k, v in vals.items():
+            per_metric.setdefault(k, []).append(v)
+    return {k: _mean_std(v) for k, v in per_metric.items()}, wers
+
+
 def build(art: Path) -> dict:
     """Build the operating-point sensitivity artifact dict.
 
@@ -146,6 +171,35 @@ def build(art: Path) -> dict:
             "ower_regression_vs_no_gate": reg,
             "no_gate_wer_mean": round(ng_mean, 4),
         })
+    refine_path = art / "v2_phase4_ablations" / "policy_refine_en.json"
+    if refine_path.exists():
+        refine = json.loads(refine_path.read_text(encoding="utf-8"))
+        refine_specs = (
+            ("alpha2.5", "full_list_a2.5", "full_list", 2.5,
+             "JEPA-Bias @ alpha=2.5 (full-list, refine)"),
+            ("alpha3", "full_list_a3.0", "full_list", 3.0,
+             "JEPA-Bias @ alpha=3.0 (full-list, F.1a primary)"),
+            ("topk10_a2.0", "topk_k10_a2.0", "topk", 10.0,
+             "JEPA-Bias @ disc top-K 10, alpha=2.0"),
+            ("topk30_a2.0", "topk_k30_a2.0", "topk", 30.0,
+             "JEPA-Bias @ disc top-K 30, alpha=2.0"),
+            ("topk10_a3.0", "topk_k10_a3.0", "topk", 10.0,
+             "JEPA-Bias @ disc top-K 10, alpha=3.0"),
+            ("topk30_a3.0", "topk_k30_a3.0", "topk", 30.0,
+             "JEPA-Bias @ disc top-K 30, alpha=3.0"),
+        )
+        for key, point_id, kind, value, label in refine_specs:
+            cells, per_seed_wer = _refine_policy_cells(refine, point_id)
+            reg = _mean_std([w - ng for w, ng in zip(per_seed_wer, ng_wers)])
+            policies.append({
+                "key": key,
+                "label": label,
+                "policy": kind,
+                "value": value,
+                "cells": cells,
+                "ower_regression_vs_no_gate": reg,
+                "no_gate_wer_mean": round(ng_mean, 4),
+            })
     return {
         "meta": {
             "source": ("v2_phase4_ablations/policy_alpha_results.json + "
@@ -157,12 +211,13 @@ def build(art: Path) -> dict:
                      "alpha=4.0 primary row; only the injection policy "
                      "varies)"),
             "control": ("alpha4 = recall-maximal reference point (F.1a "
-                        "primary is alpha=2.0, the deployable point "
-                        "inside the <=0.2 WER-regression tolerance); "
-                        "alpha4 cells: recall 0.3042±0.0024, f1 "
-                        "0.2582±0.0021, precision 0.2572, wer "
-                        "0.3586±0.0095 (regression +0.2430, over "
-                        "tolerance)"),
+                        "primary is alpha=3.0 from the alpha x top-K "
+                        "refinement search, regression +0.1151 inside the "
+                        "<=0.2 WER-regression tolerance, recall "
+                        "0.2492&#177;0.0012); alpha4 cells: recall "
+                        "0.3042&#177;0.0024, f1 0.2582&#177;0.0021, "
+                        "precision 0.2572, wer 0.3586&#177;0.0095 "
+                        "(regression +0.2430, over tolerance)"),
         },
         "policies": policies,
     }
