@@ -332,7 +332,7 @@ def ws4_table_html(art: Path) -> str:
                 val = f"{val}±{row[std_key]}"
             cells.append(f"<td>{html.escape(val)}</td>")
         body += "<tr>" + "".join(cells) + "</tr>"
-    return f"<div class='tblwrap'><table><tr>{head}</tr>{body}</table></div>" + _interp("本表為 WS4 scaling summary：訓練池小時數（9h／116h／960h）對 AUC p-v-a（present vs absent，主指標）、AUC p-v-r、near-miss AUC、FPR@95%TPR、ECE 與 gate TPR@1%FPR 的影響。重點：presence 判別是否已在小規模達天花板、near-miss 是否 scale-invariant；mean±std 來自多 seeds。")
+    return f"<div class='tblwrap'><table><tr>{head}</tr>{body}</table></div>" + _interp("本表為 WS4 scaling summary：訓練池小時數（9h／116h／960h）對 AUC p-v-a（present vs absent，主指標）、AUC p-v-r、near-miss AUC、FPR@95%TPR、ECE 與 gate TPR@1%FPR 的影響。重點：presence 判別是否已在小規模達天花板、near-miss 是否 scale-invariant；mean±std 來自多 seeds。用詞：p-v-a = present vs absent；p-v-r = present vs rest（含 near-miss）；near-miss = 同音／拼寫相近的近錯詞；FPR@95%TPR = TPR 達 95% 時的誤觸發率；TPR@1%FPR = 1% FPR 操作點下的真陽性率。")
 
 
 def ws4_interp_html(art: Path) -> str:
@@ -446,6 +446,165 @@ def glossary_html() -> str:
         f"<td style='text-align:left'>{html.escape(d)}</td></tr>"
         for m, d in metrics
     )
+    model_terms = [
+        ("JEPA（Joint Embedding Predictive Architecture）",
+         "本專案自訓架構：音訊編碼器（encoder）把語音映到表徵空間，預測器"
+         "（predictor）預測目標表徵，disc head 判別候選詞是否存在，"
+         "calibrator 校準分數。全數自訓（random-init），不使用第三方"
+         "預訓練權重。"),
+        ("encoder（編碼器）",
+         "把音訊波形映成音訊表徵 z_W 的 Transformer；S/M/L 為三個尺寸"
+         "（見 ladder）。"),
+        ("disc / disc head（判別頭）",
+         "在表徵上判斷「候選詞是否出現在音訊中」的二分類頭；disc AUC"
+         "為其判別力。"),
+        ("disc_pvr（present-vs-rest）",
+         "候選詞存在（present）vs 其餘（rest，含 absent 與 near-miss）"
+         "時的 disc AUC，主指標。"),
+        ("disc_pvn（present-vs-nearmiss）",
+         "存在 vs 近錯詞（near-miss，同音／拼寫相近）時的 disc AUC；"
+         "接近 0.5 表示無法分辨。"),
+        ("disc_sep / sep（separation）",
+         "disc 分數在 present 與對照類（absent／near-miss／cross-TTS）"
+         "之間的邊際差（mean 差）。正值表示可分；sep_xTTS = 對未見"
+         "TTS 後端的區分，sep_trainV = 對訓練聲音的區分。"),
+        ("utt 級聚合（utt-max）vs word 級",
+         "utt 級把逐詞分數聚合為整句一個分數（取 max presence 統計）；"
+         "word 級逐詞評分。utt 級是可部署訊號，word 級 1% FPR 不可行。"),
+        ("calibrator（校準器）",
+         "把 disc 原始分數映射為校準機率：isotonic（單調分段回歸）或"
+         "Platt（logistic 映射）。ECE <0.05 視為校準良好。"),
+        ("z_W / e_h",
+         "z_W 為目標詞的音訊表徵（disc 主要依賴者）；e_h 為上下文表徵"
+         "區塊（遮蔽歸因顯示 disc 幾乎不依賴 e_h）。"),
+        ("anchor / anchor frac",
+         "JEPA 訓練的錨點機制（GMM 向量量化，容量 k16/k64/k128/none）；"
+         "anchor frac / anchor_entropy_frac 監控錨點多樣性，>0.5 視為"
+         "未坍縮。"),
+        ("Mode A / Mode B",
+         "Mode A = present vs absent（存在 vs 不存在）判別；"
+         "Mode B = present vs near-miss（存在 vs 近錯詞）判別（RC1）。"
+         "Mode B 在所有設定下接近 chance。"),
+        ("s（gate 分數）",
+         "校準後 gate 的殘差／操作分數（Mode B 的 s AUC 衡量近錯詞"
+         "區分）。"),
+        ("RC1",
+         "present-vs-nearmiss 辨識的關鍵判據（near-miss 聲學消歧）；"
+         "三個資料規模點皆 ≈chance，scale-invariant。"),
+        ("harness（utterance-aggregated harness）",
+         "把 item 級 disc 分數聚合為 utterance 級後重評的評測框架"
+         "（§H.2/H.5）；§H 的 HOLDS verdict 由 harness 軸判定，"
+         "item 級 gate2 軸則 flat。"),
+    ]
+    model_rows = "".join(
+        f"<tr><td><code>{html.escape(m)}</code></td>"
+        f"<td style='text-align:left'>{html.escape(d)}</td></tr>"
+        for m, d in model_terms
+    )
+    stats_terms = [
+        ("CER（character error rate）",
+         "字元錯誤率，ZH track 的 overall WER 對應指標（不可與 EN 的"
+         "WER 直接混比）。"),
+        ("FPR@95%TPR",
+         "在 TPR 達 95% 時的 false-positive rate；越低表示在高 recall"
+         "下誤觸發越少。"),
+        ("WER regression",
+         "該 arm 的 overall WER 減 no_gate 的 overall WER；預註冊"
+         "容忍 ≤0.2。"),
+        ("bands（combined ±bands）",
+         "兩組 mean±std 的 std 相加得到的判定帶；Δ 落在帶內 = n=3 內"
+         "不顯著。"),
+        ("bootstrap CI",
+         "重抽樣估計的 95% 信賴區間；CI 不含 0 表示差異穩健。"),
+        ("McNemar",
+         "配對二分類比較的顯著性檢驗（同樣本上兩方法對錯不一致的"
+         "配對數）。"),
+        ("R@K（recall@K）",
+         "真詞落入檢索 top-K 的比例；R@5 隨 N 急劇下降是 CAR 骨架"
+         "瓶頸。"),
+        ("LVO / LOVO（leave-one-voice-out）",
+         "留一聲音測試：訓練時排除某聲音、測試時只用該聲音，衡量"
+         "聲音泛化。"),
+        ("voice-transfer",
+         "訓練聲音 → 跨聲音（train→cross / cross→train）AUC 轉移測試。"),
+        ("ed-1 / ed-2（edit distance）",
+         "編輯距離 1／2 的 near-miss 難度分層（ed-1 最難，近錯詞只"
+         "差一字）。"),
+        ("RTF（real-time factor）",
+         "解碼耗時除以音訊長度；<1 表示即時。"),
+        ("mean±std / 3 seeds",
+         "三個 protocol seeds（20261221-22-23）的平均 ± 母體標準差。"),
+    ]
+    stats_rows = "".join(
+        f"<tr><td><code>{html.escape(m)}</code></td>"
+        f"<td style='text-align:left'>{html.escape(d)}</td></tr>"
+        for m, d in stats_terms
+    )
+    design_terms = [
+        ("ladder（scaling ladder，階梯）",
+         "S（小）→ M（中）→ L（大）三個編碼器尺寸，由小到大放大"
+         "參數量觀察指標變化（§H.1 表）。"),
+        ("S / M / L",
+         "S = d_model 192、4 層、約 5.5M 參數；M = 384、6 層、約 "
+         "29M；L = 768、12 層、約 57M。"),
+        ("init 軸",
+         "同一尺寸下 random-init（隨機初始化）vs 960h-pretrain-init"
+         "（先在 960h 音訊預訓練編碼器）的比較。"),
+        ("patch_frames",
+         "編碼器 patch 涵蓋的音訊幀數；3→1 表示每 patch 涵蓋較少"
+         "幀、tokens/step 增加 3 倍。"),
+        ("Track A / Track B",
+         "Track A = 固定 batch 8 × 4000 steps（update-count 可比）；"
+         "Track B = VRAM 飽和 regime（大 batch）。"),
+        ("α / alpha_gate（注入強度）",
+         "logits 融合注入候選詞的強度係數；α 越大注入越強，recall"
+         "升、WER 升。"),
+        ("disc top-K",
+         "gate 觸發時只對 disc 分數最高的 K 個候選注入（其餘不"
+         "注入）。"),
+        ("basis / canonical basis（firered-zh-v1）",
+         "ZH track 的固定評估基準（FireRedASR-LLM-L + AISHELL-1 + "
+         "固定 bias lists/seeds）；同 basis 的數字可直接比較。"),
+        ("glue decode",
+         "ZH 側 α=1.0 的預設解碼（CER 最佳參考點）。"),
+        ("pos / anti",
+         "pos = 真正含 hotword 的樣本；anti = 不含 hotword 的背景"
+         "樣本（誤觸發測試）。"),
+        ("faithful（忠實複現）vs CAR-style（啟發式）",
+         "faithful = 按原論文實作複現；CAR-style = 受 AFG-Bias 啟發"
+         "的手工 heuristic，不是 faithful 複現。"),
+        ("AFG-Bias / DVPA / TCPGen / CBCB",
+         "對照基線：AFG-Bias（AFG 檢索＋gate）、DVPA（信心 gate）、"
+         "TCPGen（樹約束 biasing）、CBCB（同音偵測器）。"),
+        ("Phase 4 / WS1-WS7 / D1-D4",
+         "Phase 4 = 注入策略消融（α sweep、top-K、recalibration）；"
+         "WS1-WS7 為工作流分工（WS1 核心 gate、WS2 統一 harness 基線、"
+         "WS3 雙語、WS4 scaling、WS5 完整套件、WS7 同音壓力測試）；"
+         "D1-D4 為 WS-D 子任務（D1 scaling ladder、D2 成本、D3 表徵"
+         "分析、D4 報告整合）。"),
+        ("conformal / CRC / LTT / atomless",
+         "保證 false-positive 率的統計方法：conformal 閾值、CRC"
+         "（conformal risk control）、LTT（learn-then-test）；"
+         "atomless = 在 logit 空間（無 tied mass）做閾值控制。"),
+        ("CTC / AED / LM β / prefix-trie",
+         "CTC = 連續時間分類 spotter（字元級）；AED = encoder-decoder"
+         "ASR 骨幹；LM β = 語言模型注入權重；prefix-trie = 前綴樹約束"
+         "boost（測得 NULL 無效）。"),
+        ("presence / phoneme / word identity / context decode",
+         "表徵探測目標：presence = 詞是否存在；phoneme = 音素身分；"
+         "word identity = 詞身分；context decode = 從表徵解碼上下文"
+         "文字。"),
+        ("nuisance / leakage / captured",
+         "nuisance = 不想要的資訊（speaker／TTS／channel／SNR）；"
+         "leakage = nuisance 從表徵中可被探測出的程度；captured = "
+         "內容資訊（presence／phoneme／word／context）可被探測出的"
+         "程度。"),
+    ]
+    design_rows = "".join(
+        f"<tr><td><code>{html.escape(m)}</code></td>"
+        f"<td style='text-align:left'>{html.escape(d)}</td></tr>"
+        for m, d in design_terms
+    )
     return (
         "<h2>0.5 詞彙表 — N、各 arm、各指標的意義</h2>"
         "<h3>N = distractor 數量（biasing list 中的 distractor 詞數）</h3>"
@@ -473,6 +632,15 @@ f"<div class='tblwrap'><table><tr><th>arm</th><th>意義</th></tr>{arm_rows}</ta
         "<code>jepa_utt_nN</code>（校準 split 分數，per N 重新校準）。</p>"
         "<h3>指標詞彙表</h3>"
         f"<div class='tblwrap'><table><tr><th>指標</th><th>意義</th></tr>{met_rows}</table></div>" + _interp("本表為指標詞彙表：每個指標的定義與計算方式。判讀後文表格前先回此表確認 recall、precision、F1、FPR、ECE（校準誤差）、AUC、B-WER（hotword 錯誤率）／U-WER（非 hotword 錯誤率）的口徑，避免把不同口徑的數字混比。")
+        + "<h3>模型與 gate 用詞</h3>"
+        f"<div class='tblwrap'><table><tr><th>詞彙</th><th>意義</th></tr>{model_rows}</table></div>"
+        + _interp("本表定義模型與 gate 相關詞彙：JEPA 架構、disc 判別頭及其指標（disc_pvr / disc_pvn / sep）、utt 級聚合、校準器、z_W/e_h、anchor、Mode A/B、s、RC1 與 harness。後文 §H、§I、§J 的表格都用這些詞，判讀前先回此表。")
+        + "<h3>指標與統計用詞</h3>"
+        f"<div class='tblwrap'><table><tr><th>詞彙</th><th>意義</th></tr>{stats_rows}</table></div>"
+        + _interp("本表定義 CER、FPR@95%TPR、WER regression、bands、bootstrap CI、McNemar、R@K、LVO、voice-transfer、ed-1/ed-2、RTF 與 mean±std/3 seeds 的口徑。")
+        + "<h3>實驗設計與注入用詞</h3>"
+        f"<div class='tblwrap'><table><tr><th>詞彙</th><th>意義</th></tr>{design_rows}</table></div>"
+        + _interp("本表定義 ladder（S/M/L）、init 軸、patch_frames、Track A/B、α、disc top-K、basis、glue、pos/anti、faithful vs CAR-style、各基線、Phase 4/WS/D 分工、conformal 家族、CTC/AED/LM β/prefix-trie、表徵探測目標與 nuisance/leakage/captured。")
     )
 
 
@@ -691,7 +859,14 @@ def phase4_ws5_html(art: Path) -> str:
     ws5_md = ws5_dir / "ws5_summary.md"
     if not p4_md.exists() and not ws5_md.exists():
         return ""
-    out = ["<h2>【消融／壓力測試】7.5 Phase 4 Ablations + WS5 Full Suite + WS7 Homophone Stress（2026-12-23，GPU1 實跑）</h2>"]
+    out = ["<h2>【消融／壓力測試】7.5 Phase 4 Ablations + WS5 Full Suite + WS7 Homophone Stress（2026-12-23，GPU1 實跑）</h2>",
+           "<p class='small'><b>本節用詞</b>：Phase 4 = 注入策略消融"
+           "（只變注入策略：α 注入強度、disc top-K 限制、recalibration"
+           " 重新校準）；gate2 = item 級 gate 評分重評（fixed-window"
+           " 固定視窗 scoring）；recal frontier = 重新校準後的 "
+           "recall-WER frontier；WS5 = 完整套件（unified protocol + "
+           "conditions + RTF）；WS7 = 同音／near-miss 壓力測試"
+           "（tiered false-accept 邊界：T1/T2/T3 難度分層）。</p>"]
 
     def md_to_html(path: Path) -> str:
         if not path.exists():
@@ -1289,6 +1464,11 @@ def ws2_multisota_html(art: Path) -> str:
 
     out = [
         "<h2>【基線證據】7.6 WS2 統一 harness 基準比較（FINAL — chain 完成，S2.1/S2.3/S2.5 全表格落地）</h2>",
+        "<p class='small'><b>本節用詞</b>：unified harness = 同一 protocol"
+        "（bias lists、seeds、FPR 目標、評估程式）下比較所有基線的"
+        "框架；S2.1 = Tier-1 表、S2.3 = 指標套件、S2.5 = N-sweep + "
+        "顯著性（bootstrap CI／McNemar）；Tier 3 = 僅文獻引用的基線"
+        "（無可重現實作，不與本基準直接比）。</p>",
         "<p>目标：在统一 harness/基准线上与已实现的 baseline 家族比较——<b>scope 依 baseline audit "
         "rescopes（非「multi-SOTA」）</b>：EN＝{LM-weighted static hotword boosting (ungated)、"
         "off-the-shelf CTC spotter-score gate (CTC-WS-inspired)、CAR-style heuristic gate "
@@ -2649,7 +2829,7 @@ def wsd_scaling_html(art: Path) -> str:
         "<th>s p-v-r</th><th>ModeA r_a</th><th>ECE iso</th><th>FPR@95T</th>"
         "<th>sep cross-TTS</th><th>sep train-voices</th><th>train s</th>"
         "<th>VRAM MB</th><th>參數 M</th></tr>" + "".join(rows)
-        + "</table></div>" + _interp("本表是 §H 的核心 ladder × 成本表：每個 group（編碼器尺寸 S/M/L × 初始化）列 disc p-v-r（present vs rest）、disc p-v-n、s AUC、ModeA r_a、ECE iso、FPR@95T、separation 與訓練時間／VRAM／參數量。重點：尺寸變大是否帶來 AUC 提升，還是只增加成本；n=1 的行僅供參考，不可與 3-seed mean±std 直接比較。軸向注意：§H 是編碼器參數規模軸（S 192-d／4 層約 5.5M 參數、M 384-d／6 層約 29M、L 768-d／12 層約 57M）；§7 WS4 是預訓練資料小時軸（9.75h→116h→960h）。兩者軸向不同，僅在鬆散意義上同屬 scaling，不可互比趨勢。"))
+        + "</table></div>" + _interp("本表是 §H 的核心 ladder × 成本表：每個 group（編碼器尺寸 S/M/L × 初始化）列 disc p-v-r（present vs rest）、disc p-v-n、s AUC、ModeA r_a、ECE iso、FPR@95T、separation 與訓練時間／VRAM／參數量。重點：尺寸變大是否帶來 AUC 提升，還是只增加成本；n=1 的行僅供參考，不可與 3-seed mean±std 直接比較。軸向注意：§H 是編碼器參數規模軸（S 192-d／4 層約 5.5M 參數、M 384-d／6 層約 29M、L 768-d／12 層約 57M）；§7 WS4 是預訓練資料小時軸（9.75h→116h→960h）。兩者軸向不同，僅在鬆散意義上同屬 scaling，不可互比趨勢。用詞：disc = 判別頭（候選詞是否存在）；disc p-v-r = present vs rest 的 disc AUC（主指標）；disc p-v-n = present vs near-miss（近錯詞）的 disc AUC；s = 校準後 gate 分數；ModeA = present vs absent 判別（r_a 為其 AUC）；separation = disc 分數在 present 與對照類（cross-TTS／訓練聲音）的邊際差，越大越可分。"))
 
     # ---- active-param ratios (wsd_param_table.json) ----------------------
     active_line = ""
@@ -3189,7 +3369,17 @@ def wsd_representation_html(art: Path) -> str:
     d3 = art / _D3_BATT_DIR
     head = ("<h2>I. WS-D 表徵分析（D3）&#8212; 捕捉 vs"
             "拒絕分類、head 歸因、anchor ladder、"
-            "scaling&#215;分類（plan D4.2）</h2>")
+            "scaling&#215;分類（plan D4.2）</h2>"
+            "<p class='small'><b>本節用詞</b>：probe = 用線性探針量測某"
+            "資訊是否可從表徵中解碼（AUC >0.5 表示可解）；captured = "
+            "內容資訊（presence 詞是否存在、phoneme 音素身分、word "
+            "identity 詞身分、context decode 上下文文字）可被探測出的"
+            "程度；nuisance = 不想要的資訊（speaker 說話人、TTS 後端、"
+            "channel 通道、SNR 信噪比）；leakage = nuisance 可被探測"
+            "出的程度；pool = 表徵聚合方式（逐幀／utterance 級）；"
+            "層圖 = 各編碼器層的探針 AUC；anchor ladder = anchor 容量"
+            "（GMM k16/k128/none）的消融；occlusion = 把表徵區塊歸零"
+            "看 AUC 掉多少的歸因方法。</p>")
     prod_paths = {"en_p1": d3 / "d3_probe_battery_en_p1.json",
                   "zh_p1": d3 / "d3_probe_battery_zh_p1.json",
                   "en_116h": d3 / "d3_probe_battery_en_116h.json"}
@@ -4217,6 +4407,15 @@ def d_wave_html(art: Path) -> str:
         "(logit(1.0) unrecoverable) &#8212; 精確控制需要 "
         "harness 級 logits 接線（可選、延後；共用檔案 "
         "未觸碰）。</li>")
+    out.append("<p class='small'><b>本節用詞（conformal backing）</b>："
+               "conformal = 用校準集經驗分位數設定閾值以保證 false-accept "
+               "率的統計方法；CRC（conformal risk control）= conformal 的"
+               "風險控制版（對風險函數加 offset 保證）；LTT"
+               "（learn-then-test）= 先學閾值再以假設檢驗保證誤差率；"
+               "atomless = 在 logit 空間（無 tied mass）做閾值控制，"
+               "避免 prob 空間飽和（29-34% disc_prob 恰為 1.0）造成"
+               "閾值 overshoot；exchangeability = 校準與部署樣本來自"
+               "同一分佈的假設（聲音偏移會破壞保證）。</p>")
     out.append("<ul class='small'>" + "".join(bits) + "</ul>")
 
     # ---- J.2 zh CTC parity (C2.4) ------------------------------------------
