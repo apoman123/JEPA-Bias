@@ -99,6 +99,10 @@ figcaption{font-size:0.85em;color:#8b949e;margin-top:6px}
 img{max-width:100%;border:1px solid #30363d;border-radius:6px}
 .small{font-size:0.85em;color:#8b949e}
 .interp{font-size:0.88em;color:#d2a8ff;background:#171325;border-left:3px solid #bc8cff;padding:8px 12px;margin:6px 0 18px}
+.toc{border:1px solid #30363d;border-radius:8px;padding:12px 16px;margin:16px 0;background:#0d1117}
+.toc ul{margin:8px 0;padding-left:20px}
+.part{color:#f0f6fc;border-top:3px solid #1f6feb;padding-top:12px;margin-top:2.2em}
+.part .part-tag{color:#58a6ff;font-size:0.85em;font-weight:600}
 code{background:#161b22;padding:1px 5px;border-radius:4px;font-size:0.9em;color:#e6edf3}
 .win{color:#3fb950;font-weight:600}
 .fail{color:#f85149;font-weight:600}
@@ -687,7 +691,7 @@ def phase4_ws5_html(art: Path) -> str:
     ws5_md = ws5_dir / "ws5_summary.md"
     if not p4_md.exists() and not ws5_md.exists():
         return ""
-    out = ["<h2>7.5 Phase 4 Ablations + WS5 Full Suite + WS7 Homophone Stress（2026-12-23，GPU1 實跑）</h2>"]
+    out = ["<h2>【消融／壓力測試】7.5 Phase 4 Ablations + WS5 Full Suite + WS7 Homophone Stress（2026-12-23，GPU1 實跑）</h2>"]
 
     def md_to_html(path: Path) -> str:
         if not path.exists():
@@ -1183,7 +1187,7 @@ def ws3_bilingual_html(art: Path) -> str:
         return "\n".join(html_out)
 
     out = [
-        "<h2>7.7 WS3 双语（EN LibriSpeech rare5k WER + zh AISHELL-1 CER）— 校準闸优势在中文复现"
+        "<h2>【次要 basis 證據】7.7 WS3 双语（EN LibriSpeech rare5k WER + zh AISHELL-1 CER）— 校準闸优势在中文复现"
         "（2026-12-23，GPU0 + serve 护欄 實跑）</h2>",
         "<p>协议与英文完全一致：同 6 臂、seeds 20261221-22-23、deploy target FPR 1%、alpha_gate 4.0；"
         "zh 用 CER 家族指标、窗口 (230, 320) ms/syllable + CAR 26 frames/syllable（从渲染的 zh TTS pool 实测）。"
@@ -1284,7 +1288,7 @@ def ws2_multisota_html(art: Path) -> str:
         return ""
 
     out = [
-        "<h2>7.6 WS2 統一 harness 基準比較（FINAL — chain 完成，S2.1/S2.3/S2.5 全表格落地）</h2>",
+        "<h2>【基線證據】7.6 WS2 統一 harness 基準比較（FINAL — chain 完成，S2.1/S2.3/S2.5 全表格落地）</h2>",
         "<p>目标：在统一 harness/基准线上与已实现的 baseline 家族比较——<b>scope 依 baseline audit "
         "rescopes（非「multi-SOTA」）</b>：EN＝{LM-weighted static hotword boosting (ungated)、"
         "off-the-shelf CTC spotter-score gate (CTC-WS-inspired)、CAR-style heuristic gate "
@@ -2720,7 +2724,7 @@ def wsd_scaling_html(art: Path) -> str:
                             f"960h 資料在較大尺寸幫助較少（與假設相反；"
                             f"三組 3-seed bands 皆重疊 &#8212; 僅提示性，"
                             f"n=3 不 conclusive；notes &#167;6.5/&#167;9）。</p>")
-    init_html = ("<h3>H.3 Init 軸（960h pretrain &#8212; 尺寸&#215;init"
+    init_html = ("<h3>【消融】H.3 Init 軸（960h pretrain &#8212; 尺寸&#215;init"
                  "interaction）</h3>"
                  "<p class='small'><b>本節是什麼（init 軸）</b>：在每個編碼器尺寸"
                  "（S／M／L）下，分別用兩種初始化訓練 verifier——random-init"
@@ -2786,7 +2790,7 @@ def wsd_scaling_html(art: Path) -> str:
             "(notes &#167;3/&#167;7.1) &#8212; the two directives are "
             "mutually exclusive at this scale, so BOTH regimes are reported.</p>")
     h4_html = (
-        "<h3>H.4 穩健性（patch 解析度／VRAM 機制／"
+        "<h3>【消融】H.4 穩健性（patch 解析度／VRAM 機制／"
         "cross-TTS guard)</h3>"
         "<p class='small'><b>本節是什麼（穩健性檢查）</b>：驗證 scaling "
         "結論在訓練細節改變時是否翻轉——patch_frames（編碼器 patch "
@@ -3734,7 +3738,7 @@ def wsd_representation_html(art: Path) -> str:
     # values are labelled inline (notes §3-§7).
     _fu = art / "wsb_followup"
     if not _fu.is_dir():
-        fu9 = ("<h3>I.9 Agent C 追蹤波次</h3>"
+        fu9 = ("<h3>【消融】I.9 Agent C 追蹤波次</h3>"
                "<div class='banner'><b>&#9888; 待定（PENDING）</b> &#8212; "
                "<code>wsb_followup/</code> artifacts absent.</div>")
     else:
@@ -3855,7 +3859,7 @@ def wsd_representation_html(art: Path) -> str:
                     f"<td>{'YES' if _v.get('mid_wins_ge_0.01') else 'no'}</td></tr>")
         _l_ps = _ps.get("scale_l21", {}) if isinstance(_ps, dict) else {}
         fu9 = (
-            "<h3>I.9 Agent C 追蹤波次 &#8212; nuisance 移除"
+            "<h3>【消融】I.9 Agent C 追蹤波次 &#8212; nuisance 移除"
             "mechanisms FAIL; nuisance code is diffuse (WSB_FOLLOWUP_NOTES.md; "
             "<code>wsb_followup/</code> artifacts)</h3>"
             "<div class='banner'><b>Verdict（由 artifact 計算）</b>："
@@ -4211,7 +4215,7 @@ def d_wave_html(art: Path) -> str:
                     f"<td>{_d_num(v.get('anti_false_accept'))}</td></tr>")
         thr = (zh_cal or {}).get("thresholds", {})
         out.append(
-            "<h3>J.2 zh CTC 解鎖（C2.4） &#8212; wav2vec2-large-xlsr-53-"
+            "<h3>【消融】J.2 zh CTC 解鎖（C2.4） &#8212; wav2vec2-large-xlsr-53-"
             "chinese-zh-cn, char-level CJK spotter</h3>"
             "<div class='tblwrap'><table><tr><th>N</th><th>variant</th>"
             "<th>recall</th><th>F1</th><th>anti-FA</th></tr>"
@@ -4231,7 +4235,7 @@ def d_wave_html(art: Path) -> str:
             f"&#8212; blank=0 by convention; rely on the AUC sanity "
             f"(0.7409) and e2e results (audit &#167;3.2 #9).</p>")
     else:
-        out.append("<h3>J.2 zh CTC 解鎖（C2.4）</h3>"
+        out.append("<h3>【消融】J.2 zh CTC 解鎖（C2.4）</h3>"
                    "<p class='small'>_PENDING &#8212; ws2/zh_ctc/e2e.json "
                    "absent.</p>")
 
@@ -4250,7 +4254,7 @@ def d_wave_html(art: Path) -> str:
                 f"<td>{_d_num(v.get('overall_cer'))}</td></tr>")
         meta = aed.get("meta", {}) or {}
         out.append(
-            "<h3>J.3 AED 注入驗證（B1.2） &#8212; FireRedASR-AED-L</h3>"
+            "<h3>【消融】J.3 AED 注入驗證（B1.2） &#8212; FireRedASR-AED-L</h3>"
             "<div class='tblwrap'><table><tr><th>arm（zh，N=100，seed"
             "20261221)</th><th>recall</th><th>F1</th><th>anti-FA</th>"
             "<th>overall CER</th></tr>" + "".join(rows) + "</table></div>" + _interp("本表在 zh、N=100、單一 seed 下比較各 arm 的 recall、F1、anti-FA 與 overall CER。AED 注入（透過 logits 融合把 bias word 訊號注入解碼）是否有效，看 jepa 相對 no_gate 的 recall 提升是否伴隨 anti-FA 控制；單 seed 結果僅供驗證注入機制，不宜外推為多 seed 結論。")
@@ -4627,17 +4631,50 @@ def build_html(art: Path, generated: str) -> str:
         "CAR-style heuristic gate（AFG-Bias-inspired；非忠实複現——WS-A pending）列於上方；<b style='color:#3fb950'>我們的方法（JEPA 校準闸，"
         "绿色 highlight 列）置於最下方</b>。</p>",
 
-        final_headline_html(art),
+        "<div class='toc'><h3>目錄與分區說明</h3>"
+        "<p>本報告分四個部分：<b>Part A 主結果</b>（核心結論，先看）&#8594; "
+        "<b>Part B 方法與核心證據</b>（設置、判別、E2E、scaling）&#8594; "
+        "<b>Part C 消融／壓力測試／診斷</b>（查證邊界，不改變主結論）&#8594; "
+        "<b>Part D 誠實邊界與重現</b>。標籤：【主結果】= 核心主張；"
+        "【消融】= 變動一個因素查證；【壓力測試】= 極端條件；"
+        "【證據】= 基線對照。</p><ul>"
+        "<li><b>Part A — 主結果</b>：<a href='#sec-f'>F 雙語主表</a>、"
+        "<a href='#sec-g'>G 多骨幹適用性</a>、<a href='#sec-h'>H scaling ladder</a>、"
+        "<a href='#sec-i'>I 表徵分析</a>、<a href='#sec-j'>J conformal／注入</a></li>"
+        "<li><b>Part B — 方法與核心證據</b>：<a href='#sec-0'>0 設置</a>、"
+        "<a href='#sec-05'>0.5 詞彙表</a>、<a href='#sec-1'>1 判據</a>、"
+        "<a href='#sec-2'>2 Gate-level</a>、<a href='#sec-3'>3 E2E</a>、"
+        "<a href='#sec-4'>4 N=1000</a>、<a href='#sec-5'>5 Figures</a>、"
+        "<a href='#sec-6'>6 CAR retrieval</a>、<a href='#sec-7'>7 WS4 scaling</a></li>"
+        "<li><b>Part C — 消融／壓力測試／診斷</b>："
+        "<a href='#sec-75'>7.5 Phase 4／WS7</a>、"
+        "<a href='#sec-76'>7.6 WS2 基線</a>、"
+        "<a href='#sec-77'>7.7 WS3 雙語</a>（H.3／H.4、I.9、J.2／J.3 見各自段落）</li>"
+        "<li><b>Part D — 誠實邊界與重現</b>："
+        "<a href='#sec-8'>8 caveats</a>、<a href='#sec-9'>9 harness verdict</a>、"
+        "<a href='#sec-10'>10 Done vs pending</a>、<a href='#sec-11'>11 Artifacts</a></li>"
+        "</ul></div>",
 
-        wsb_versatility_html(art),
+        "<h2 class='part'><span class='part-tag'>Part A — 主結果（Main results）</span></h2>"
+        "<p class='small'>本部分是報告的核心結論：雙語主表、多骨幹適用性、"
+        "scaling ladder、表徵分析與 conformal／注入證據。先看這裡可直接得到"
+        "結論；證據與消融在 Part B／C。</p>",
 
-        wsd_scaling_html(art),
+        final_headline_html(art).replace("<h2>F.", "<h2 id='sec-f'>F.", 1),
 
-        wsd_representation_html(art),
+        wsb_versatility_html(art).replace("<h2>G.", "<h2 id='sec-g'>G.", 1),
 
-        d_wave_html(art),
+        wsd_scaling_html(art).replace("<h2>H.", "<h2 id='sec-h'>H.", 1),
 
-        "<h2>0. 設置</h2>",
+        wsd_representation_html(art).replace("<h2>I.", "<h2 id='sec-i'>I.", 1),
+
+        d_wave_html(art).replace("<h2>J.", "<h2 id='sec-j'>J.", 1),
+
+        "<h2 class='part'><span class='part-tag'>Part B — 方法與核心證據</span></h2>"
+        "<p class='small'>設置、判據、gate 判別與 E2E 主實驗、WS4 scaling。"
+        "Part A 的數字出自這裡的 protocol 與 harness。</p>",
+
+        "<h2 id='sec-0'>0. 設置</h2>",
         f"<p class='small'>seeds: {html.escape(meta_seeds)}；N sweep: [0, 100, 500, 1000]；"
         f"deploy target FPR: {html.escape(meta_fpr)}；alpha_gate: {html.escape(meta_alpha)}；"
         f"subsets (pos/anti): {html.escape(meta_subsets)}（e2e 評估子集隨 N 縮小；"
@@ -4645,9 +4682,9 @@ def build_html(art: Path, generated: str) -> str:
         "模型：Whisper-large-v3 frozen + plug-in biasing；server GPU1（RTX PRO 6000 Blackwell 96GB）。"
         "wave-1 完成 2026-12-22 16:54 UTC；wave-2 完成 2026-12-22 22:47 UTC（06:47 CST）。</p>",
 
-        glossary_html(),
+        glossary_html().replace("<h2>0.5 ", "<h2 id='sec-05'>0.5 ", 1),
 
-        "<h2>1. 核心問題與判據核對（開跑前寫死）</h2>",
+        "<h2 id='sec-1'>1. 核心問題與判據核對（開跑前寫死）</h2>",
         "<p><b>核心問題</b>：JEPA 校準闸是否勝 heuristic（CAR）闸的 precision/false-accept？"
         "<b>主判據（plan §4）</b>：FPR@95%TPR −30% 或 AUC +0.05、ECE&lt;0.05、recall 保持、"
         "N=1000 不消失。</p>",
@@ -4657,7 +4694,7 @@ def build_html(art: Path, generated: str) -> str:
         "（car 全 N &gt;0.05 ✗ 未校準）；recall 保持：e2e Δrecall CI 不含 0 @N=0/100/500 ✓，"
         "N=1000 見 §4（precision 存活、1% 操作點 recall 收益歸零）。</p></div>",
 
-        "<h2>2. Gate-level 判別 + 校準（calibration splits，deploy FPR=1%）</h2>",
+        "<h2 id='sec-2'>2. Gate-level 判別 + 校準（calibration splits，deploy FPR=1%）</h2>",
         md_table_html(gate_table, ours_fn=lambda r: r[0].startswith("jepa"), note="本表為 gate-level 判別表（校準 split）：各 gate 在不同 N 下的 AUC、FPR@95%TPR 與 ECE。重點：jepa_utt 相對 car_utt 的 AUC 提升與 FPR 降低是否隨 N 持續；ECE &lt;0.05 表示校準良好。"),
         "<p class='small'>jepa_utt 全 N 判別 0.976-0.989 + 校準（ECE(iso) 0.026-0.044）；"
         "car_utt 全 N ≈chance-0.58 + 未校準（ECE(iso) 0.057-0.076）。word 级闸 raw 空间 1%FPR "
@@ -4675,7 +4712,7 @@ def build_html(art: Path, generated: str) -> str:
         "jepa_word 分數飽和（—）——印證 word 级 1%FPR 不可行、<b>utt 级才是可部署信号</b>。"
         "jepa_utt_n1000 1% 操作點飽和（—）、5% FPR 恢復（見 §4）。</p>",
 
-        "<h2>3. E2E（插入音訊，α=4.0，3 seeds mean±std，全 N×6 臂）</h2>",
+        "<h2 id='sec-3'>3. E2E（插入音訊，α=4.0，3 seeds mean±std，全 N×6 臂）</h2>",
         md_table_html(e2e_table, ours_fn=lambda r: r[1].startswith("jepa"), note="本表為 E2E 主表（α=4.0、3 seeds mean±std）：每個 N 與 arm 的 hotword_recall、F1、overall_wer 等。重點：jepa_utt_gate 是否在接近 always_boost 的 recall 下把 overall WER 控制在接近 no_gate；B-WER 為 hotword 錯誤率、U-WER 為非 hotword 錯誤率，兩者需同時看。"),
         "<h3>Recall vs ceiling + overall-WER 退化（derived）</h3>",
         recall_table,
@@ -4703,10 +4740,10 @@ def build_html(art: Path, generated: str) -> str:
         "成本，非闸校準）；N=1000 Δ0.000（闸未触发的平凡通过）。Anti-background WER 全臂不变"
         "（0.026/0.026/0.028/0.032 = no_gate ✓）。</p>",
 
-        "<h2>4. N=1000 操作點：诚实細節</h2>",
+        "<h2 id='sec-4'>4. N=1000 操作點：诚实細節</h2>",
         n1000_html,
 
-        "<h2>5. Figures（完整版，含 N=500/1000/2000）</h2>",
+        "<h2 id='sec-5'>5. Figures（完整版，含 N=500/1000/2000）</h2>",
         "<figure>" + auc_figure_svg(gm) +
         "<figcaption>Fig 1 — Gate-level AUC vs distractor count N（utterance-level 闸，"
         "calibration splits）：<b class='win'>JEPA 校準闸（綠，ours）AUC 0.976-0.989 全 N 維持</b> "
@@ -4727,13 +4764,13 @@ def build_html(art: Path, generated: str) -> str:
         "0.0775（N=100）→ 0.024（N=500）→ 0.0（N=1000）→ 0.0033（N=2000）——<b>骨架檢索瓶頸是 recall 上限</b>"
         "（限制因素是檢索、不是闸）。</figcaption></figure>",
 
-        "<h2>6. CAR retrieval 瓶頸（skeleton diagnostic，3 seeds mean）</h2>",
+        "<h2 id='sec-6'>6. CAR retrieval 瓶頸（skeleton diagnostic，3 seeds mean）</h2>",
         f"<ul>{retr_html}</ul>",
         "<p class='small'>CAR 骨架的 top-K retrieval 隨 N 急劇退化：N=100 時真詞只有 7.8% 落入 "
         "top-5（50.3% 落入 top-50）；N=1000 時 top-5 = 0%。這解釋了 heuristic 臂（car_*）的 "
         "recall 天花板，也限制任何闸的 e2e 收益上限——recall 問題的第一性瓶頸在檢索，不在闸。</p>",
 
-        "<h2>7. WS4 Scaling laws（9.75h → 116h → 960h；三點完成）</h2>",
+        "<h2 id='sec-7'>7. WS4 Scaling laws（9.75h → 116h → 960h；三點完成）</h2>",
         ws4_table_html(art),
         "<figure><img src='" + img_data_uri(art / "ws4_scaling" / "scaling_curves.png") +
         "'><figcaption>Fig 5 — WS4 scaling curves（4-panel：AUC p-v-a/p-v-r、near-miss RC1、"
@@ -4741,12 +4778,21 @@ def build_html(art: Path, generated: str) -> str:
         "（960h 预训练 28000 steps / 258.3 min 無坍缩；chain 自動接續完成）。</figcaption></figure>",
         ws4_interp_html(art),
 
-        phase4_ws5_html(art),
-        ws7_homophone_html(art),
-        ws2_multisota_html(art),
-        ws3_bilingual_html(art),
+        "<h2 class='part'><span class='part-tag'>Part C — 消融／壓力測試／診斷</span></h2>"
+        "<p class='small'>以下為消融、壓力測試與診斷實驗：變動一個因素查證"
+        "結論是否翻轉、或在極端條件下的邊界。這些結果不改變 Part A 的主"
+        "結論——它們界定結論成立的條件。</p>",
 
-        "<h2>8. 誠實 caveats（完整清單，照實呈現）</h2>",
+        phase4_ws5_html(art).replace("<h2>7.5 ", "<h2 id='sec-75'>7.5 ", 1),
+        ws7_homophone_html(art),
+        ws2_multisota_html(art).replace("<h2>7.6 ", "<h2 id='sec-76'>7.6 ", 1),
+        ws3_bilingual_html(art).replace("<h2>7.7 ", "<h2 id='sec-77'>7.7 ", 1),
+
+        "<h2 class='part'><span class='part-tag'>Part D — 誠實邊界與重現</span></h2>"
+        "<p class='small'>主結論的誠實邊界（照實呈現）、harness verdict、"
+        "完成狀態與全部 artifact 的重現路徑。</p>",
+
+        "<h2 id='sec-8'>8. 誠實 caveats（完整清單，照實呈現）</h2>",
         "<ul>"
         "<li><b>Overall-WER 退化 borderline FAIL @α=4.0</b>：jepa_utt vs no_gate +0.212/+0.243/"
         "+0.227（N=0/100/500）&gt; 0.2 判據——源於 injection-policy U-WER 成本（always-boost "
@@ -4776,10 +4822,10 @@ def build_html(art: Path, generated: str) -> str:
         "——FPR 粒度效应（1% ≈ 2/1.5 個 false accept）放大操作點敏感性。</li>"
         "</ul>",
 
-        "<h2>9. Harness 自身 verdict（verbatim，artifact 解析）</h2>",
+        "<h2 id='sec-9'>9. Harness 自身 verdict（verbatim，artifact 解析）</h2>",
         f"<ul>{verdict_html}</ul>",
 
-        "<h2>10. Done vs pending（照實）</h2>",
+        "<h2 id='sec-10'>10. Done vs pending（照實）</h2>",
         "<div class='pending'><ul>"
         "<li><b>Done</b>：WS1 wave-1 + wave-2（N∈{0,100,500,1000}×3 seeds 全鏈，主判據 GO——"
         "含 N=1000 誠實細節）；WS4 三点 scaling（9.75h/116h/960h×3 seeds + 曲线）；"
@@ -4809,7 +4855,7 @@ def build_html(art: Path, generated: str) -> str:
         "（§F，ready-to-fill——fill 程序見該節）；nano4 turnkey scripts：<code>experiments/slurm/</code>。</li>"
         "</ul></div>",
 
-        "<h2>11. Artifacts 與重現</h2>",
+        "<h2 id='sec-11'>11. Artifacts 與重現</h2>",
         "<p class='small'>Server <code>~/JEPA-Bias/outputs/experiments/</code>："
         "<code>v2_core/{v2_summary__v2.md, gate_metrics__v2.{json,csv}, v2_results__v2.json, "
         "v2_results__v2_tidy.csv, bootstrap_ci__v2.json, calibration_v2__v2.json, "
