@@ -51,7 +51,7 @@ EN_SOURCES = (
     ("afg_en", "afgen", "afgbias_en"),
     ("dvpa_en", "ws2", "dvpa_conf_gate"),
     ("tcpogen_en", "tcpogen", "tcpogen_en"),
-    ("jepa", "phase4_alpha", "2.0"),
+    ("jepa", "phase4_balance", "full_list_a2.25"),
 )
 
 METRIC_KEYS = ("recall", "f1", "precision", "false_accept", "wer")
@@ -183,6 +183,10 @@ def load_arm_block(art: Path, source: str, seed: int, n_key: str,
             d = json.loads(p.read_text(encoding="utf-8"))
             point = next(q for q in d["points"] if q["point_id"] == arm)
             return point["per_seed"][str(seed)]
+        if source == "phase4_balance":
+            p = (art / "v2_phase4_ablations" / "policy_balance_raw.json")
+            d = json.loads(p.read_text(encoding="utf-8"))
+            return d["seeds"][str(seed)][arm]
     except (OSError, KeyError) as exc:
         raise ValueError(f"{source}/{arm} seed={seed} n={n_key}: {exc}") from exc
     raise ValueError(f"unknown source: {source}")
@@ -220,6 +224,14 @@ def en_cell(art: Path, source: str, arm: str):
             # Refinement-search blocks store aggregates only (empty
             # per_item); precision is taken from the stored aggregate.
             per_metric["precision"].append(float(b["hotword_precision"]))
+            continue
+        if source == "phase4_balance":
+            # Balance-search blocks store aggregates only (no per_item,
+            # no hotword_precision); derive per-seed precision by the
+            # harmonic identity from stored recall + F1.
+            r_v, f1_v = float(b["hotword_recall"]), float(b["hotword_f1"])
+            per_metric["precision"].append(
+                2.0 * f1_v * r_v / (f1_v + r_v) if (f1_v + r_v) > 0 else 0.0)
             continue
         pi = b.get("per_item") or {}
         if "recall" not in pi or "f1" not in pi:

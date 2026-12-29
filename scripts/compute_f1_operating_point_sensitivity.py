@@ -141,6 +141,43 @@ def _refine_policy_cells(refine: dict, point_id: str) -> tuple[dict, list[float]
     return {k: _mean_std(v) for k, v in per_metric.items()}, wers
 
 
+def _balance_policy_cells(balance: dict, point_id: str) -> tuple[dict, list[float]]:
+    """Aggregate one balance-search point over the 3 protocol seeds.
+
+    Args:
+        balance: Loaded ``policy_balance_raw.json`` (per-seed aggregate
+            blocks only -- no per_item, no stored precision).
+        point_id: Balance point id, e.g. ``"full_list_a2.25"``.
+
+    Returns:
+        (mean±std cells dict, per-seed overall_wer list in SEEDS order).
+        Precision is derived per seed by the harmonic identity from
+        stored recall + F1.
+
+    Raises:
+        KeyError: When the point id is absent from the balance artifact.
+    """
+    per_metric: dict[str, list[float]] = {}
+    wers: list[float] = []
+    for seed in SEEDS:
+        b = balance["seeds"][str(seed)][point_id]
+        r_v, f1_v = float(b["hotword_recall"]), float(b["hotword_f1"])
+        vals = {
+            "recall": r_v,
+            "f1": f1_v,
+            "precision": (2.0 * f1_v * r_v / (f1_v + r_v)
+                          if (f1_v + r_v) > 0 else 0.0),
+            "false_accept": float(b["anti_false_accept"]),
+            "wer": float(b["overall_wer"]),
+            "u_wer": float(b["u_wer"]),
+            "b_wer": float(b["b_wer"]),
+        }
+        wers.append(vals["wer"])
+        for k, v in vals.items():
+            per_metric.setdefault(k, []).append(v)
+    return {k: _mean_std(v) for k, v in per_metric.items()}, wers
+
+
 def build(art: Path) -> dict:
     """Build the operating-point sensitivity artifact dict.
 
@@ -199,6 +236,55 @@ def build(art: Path) -> dict:
         )
         for key, point_id, kind, value, label in refine_specs:
             cells, per_seed_wer = _refine_policy_cells(refine, point_id)
+            reg = _mean_std([w - ng for w, ng in zip(per_seed_wer, ng_wers)])
+            policies.append({
+                "key": key,
+                "label": label,
+                "policy": kind,
+                "value": value,
+                "cells": cells,
+                "ower_regression_vs_no_gate": reg,
+                "no_gate_wer_mean": round(ng_mean, 4),
+            })
+    balance_path = art / "v2_phase4_ablations" / "policy_balance_raw.json"
+    if balance_path.exists():
+        balance = json.loads(balance_path.read_text(encoding="utf-8"))
+        balance_specs = (
+            ("alpha1.25", "full_list_a1.25", "full_list", 1.25,
+             "JEPA-Bias @ alpha=1.25 (full-list, balance)"),
+            ("alpha1.5", "full_list_a1.5", "full_list", 1.5,
+             "JEPA-Bias @ alpha=1.5 (full-list, balance)"),
+            ("alpha1.75", "full_list_a1.75", "full_list", 1.75,
+             "JEPA-Bias @ alpha=1.75 (full-list, balance)"),
+            ("alpha2.25", "full_list_a2.25", "full_list", 2.25,
+             "JEPA-Bias @ alpha=2.25 (full-list, F.1a primary)"),
+            ("alpha2.75", "full_list_a2.75", "full_list", 2.75,
+             "JEPA-Bias @ alpha=2.75 (full-list, balance)"),
+            ("alpha3.25", "full_list_a3.25", "full_list", 3.25,
+             "JEPA-Bias @ alpha=3.25 (full-list, balance)"),
+            ("alpha3.5", "full_list_a3.5", "full_list", 3.5,
+             "JEPA-Bias @ alpha=3.5 (full-list, balance)"),
+            ("topk5_a2.0", "topk_k5_a2.0", "topk", 5.0,
+             "JEPA-Bias @ disc top-K 5, alpha=2.0"),
+            ("topk15_a2.0", "topk_k15_a2.0", "topk", 15.0,
+             "JEPA-Bias @ disc top-K 15, alpha=2.0"),
+            ("topk20_a2.0", "topk_k20_a2.0", "topk", 20.0,
+             "JEPA-Bias @ disc top-K 20, alpha=2.0"),
+            ("topk5_a2.5", "topk_k5_a2.5", "topk", 5.0,
+             "JEPA-Bias @ disc top-K 5, alpha=2.5"),
+            ("topk15_a2.5", "topk_k15_a2.5", "topk", 15.0,
+             "JEPA-Bias @ disc top-K 15, alpha=2.5"),
+            ("topk20_a2.5", "topk_k20_a2.5", "topk", 20.0,
+             "JEPA-Bias @ disc top-K 20, alpha=2.5"),
+            ("topk5_a3.0", "topk_k5_a3.0", "topk", 5.0,
+             "JEPA-Bias @ disc top-K 5, alpha=3.0"),
+            ("topk15_a3.0", "topk_k15_a3.0", "topk", 15.0,
+             "JEPA-Bias @ disc top-K 15, alpha=3.0"),
+            ("topk20_a3.0", "topk_k20_a3.0", "topk", 20.0,
+             "JEPA-Bias @ disc top-K 20, alpha=3.0"),
+        )
+        for key, point_id, kind, value, label in balance_specs:
+            cells, per_seed_wer = _balance_policy_cells(balance, point_id)
             reg = _mean_std([w - ng for w, ng in zip(per_seed_wer, ng_wers)])
             policies.append({
                 "key": key,

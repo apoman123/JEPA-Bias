@@ -161,6 +161,8 @@ def _sens_fixture():
             "0.3042±0.0024", "0.3586±0.0095", "0.2430±0.0095"),
         pol("alpha3", "JEPA-Bias @ alpha=3.0 (full-list, F.1a primary)",
             "0.2492±0.0012", "0.2307±0.0062", "0.1151±0.0062"),
+        pol("alpha2.25", "JEPA-Bias @ alpha=2.25 (full-list, F.1a primary)",
+            "0.2058±0.0024", "0.1397±0.0033", "0.0241±0.0033"),
         pol("alpha2", "JEPA-Bias @ alpha=2.0 (full-list)",
             "0.1975±0.0020", "0.1397±0.0033", "0.0241±0.0033"),
         pol("topk10", "JEPA-Bias @ disc top-K 10",
@@ -176,11 +178,12 @@ def test_operating_point_sensitivity_html():
     assert "F.1a 操作點敏感度" in html_out
     rows = re.findall(r"<tr[^>]*>.*?</tr>", html_out, flags=re.S)
     data_rows = [r for r in rows if "<td>" in r]
-    assert len(data_rows) == 4
+    assert len(data_rows) == 5
     for row in data_rows:
         assert row.count("<td>") == 9, row
         assert row.count("</td>") == 9, row
-    assert "class='ours-row'" in data_rows[2]  # alpha2 deployable primary
+    assert "class='ours-row'" in data_rows[2]  # alpha2.25 Pareto primary
+    assert "<td>0.2058±0.0024</td>" in html_out
     assert "<td>0.2492±0.0012</td>" in html_out
     assert "<td>0.1975±0.0020</td>" in html_out
     assert "<td>0.1397±0.0033</td>" in html_out
@@ -431,10 +434,10 @@ def test_g1_table_renders_f1_precision_and_fa():
     assert "+0.0267" in data_rows[0]  # Δrecall lift
 
 
-def test_en_jepa_primary_is_alpha2():
-    """EN primary = deployable alpha=2.0 (alpha=3.0 WER 0.2307 too high)."""
+def test_en_jepa_primary_is_alpha225():
+    """EN primary = balance-search Pareto point alpha=2.25 (same WER as 2.0)."""
     import final_v23_fill_headline as fill
-    assert ("jepa", "phase4_alpha", "2.0") in fill.EN_SOURCES
+    assert ("jepa", "phase4_balance", "full_list_a2.25") in fill.EN_SOURCES
 
 
 def test_en_cell_phase4_alpha_deployable_point():

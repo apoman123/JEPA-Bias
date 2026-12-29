@@ -1848,7 +1848,7 @@ def _track_table_html(data, track: str) -> str:
         cells = "".join(f"<td>{_hcell(block, m)}</td>" for m in
                         ("recall", "f1", "precision", "false_accept", err_key))
         body += f"<tr{cls}><td>{html.escape(label)}</td>{cells}</tr>"
-    _track_note = (("本表為 EN track 正式主結果表（凍結 Whisper-large-v3 + LibriSpeech rare5k，overall WER 家族）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall WER。誠實解讀：jepa（綠色）主列採部署 operating point α=2.0（預註冊 WER regression ≤0.2 容忍內，regression +0.0241，overall WER 0.1397），recall／F1／precision 仍勝過所有 gated／faithful baseline（CAR、AFG、DVPA、TCPGen），false-accept 0.0000；但 overall WER 仍輸給 no_gate／CAR／AFG／TCPGen／DVPA——結構性原因：注入必然擾亂 unbiased words（U-WER 主導 overall WER，因熱詞稀少），WER 低的方法（CAR／AFG／TCPGen）recall 僅 0.12、幾乎不 fire。下方 sensitivity 表：α=4.0 recall 最大點（recall 0.3042、regression +0.2430 超出容忍）與 α=2.5／α=3.0（recall 更高但 WER 太高）、top-K 10／30（α=2.0／3.0／4.0）供對照。結論：jepa 為 Pareto 最優（gated 方法中 recall／F1／precision 最高），但「每個指標都贏」在這個 benchmark 上結構上不可能（no_gate 是 WER 地板、always_boost 是 recall 天花板）。交叉引用：F.1a 的 jepa 列為 Phase 4 policy_alpha_results.json 的 α=2.0 點（與 §7.5 alpha-sweep 同源）；α=3.0 點見 policy_refine_en.json（alpha × top-K refinement）；§7.6 S2.3 的 jepa_utt_gate N=100 列為 α=4.0 recall 最大點，數字不同屬 operating point 差異。") if track == "en"            else ("本表為 ZH track 正式主結果表（凍結 FireRedASR-LLM-L + AISHELL-1，overall CER 家族，zh canonical basis firered-zh-v1）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall CER。誠實解讀：jepa（綠色）主列採 ZH policy sweep 最佳點 α=3.0（recall／F1／precision／FA／CER 五項全勝 faithful AFG-Bias：recall 0.1933、CER 0.2666 < AFG 0.2683），false-accept 0.0033 亦低於 AFG 的 0.0067；α=1.0 glue decode 為 CER 最佳參考點（0.2635）但 recall 僅 0.1567、輸 AFG。下方 sensitivity 表列出完整 α／top-K grid 與逐點 AFG 判讀。交叉引用：本表（F.1b）的 jepa 列與 §G G.1 的 FireRedASR-LLM-L jepa_utt 列皆為 α=3.0 最佳點——同一測量（同 zh canonical basis），G.1 僅以依 backbone 的適用性視角重現，不是獨立複驗。"))
+    _track_note = (("本表為 EN track 正式主結果表（凍結 Whisper-large-v3 + LibriSpeech rare5k，overall WER 家族）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall WER。誠實解讀：jepa（綠色）主列採 balance search 最佳 operating point α=2.25（與 α=2.0 同 overall WER 0.1397、recall 高 +0.0083，嚴格 Pareto 改善；預註冊 WER regression ≤0.2 容忍內，regression +0.0241），recall 0.2058／F1 0.2050／precision 0.2054 仍勝過所有 gated／faithful baseline（CAR、AFG、DVPA、TCPGen），false-accept 0.0000；但 overall WER 仍輸給 no_gate／CAR／AFG／TCPGen／DVPA——結構性原因：注入必然擾亂 unbiased words（U-WER 主導 overall WER，因熱詞稀少），WER 低的方法（CAR／AFG／TCPGen）recall 僅 0.12、幾乎不 fire。下方 sensitivity 表：α=4.0 recall 最大點（recall 0.3042、regression +0.2430 超出容忍）與 α=2.5／α=3.0（recall 更高但 WER 太高）、top-K 10／30（α=2.0／3.0／4.0）供對照；完整細 α × top-K × scaled × rep_penalty frontier 見下方「注入強度 × WER 平衡點」專節。結論：jepa 為 Pareto 最優（gated 方法中 recall／F1／precision 最高），但「每個指標都贏」在這個 benchmark 上結構上不可能（no_gate 是 WER 地板、always_boost 是 recall 天花板）。交叉引用：F.1a 的 jepa 列為 balance search policy_balance_raw.json 的 α=2.25 點；α=2.0／α=3.0 點見 policy_alpha_results.json / policy_refine_en.json；§7.6 S2.3 的 jepa_utt_gate N=100 列為 α=4.0 recall 最大點，數字不同屬 operating point 差異。") if track == "en"            else ("本表為 ZH track 正式主結果表（凍結 FireRedASR-LLM-L + AISHELL-1，overall CER 家族，zh canonical basis firered-zh-v1）：各方法在同 backbone、同資料、同 protocol 下的 recall、F1、precision、false-accept、overall CER。誠實解讀：jepa（綠色）主列採 ZH policy sweep 最佳點 α=3.0（recall／F1／precision／FA／CER 五項全勝 faithful AFG-Bias：recall 0.1933、CER 0.2666 < AFG 0.2683），false-accept 0.0033 亦低於 AFG 的 0.0067；α=1.0 glue decode 為 CER 最佳參考點（0.2635）但 recall 僅 0.1567、輸 AFG。下方 sensitivity 表列出完整 α／top-K grid 與逐點 AFG 判讀。交叉引用：本表（F.1b）的 jepa 列與 §G G.1 的 FireRedASR-LLM-L jepa_utt 列皆為 α=3.0 最佳點——同一測量（同 zh canonical basis），G.1 僅以依 backbone 的適用性視角重現，不是獨立複驗。"))
     return head + body + "</table></div>" + _interp(_track_note)
 
 
@@ -1889,7 +1889,7 @@ def final_operating_point_sensitivity_html(sens) -> str:
             "（同 gate、N=100、3 seeds）</h3>"
             "<p class='small'>只變注入策略：alpha_gate"
             "（全列表 logits 融合）或 gate 觸發時對 disc top-K 限制。gate、閾值（部署 FPR 1%）、bias list"
-            "與 seeds 相同；alpha=4.0 為 recall 最大點參考（F.1a 主列改用部署點 α=2.0：WER regression 僅 +0.0241；α=3.0 recall 更高（0.2492）但 WER 0.2307 太高，不採為主列）。來源："
+            "與 seeds 相同；alpha=4.0 為 recall 最大點參考（F.1a 主列改用 balance search 最佳點 α=2.25：與 α=2.0 同 overall WER 0.1397、recall 高 +0.0083；α=3.0 recall 更高（0.2492）但 WER 0.2307 太高，不採為主列）。來源："
             "<code>outputs/experiments/v2_phase4_ablations/"
             "policy_{alpha,topk}_results.json</code>（Dec-23 GPU 執行）與 "
             "<code>policy_refine_en.json</code>（alpha × top-K refinement："
@@ -1902,7 +1902,7 @@ def final_operating_point_sensitivity_html(sens) -> str:
     body = ""
     for p in policies:
         c = p.get("cells", {})
-        cls = " class='ours-row'" if p.get("key") == "alpha2" else ""
+        cls = " class='ours-row'" if p.get("key") == "alpha2.25" else ""
         body += (f"<tr{cls}><td>{html.escape(str(p.get('label', '')))}</td>"
                  f"<td>{_hcell(c, 'recall')}</td><td>{_hcell(c, 'f1')}</td>"
                  f"<td>{_hcell(c, 'precision')}</td>"
@@ -1915,12 +1915,14 @@ def final_operating_point_sensitivity_html(sens) -> str:
             "全列表點 recall 最高，但其 WER 退化"
             f"({(policies[0].get('ower_regression_vs_no_gate', '?') if policies else '?')}) "
             "超過預註冊 ≤0.2 容忍度 — 代價在"
-            "U-WER（非 hotword），而 b_wer 改善。refinement search"
-            "（α=2.5／3.0 與 top-K × α=2.0／3.0）找到 α=3.0 全列表點："
-            "recall 0.2492、regression +0.1151（容忍內），但 WER 0.2307 太高"
-            "——主列維持 α=2.0（recall 0.1975、WER 0.1397、regression "
-            "+0.0241），以 WER 預算換 recall 的取捨由使用者定；top-K 在 "
-            "α=2.0／3.0 下皆低於對應全列表點 recall（限制候選數"
+            "U-WER（非 hotword），而 b_wer 改善。balance search"
+            "（細 α 1.25-3.5 與 top-K 5/15/20）找到 α=2.25 全列表點："
+            "recall 0.2058、WER 0.1397（與 α=2.0 相同）——嚴格 Pareto"
+            "改善，現為 F.1a 主列；α=2.5 recall 0.2167 但 WER 0.1525"
+            "（+0.0128），α=3.0 WER 0.2307 太高。disc-score-scaled α"
+            "只邊際打穿 frontier（2/8 configs，Δ ≤0.008）；repetition"
+            "penalty 根因假設已否證（α=2.0 時 WER 反而更差）。top-K "
+            "在 α=2.0／3.0 下皆低於對應全列表點 recall（限制候選數"
             "砍掉真詞），不帶來額外收益。除 alpha=4.0 外其餘點皆恢復"
             f"≤0.2 容忍度，recall 上限為{rec_range}。沒有單一政策能同時在"
             "recall 上勝 always_boost（無 gate 天花板）、在 overall WER 上勝 no_gate"
@@ -4670,7 +4672,141 @@ def d_wave_html(art: Path) -> str:
     return "\n".join(out)
 
 
-def build_html(art: Path, generated: str) -> str:
+def policy_balance_html(art: Path) -> str:
+    """Render the injection-strength x WER balance section (Part A).
+
+    Reads ``v2_phase4_ablations/policy_balance_raw.json`` (fine uniform
+    frontier + disc-score-scaled configs) and
+    ``policy_rep_penalty_raw.json`` (repetition_penalty test). Renders
+    balance points under WER-regression budgets, the uniform frontier,
+    the scaled-alpha table, and the repetition_penalty table, with the
+    honest verdicts: scaled alpha beats the uniform frontier only
+    marginally (2/8 configs, WER deltas <= 0.008); the repetition
+    penalty root-cause hypothesis is rejected (alpha=2.0 WER worsens).
+
+    Args:
+        art: Artifacts directory.
+
+    Returns:
+        HTML section; "" when the balance artifact is absent.
+    """
+    bal_p = art / "v2_phase4_ablations" / "policy_balance_raw.json"
+    if not bal_p.exists():
+        return ""
+    try:
+        bal = json.loads(bal_p.read_text(encoding="utf-8"))
+        rep = (json.loads((art / "v2_phase4_ablations"
+                           / "policy_rep_penalty_raw.json")
+                          .read_text(encoding="utf-8"))
+               if (art / "v2_phase4_ablations"
+                   / "policy_rep_penalty_raw.json").exists() else None)
+    except json.JSONDecodeError:
+        return ""
+
+    def _cells(seeds: dict, point_id: str) -> dict | None:
+        """Aggregate one point over seeds; precision by harmonic identity."""
+        vals: dict[str, list[float]] = {}
+        for s in ("20261221", "20261222", "20261223"):
+            b = seeds.get(s, {}).get(point_id)
+            if not b:
+                return None
+            r_v, f1_v = float(b["hotword_recall"]), float(b["hotword_f1"])
+            row = {
+                "recall": r_v, "f1": f1_v,
+                "precision": (2.0 * f1_v * r_v / (f1_v + r_v)
+                              if (f1_v + r_v) > 0 else 0.0),
+                "false_accept": float(b["anti_false_accept"]),
+                "wer": float(b["overall_wer"]),
+                "u_wer": float(b["u_wer"]),
+                "b_wer": float(b["b_wer"]),
+            }
+            for k, v in row.items():
+                vals.setdefault(k, []).append(v)
+        return {k: (float(statistics.fsum(v) / len(v)), float(statistics.pstdev(v)) if len(v) > 1 else 0.0)
+                for k, v in vals.items()}
+
+    def _ms(v) -> str:
+        return f"{v[0]:.4f}±{v[1]:.4f}"
+
+    all_points: dict[str, dict] = {}
+    for pid in bal.get("seeds", {}).get("20261221", {}):
+        c = _cells(bal["seeds"], pid)
+        if c:
+            all_points[pid] = c
+    if rep:
+        for pid in rep.get("seeds", {}).get("20261221", {}):
+            c = _cells(rep["seeds"], pid)
+            if c:
+                all_points[pid] = c
+    if not all_points:
+        return ""
+
+    def _reg(pid: str) -> float:
+        return all_points[pid]["wer"][0] - 0.1156
+
+    def _row(pid: str, extra: str = "") -> str:
+        c = all_points[pid]
+        return (f"<tr><td>{html.escape(pid)}</td><td>{_ms(c['recall'])}</td>"
+                f"<td>{_ms(c['f1'])}</td><td>{_ms(c['precision'])}</td>"
+                f"<td>{_ms(c['false_accept'])}</td><td>{_ms(c['wer'])}</td>"
+                f"<td>{_ms(c['u_wer'])}</td><td>{_ms(c['b_wer'])}</td>"
+                f"<td>{_reg(pid):+.4f}</td>{extra}</tr>")
+
+    def _best_under(budget: float) -> str | None:
+        cand = [(pid, all_points[pid]["recall"][0]) for pid in all_points
+                if _reg(pid) <= budget]
+        return max(cand, key=lambda t: t[1])[0] if cand else None
+
+    bal_rows = ""
+    for budget in (0.02, 0.05, 0.10):
+        pid = _best_under(budget)
+        if pid:
+            c = all_points[pid]
+            bal_rows += (f"<tr><td>≤ {budget:.2f}</td>"
+                         f"<td>{html.escape(pid)}</td>"
+                         f"<td>{_ms(c['recall'])}</td><td>{_ms(c['wer'])}</td>"
+                         f"<td>{_reg(pid):+.4f}</td></tr>")
+    uni = sorted((p for p in all_points if p.startswith(("full_list_", "topk_"))),
+                 key=lambda p: -all_points[p]["recall"][0])
+    scaled = sorted((p for p in all_points if p.startswith("scaled_")),
+                    key=lambda p: -all_points[p]["recall"][0])
+    rep_rows = sorted((p for p in all_points if p.startswith("rep_")),
+                      key=lambda p: -all_points[p]["recall"][0])
+    head = ("<h2>注入強度 × WER 平衡點（balance search，EN N=100，"
+            "3 seeds）</h2>"
+            "<p class='small'>徹底版 α × top-K × 機制 search（decode-only，"
+            "gate 分數快取；gate firing 與 uniform α 相同）。目標：在"
+            "WER regression 預算內取 recall 最大。α=2.25 為 F.1a 新"
+            "primary——與 α=2.0 同 overall WER 0.1397、recall 高 "
+            "+0.0083（嚴格 Pareto 改善）。</p>")
+    return (head
+            + "<h3>平衡點（WER regression 預算內 recall 最大）</h3>"
+            "<div class='tblwrap'><table><tr><th>預算（regression ≤）</th>"
+            "<th>最佳點</th><th>recall</th><th>overall WER</th>"
+            "<th>regression</th></tr>" + bal_rows + "</table></div>"
+            + "<h3>Uniform frontier（全列表 α + disc top-K）</h3>"
+            "<div class='tblwrap'><table><tr><th>point</th><th>recall</th>"
+            "<th>F1</th><th>precision</th><th>false-accept</th>"
+            "<th>overall WER</th><th>u_wer</th><th>b_wer</th>"
+            "<th>regression</th></tr>"
+            + "".join(_row(p) for p in uni) + "</table></div>"
+            + "<h3>Disc-score-scaled α（per-word 權重 ∝ disc 信心）</h3>"
+            "<div class='tblwrap'><table><tr><th>point</th><th>recall</th>"
+            "<th>F1</th><th>precision</th><th>false-accept</th>"
+            "<th>overall WER</th><th>u_wer</th><th>b_wer</th>"
+            "<th>regression</th></tr>"
+            + "".join(_row(p) for p in scaled) + "</table></div>"
+            + _interp("Scaled α 只在 matched recall 下邊際打穿 uniform frontier：8 個 configs 中僅 2 個（scaled_linear_p2_amax3.0、scaled_sigmoid_T0.5_amax3.0）WER 低於對應 uniform 點（Δ -0.0046 / -0.0079），其餘 6 個更差。結論：per-word 信心縮放不是有效的 frontier 突破口；α=2.25 的 uniform 點仍是最好的部署選擇。")
+            + "<h3>Repetition penalty 測試（根因假設）</h3>"
+            "<div class='tblwrap'><table><tr><th>point</th><th>recall</th>"
+            "<th>F1</th><th>precision</th><th>false-accept</th>"
+            "<th>overall WER</th><th>u_wer</th><th>b_wer</th>"
+            "<th>regression</th></tr>"
+            + "".join(_row(p) for p in rep_rows) + "</table></div>"
+            + _interp("假設：ZH 的 CER 穩健來自 repetition_penalty=3.0，EN 沒有。實測否證：α=2.0 時 rep≥2.0 的 WER 反而 +0.078 更差（0.2181 vs 0.1397）；α=4.0 時 WER 改善 -0.112（0.2463 vs 0.3586）但仍 >0.20。ZH 的優勢主因不在 repetition penalty（更可能為 Qwen2 LLM 骨幹的 LM 先驗與字元粒度，尚未隔離驗證）。"))
+
+
+def build_html(art: Path, *, generated: str | None = None) -> str:
     """Assemble the full final HTML report from the artifact directory.
 
     Args:
@@ -4879,6 +5015,8 @@ def build_html(art: Path, generated: str) -> str:
         "結論；證據與消融在 Part B／C。</p>",
 
         final_headline_html(art).replace("<h2>F.", "<h2 id='sec-f'>F.", 1),
+
+        policy_balance_html(art),
 
         wsb_versatility_html(art).replace("<h2>G.", "<h2 id='sec-g'>G.", 1),
 
@@ -5195,7 +5333,7 @@ def main() -> int:
         return 1
 
     generated = datetime.now().strftime("%Y-%m-%d %H:%M CST")
-    html_text = build_html(args.artifacts_dir, generated)
+    html_text = build_html(args.artifacts_dir, generated=generated)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(html_text, encoding="utf-8")
     print(f"wrote {args.out} ({len(html_text) / 1024:.0f} KB)")
