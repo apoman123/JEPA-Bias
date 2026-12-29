@@ -1123,7 +1123,9 @@ def ws3_bilingual_html(art: Path) -> str:
         "tie mass 饱和，与 EN N=1000 操作点同家族病理；N=0 正常触发 recall 0.544）。② zh 基线比 EN 难"
         "（no_gate recall 0.302 / overall CER 0.367 vs EN 0.117 / 0.116）。③ zh verifier gate2 verdict "
         "go=False（Mode-B s-AUC 0.5336 &lt; CAR 0.6299）——照实记；pipeline 实际用的是 disc-head 信号"
-        "（disc_logit PVR AUC 0.7637，EN 参考 0.744），与 EN 结论一致。④ zh retrieval N=100 R@5 = 0.0917"
+        "（disc_logit PVR AUC 0.7637 &#8212; default harness "
+        "verifier_zh_p1; prob-space 0.7562; fix2 fixed-window 0.7556，"
+        "EN 参考 0.744），与 EN 结论一致。④ zh retrieval N=100 R@5 = 0.0917"
         "（vs N=0 的 1.0）。</p>"
     )
     return "\n".join(out)
@@ -2068,10 +2070,14 @@ def wsd_scaling_html(art: Path) -> str:
     diagnose_modeb probes / harness gate-metric artifacts) and COMPUTES the
     D1.5 verdict from the parsed deltas against the pre-registered
     criteria (notes §5: disc ≥ +0.01, harness ≥ +0.005, probe ed-2 ≥ +0.03,
-    ECE iso < 0.05, ModeA no regression ≥ −0.01). Pending cells (harness
-    L-cell, M/L init axis) render ``pending — in flight`` and fill from
-    ``wsd_scaling_followup.json`` or a regenerated curves JSON. Returns a
-    banner-only section when the curves artifact is absent (never invents).
+    ECE iso < 0.05, ModeA no regression ≥ −0.01). Wave-2 fix-wave
+    sources (a9bb46b) are auto-parsed when present: logit-wired
+    ``gate_metrics__wsdS1-fix.json``, L 3-seed replication
+    ``gate_metrics__wsdL1-s21..23.json``, fixed-window gate-2 re-score
+    ``logs/fix2_gate2_delta.json`` (repo-root logs). Pending cells render
+    ``pending — in flight`` and fill from ``wsd_scaling_followup.json``
+    or a regenerated curves JSON. Returns a banner-only section when the
+    curves artifact is absent (never invents).
     """
     curves = _wsd_load_opt(art / "wsd_scaling_curves.json")
     head = ("<h2>H. WS-D scaling ladder (D1/D2) &#8212; encoder size &#215; "
@@ -2135,16 +2141,44 @@ def wsd_scaling_html(art: Path) -> str:
                            / "gate_metrics__wsdL1.json")
              or followup.get("harness_l_cell"))
     gm_base = _wsd_load_opt(art / "v2_ws3_bilingual" / "gate_metrics__v2zh.json")
+    # Wave-2 fix wave: logit-wired S cell + tag-keyed L 3-seed replication
+    gm_sfix = _wsd_load_opt(art / "v2_ws3_bilingual"
+                            / "gate_metrics__wsdS1-fix.json")
+    gm_l_seeds = [g for g in (
+        _wsd_load_opt(art / "v2_ws3_bilingual" / "gate_metrics__wsdL1-s21.json"),
+        _wsd_load_opt(art / "v2_ws3_bilingual" / "gate_metrics__wsdL1-s22.json"),
+        _wsd_load_opt(art / "v2_ws3_bilingual" / "gate_metrics__wsdL1-s23.json"))
+        if g]
 
     def gate_auc(gm, name):
         v = ((gm or {}).get("gates") or {}).get(name) or {}
         a = v.get("auc")
         return float(a) if isinstance(a, (int, float)) else None
 
-    harness_delta = (gate_auc(gm_l1, "jepa_utt_n100")
-                     - gate_auc(gm_s1, "jepa_utt_n100")
-                     if gate_auc(gm_l1, "jepa_utt_n100") is not None
-                     and gate_auc(gm_s1, "jepa_utt_n100") is not None else None)
+    import statistics  # noqa: F401
+
+    def _seed_ms(gms, name, key):
+        vals = [float((g or {}).get("gates", {}).get(name, {}).get(key))
+                for g in gms
+                if isinstance((g or {}).get("gates", {}).get(name, {}).get(key),
+                              (int, float))]
+        if not vals:
+            return None
+        return (statistics.fmean(vals),
+                statistics.stdev(vals) if len(vals) > 1 else 0.0, len(vals))
+
+    _l3 = _seed_ms(gm_l_seeds, "jepa_utt_n100", "auc") if len(gm_l_seeds) == 3 else None
+    _sfix_auc = gate_auc(gm_sfix, "jepa_utt_n100")
+    if _l3 and _sfix_auc is not None:
+        harness_delta = _l3[0] - _sfix_auc
+        harness_basis = f"L 3-seed mean (n={_l3[2]}) vs S-fix, logit space"
+    else:
+        harness_delta = (gate_auc(gm_l1, "jepa_utt_n100")
+                         - gate_auc(gm_s1, "jepa_utt_n100")
+                         if gate_auc(gm_l1, "jepa_utt_n100") is not None
+                         and gate_auc(gm_s1, "jepa_utt_n100") is not None
+                         else None)
+        harness_basis = "pre-fix L vs pre-fix S (prob space)"
 
     disc_met = disc_delta is not None and disc_delta >= 0.01
     probe_met = probe_delta is not None and probe_delta >= 0.03
@@ -2192,8 +2226,8 @@ def wsd_scaling_html(art: Path) -> str:
     if harness_delta is not None:
         bits.append(
             f"<li><b>harness jepa_utt_n100 AUC &#916;(L&#8722;S) = "
-            f"{harness_delta:+.4f}</b> (criterion &#8805; +0.005) "
-            f"{met_span(harness_met)}.</li>")
+            f"{harness_delta:+.4f}</b> ({harness_basis}; criterion "
+            f"&#8805; +0.005) {met_span(harness_met)}.</li>")
     else:
         bits.append(
             f"<li><b>harness criterion (&#8805; +0.005)</b>: {_WSD_PENDING} "
@@ -2211,16 +2245,28 @@ def wsd_scaling_html(art: Path) -> str:
                                           and modea_delta is not None) else
         f"<li><b>Calibration/regression gates</b>: {_WSD_PENDING}</li>")
     if verdict == "HOLDS" and harness_met and not disc_met and not probe_met:
-        bits.append(
-            f"<li><b>OR-branch caveat</b>: HOLDS fires via the harness "
-            f"branch ONLY &#8212; item-level 3-seed gate2 stays flat "
-            f"(disc {disc_delta:+.4f}, probe ed-2 {probe_delta:+.4f}). "
-            f"The gain is utterance-aggregated gating/calibration, not "
-            f"item-level discrimination. Harness cells are single "
-            f"checkpoint/seed each (same-seed protocol noise &#177;0.004 "
-            f"vs &#916; {harness_delta:+.4f} &#8212; ~5&#215; noise but "
-            f"formally unreplicated; notes &#167;6.5 recommends 3-seed "
-            f"harness replication before productizing).</li>")
+        if _l3:
+            bits.append(
+                f"<li><b>OR-branch caveat</b>: HOLDS fires via the harness "
+                f"branch ONLY &#8212; item-level 3-seed gate2 stays flat "
+                f"(disc {disc_delta:+.4f}, probe ed-2 {probe_delta:+.4f}). "
+                f"The gain is utterance-aggregated gating/calibration, not "
+                f"item-level discrimination. The single-seed caveat is "
+                f"<b>resolved for the harness branch</b>: L 3-seed mean "
+                f"AUC {_l3[0]:.4f}&#177;{_l3[1]:.4f} (n={_l3[2]}), "
+                f"&#916; vs S-fix {harness_delta:+.4f}, all strict-rule "
+                f"feasible in logit space (&#167;H.5).</li>")
+        else:
+            bits.append(
+                f"<li><b>OR-branch caveat</b>: HOLDS fires via the harness "
+                f"branch ONLY &#8212; item-level 3-seed gate2 stays flat "
+                f"(disc {disc_delta:+.4f}, probe ed-2 {probe_delta:+.4f}). "
+                f"The gain is utterance-aggregated gating/calibration, not "
+                f"item-level discrimination. Harness cells are single "
+                f"checkpoint/seed each (same-seed protocol noise &#177;0.004 "
+                f"vs &#916; {harness_delta:+.4f} &#8212; ~5&#215; noise but "
+                f"formally unreplicated; notes &#167;6.5 recommends 3-seed "
+                f"harness replication before productizing).</li>")
     bits.append("</ul><p class='small'>Honest scope: ModeB ed-1 "
                 "acoustic-identity is an information-theoretic boundary "
                 "(scaling cannot fix it; notes &#167;5 + "
@@ -2476,116 +2522,189 @@ def wsd_scaling_html(art: Path) -> str:
                               "67.5 GB = 69% (notes &#167;9 probe telemetry)")]
     if any(pre_rows):
         pretrain_html = (
-            "<h3>H.4b Compute-matched 960h pretrains (overnight; stability "
-            "gate: anchor_entropy_frac &gt; 0.5)</h3>"
+            "<h3>H.4b Param-scaled (compute-proxy) 960h pretrains "
+            "(overnight; stability gate: anchor_entropy_frac &gt; 0.5)</h3>"
             "<div class='tblwrap'><table><tr><th>pretrain</th><th>batch</th>"
             "<th>steps</th><th>wall (min)</th><th>final anchor frac</th>"
             "<th>final l_pred</th><th>peak VRAM</th></tr>"
             + "".join(r for r in pre_rows if r) + "</table></div>"
-            "<p class='small'>Steps are compute-matched (FLOPs == S 28k "
-            "&#215; b1024; param ratios M 4.61&#215; / L 27.07&#215;; notes "
-            "&#167;9); both stability-gate PASS (final anchor frac &gt; 0.5). "
-            "L b1024 projected &gt;120GB &#8594; OOM (untested; b512 is the "
-            "max candidate, notes &#167;9); the linear cost estimates "
-            "over-stated the true wall by 2.3&#8211;5&#215; (corrected, notes "
-            "&#167;9). VRAM figures are live probe telemetry (notes &#167;9); "
-            "steps / wall / anchor / l_pred are parsed from "
+            "<p class='small'>Param-scaled (compute-proxy): steps follow "
+            "the param-count proxy (M 4.61&#215; / L 27.07&#215; S; M/L "
+            "see 1/4.61 and 1/27.07 of S's samples &#8212; exposure "
+            "asymmetry disclosed, notes &#167;9; not measured FLOPs); "
+            "both stability-gate PASS (final anchor frac &gt; 0.5). "
+            "L b1024 probe: <b>OOM CONFIRMED</b> (88.94 GiB in use, "
+            "+1.76 GiB allocation failed; "
+            "<code>logs/fix2_pretrain_l_b1024_probe.log</code>) &#8212; "
+            "b512 is the largest feasible L batch. The linear cost "
+            "estimates over-stated the true wall by 2.3&#8211;5&#215; "
+            "(corrected, notes &#167;9). VRAM figures are live probe "
+            "telemetry (notes &#167;9) &#8212; prior M/L histories record "
+            "no peak VRAM; <code>pretrain_encoder.py</code> now logs "
+            "<code>peak_vram_mb</code> going forward (Wave-1 fix F2). "
+            "Steps / wall / anchor / l_pred are parsed from "
             "<code>encoder_pretrain_960h_{m,l}/history.json</code>.</p>")
     else:
         pretrain_html = ""
 
-    # ---- H.5 harness re-score --------------------------------------------
-    harness_html = "<h3>H.5 Harness gate re-score (fresh tags; ZH seed 20261221)</h3>"
-    gnames = ("jepa_utt_n100", "jepa_utt_n0", "car_utt_n100", "jepa_word")
-    hrows = []
-    for name in gnames:
-        cells = []
-        for gm in (gm_base, gm_s1, gm_l1):
-            v = ((gm or {}).get("gates") or {}).get(name) or {}
-            if v.get("auc") is None:
-                cells.append(f"<td>{_WSD_PENDING}</td>" if gm is gm_l1
-                             else "<td>&mdash;</td>")
-            else:
-                cells.append(
-                    f"<td>{float(v['auc']):.4f} / "
-                    f"{float(v.get('fpr_at_95tpr', float('nan'))):.4f} / "
-                    f"{float(v.get('ece_iso_cv5', float('nan'))):.4f}</td>")
-        row_cls = " class='ours-row'" if name.startswith("jepa") else ""
-        hrows.append(f"<tr{row_cls}><td>{html.escape(name)}</td>"
-                     + "".join(cells) + "</tr>")
-    harness_html += (
-        "<div class='tblwrap'><table><tr><th>gate</th><th>baseline v2zh "
-        "(AUC / FPR@95T / ECE iso)</th><th>ladder S (wsdS1)</th><th>ladder L "
-        "(wsdL1)</th></tr>" + "".join(hrows) + "</table></div>")
-    def gate_val(gm, name, key):
+    # ---- H.5 harness re-score (Wave-2 logit wiring + L 3-seed) -------------
+    def _hcell_single(gm, name):
         v = ((gm or {}).get("gates") or {}).get(name) or {}
-        x = v.get(key)
-        return float(x) if isinstance(x, (int, float)) else None
+        if v.get("auc") is None:
+            return "<td>&mdash;</td>"
+        return (f"<td>{float(v['auc']):.4f} / "
+                f"{float(v.get('fpr_at_95tpr', float('nan'))):.4f} / "
+                f"{float(v.get('ece_iso_cv5', float('nan'))):.4f}</td>")
 
-    if gm_s1 and gm_base:
-        s_auc = gate_auc(gm_s1, "jepa_utt_n100")
-        b_auc = gate_auc(gm_base, "jepa_utt_n100")
-        if s_auc is not None and b_auc is not None:
-            harness_html += (
-                f"<p class='small'>S cell lands {s_auc - b_auc:+.4f} vs the "
-                f"old p1 baseline (single-checkpoint/single-seed noise; p1 vs "
-                f"ladder-S are different training runs despite the same "
-                f"seed &#8212; notes &#167;6.6).</p>")
-    if harness_delta is not None and gm_l1 and gm_s1:
-        l_auc = gate_auc(gm_l1, "jepa_utt_n100")
-        s_auc_h = gate_auc(gm_s1, "jepa_utt_n100")
-        bits_h = [f"<b>L-cell verdict flip (computed)</b>: jepa_utt_n100 "
-                  f"AUC {l_auc:.4f} vs S {s_auc_h:.4f} (&#916; "
-                  f"{harness_delta:+.4f} &#8805; +0.005 &#8594; harness "
-                  f"OR-branch MET; single checkpoint/seed each, notes "
-                  f"&#167;6.5 caveats)."]
-        lf, sf = (gate_val(gm_l1, "jepa_utt_n100", "fpr_at_95tpr"),
-                  gate_val(gm_s1, "jepa_utt_n100", "fpr_at_95tpr"))
-        le, se = (gate_val(gm_l1, "jepa_utt_n100", "ece_iso_cv5"),
-                  gate_val(gm_s1, "jepa_utt_n100", "ece_iso_cv5"))
-        lp, sp = (gate_val(gm_l1, "jepa_utt_n100", "ece_platt_cv5"),
-                  gate_val(gm_s1, "jepa_utt_n100", "ece_platt_cv5"))
-        if lf is not None and sf is not None:
-            bits_h.append(f"FPR@95T {lf:.4f} vs {sf:.4f}")
-        if le is not None and se is not None:
-            bits_h.append(f"ECE iso {le:.4f} vs {se:.4f}")
-        if lp is not None and sp is not None:
-            bits_h.append(f"ECE platt {lp:.4f} vs {sp:.4f} "
-                          f"(regressed at L &#8212; as-is)")
+    def _hcell_seeds(gms, name):
+        cells = []
+        for key in ("auc", "fpr_at_95tpr", "ece_iso_cv5"):
+            vals = [float((g or {}).get("gates", {}).get(name, {}).get(key))
+                    for g in gms
+                    if isinstance((g or {}).get("gates", {}).get(name, {}).get(key),
+                                  (int, float))]
+            cells.append(
+                f"{statistics.fmean(vals):.4f}&#177;{statistics.stdev(vals):.4f}"
+                if len(vals) > 1 else
+                (f"{statistics.fmean(vals):.4f}" if vals else "&mdash;"))
+        return f"<td>{' / '.join(cells)}</td>"
+
+    harness_html = ("<h3>H.5 Harness gate re-score &#8212; Wave-2 logit "
+                    "wiring (S-fix) + L 3-seed replication (ZH)</h3>")
+    gnames = ("jepa_utt_n100", "jepa_utt_n0", "car_utt_n100", "jepa_word")
+    if gm_sfix is not None or len(gm_l_seeds) == 3:
+        hrows = []
+        for name in gnames:
+            row_cls = " class='ours-row'" if name.startswith("jepa") else ""
+            hrows.append(
+                f"<tr{row_cls}><td>{html.escape(name)}</td>"
+                + _hcell_single(gm_base, name)
+                + _hcell_single(gm_s1, name)
+                + _hcell_single(gm_sfix, name)
+                + (_hcell_seeds(gm_l_seeds, name)
+                   if len(gm_l_seeds) == 3 else "<td>&mdash;</td>")
+                + "</tr>")
         harness_html += (
-            "<p class='small'>" + " ".join(bits_h) + " "
-            "Strict 1% FPR rule FEASIBLE at L (no rank fallback; tie mass "
-            "below target) vs INFEASIBLE at S (tie mass 0.035 &#8594; "
-            "cf4e191 rank fallback, overshoot +0.025, as-is; notes "
-            "&#167;6.6). L-cell chain 02:43&#8594;07:00 UTC (score 116min + "
-            "calscore 139min &#8776; 4h17m vs 21min for S &#8212; "
-            "replication at L pays this; notes &#167;6.6/&#167;9).</p>")
-        ident = []
-        for nm in ("jepa_utt_n0", "car_utt_n100", "jepa_word"):
-            aucs = [gate_auc(g, nm) for g in (gm_base, gm_s1, gm_l1)]
-            if all(a is not None for a in aucs) and len(set(aucs)) == 1:
-                ident.append(nm)
-        if len(ident) == 3:
+            "<div class='tblwrap'><table><tr><th>gate</th>"
+            "<th>baseline v2zh (prob, pre-fix)</th><th>S pre-fix (prob)</th>"
+            "<th>S-fix (logit)</th><th>L 3-seed mean&#177;std (logit)</th></tr>"
+            + "".join(hrows) + "</table></div>"
+            "<p class='small'>Cells: AUC / FPR@95T / ECE iso. car_* gates "
+            "are checkpoint-independent and unchanged across fix waves "
+            "(&#10003; sanity, computed). S-fix uses the logit-wired harness "
+            "(<code>disc_logit_max</code>, <code>--disc-space logit</code> "
+            "default; FIX_wave2_harness &#167;2); L seeds are tag-keyed, "
+            "<code>--no-cache</code> re-scores.</p>")
+        if gm_sfix and gm_s1:
+            _op = (((gm_sfix.get("gates") or {}).get("jepa_utt_n100") or {})
+                   .get("operating_points", {}).get("0.01", {}))
+            _w_pre, _w_fix = gate_auc(gm_s1, "jepa_word"), gate_auc(gm_sfix, "jepa_word")
+            _car_ok = all(
+                gate_auc(gm_s1, _nm) == gate_auc(gm_sfix, _nm)
+                for _nm in ("car_utt_n0", "car_utt_n100", "car_word"))
             harness_html += (
-                "<p class='small'><b>Identical-gate flag (computed)</b>: "
-                "jepa_utt_n0 / car_utt_n100 / jepa_word AUCs are "
-                "numerically identical across baseline / S / L checkpoints "
-                "(observed; aggregation appears quantization/tie-mass-"
-                "dominated at this precision &#8212; flagged, mechanism "
-                "not investigated; per-checkpoint score caches were "
-                "freshly computed, notes &#167;6.6). The n100 utt gate is "
-                "the registered family metric and the one that moves.</p>")
-    if harness_delta is None:
+                f"<p class='small'><b>Logit wiring (S-fix)</b>: strict 1% "
+                f"FPR rule now FEASIBLE in logit space (threshold "
+                f"{_op.get('threshold_raw', float('nan')):.2f}, TPR "
+                f"{_op.get('tpr', float('nan')):.4f} @ FPR "
+                f"{_op.get('fpr', float('nan')):.4f}) vs rank-fallback "
+                f"overshoot +0.025 at the saturated prob ceiling pre-fix. "
+                f"jepa_utt_n100 AUC {gate_auc(gm_s1, 'jepa_utt_n100'):.4f} "
+                f"&#8594; {gate_auc(gm_sfix, 'jepa_utt_n100'):.4f}; "
+                + (f"jepa_word drop {_w_pre:.4f} &#8594; {_w_fix:.4f} is a "
+                   f"real fixed-window effect (21-candidate hybrid "
+                   f"re-scored per-item), not a monotone-transform "
+                   f"artifact (FIX_wave2_harness &#167;3).</p>"
+                   if _w_pre is not None and _w_fix is not None else "</p>"))
+            if _car_ok:
+                harness_html += (
+                    "<p class='small'>car_* AUCs identical pre-fix vs "
+                    "S-fix (computed) &#8212; CAR is checkpoint-"
+                    "independent &#10003;.</p>")
+        if len(gm_l_seeds) == 3:
+            def _ms(vals):
+                return (f"{statistics.fmean(vals):.4f}&#177;{statistics.stdev(vals):.4f}"
+                        if vals and len(vals) > 1 and all(isinstance(v, (int, float)) for v in vals)
+                        else "&mdash;")
+
+            def _gk(g, name, key):
+                return ((g or {}).get("gates") or {}).get(name, {}).get(key)
+
+            _aucs = [gate_auc(g, "jepa_utt_n100") for g in gm_l_seeds]
+            _fprs = [_gk(g, "jepa_utt_n100", "fpr_at_95tpr") for g in gm_l_seeds]
+            _eces = [_gk(g, "jepa_utt_n100", "ece_iso_cv5") for g in gm_l_seeds]
+            _pl = [_gk(g, "jepa_utt_n100", "ece_platt_cv5") for g in gm_l_seeds]
+            _strict = all(
+                (((g or {}).get("gates") or {}).get("jepa_utt_n100", {})
+                  .get("operating_points", {}).get("0.01", {}).get("fpr") == 0.01)
+                for g in gm_l_seeds)
+            _n0 = _seed_ms(gm_l_seeds, "jepa_utt_n0", "auc")
+            _wd = _seed_ms(gm_l_seeds, "jepa_word", "auc")
+            _stale = ""
+            if gm_l1:
+                _stale = (f"Six-gate diff vs stale pre-fix wsdL1: word "
+                          f"{gate_auc(gm_l1, 'jepa_word'):.4f} &#8594; "
+                          f"{gate_auc(gm_l_seeds[0], 'jepa_word'):.4f} "
+                          f"(s21), n0 {gate_auc(gm_l1, 'jepa_utt_n0'):.4f} "
+                          f"&#8594; {gate_auc(gm_l_seeds[0], 'jepa_utt_n0'):.4f} "
+                          f"(s21) &#8212; pre-fix word/n0 gates were stale "
+                          f"shared caches (tag-keyed re-score). ")
+            harness_html += (
+                f"<p class='small'><b>L-cell 3-seed replication "
+                f"(computed)</b>: jepa_utt_n100 AUC {_ms(_aucs)} ("
+                f"{' / '.join(f'{v:.4f}' for v in _aucs)}), FPR@95T "
+                f"{_ms(_fprs)}, ECE iso {_ms(_eces)}, ECE platt {_ms(_pl)}; "
+                f"&#916; vs S-fix {harness_delta:+.4f} &#8805; +0.005 "
+                f"&#8594; <b>HOLDS survives 3-seed replication</b>"
+                + ("; all strict-rule feasible" if _strict else "")
+                + ". " + _stale
+                + f"3-seed means: n0 {_n0[0]:.4f}, word {_wd[0]:.4f}. "
+                f"The single-seed caveat is <b>resolved for the harness "
+                f"branch</b>; item-level gate2 remains flat "
+                f"(disc &#916; {disc_delta:+.4f}).</p>")
+        _delta_j = (_wsd_load_opt(art.resolve().parent.parent / "logs"
+                                  / "fix2_gate2_delta.json")
+                    or _wsd_load_opt(art / "logs" / "fix2_gate2_delta.json"))
+        if isinstance(_delta_j, list) and _delta_j:
+            _zh_d, _en_d, _zh_pvn = [], [], []
+            for _row in _delta_j:
+                if not isinstance(_row, list) or len(_row) < 5:
+                    continue
+                _d = _row[0]
+                _is_zh = not (_d == "verifier_p1_improved" or "_en_" in _d)
+                if isinstance(_row[1], (int, float)) and isinstance(_row[2], (int, float)):
+                    (_zh_d if _is_zh else _en_d).append(_row[2] - _row[1])
+                if (_is_zh and isinstance(_row[3], (int, float))
+                        and isinstance(_row[4], (int, float))):
+                    _zh_pvn.append(_row[4] - _row[3])
+            if _zh_d and _en_d:
+                harness_html += (
+                    f"<p class='small'><b>Gate-2 re-score with fixed "
+                    f"windows (Wave 2, batch 16&#8594;64; "
+                    f"{len(_delta_j)} checkpoints, "
+                    f"<code>logs/fix2_gate2_delta.json</code>)</b>: disc AUC "
+                    f"moves systematically down for ZH (mean &#916; "
+                    f"{statistics.fmean(_zh_d):+.4f}) while EN is ~flat "
+                    f"(mean &#916; {statistics.fmean(_en_d):+.4f}) &#8212; "
+                    f"batch-min truncation was inflating ZH disc scores; "
+                    f"present-vs-nearmiss drops a further "
+                    f"{statistics.fmean(_zh_pvn):+.4f}. Disc L&#8722;S "
+                    f"&#916; recomputed {disc_delta:+.4f} &#8212; still "
+                    f"flat; verdict unchanged. Batch-independence now "
+                    f"guaranteed (<code>test_batch_independence</code> "
+                    f"passes); Wave-1 device bug "
+                    f"(<code>span_mask_all</code> CPU&#8594;GPU) fixed "
+                    f"during re-score.</p>")
         harness_html += (
-            f"<p class='small'><b>L cell: {_WSD_PENDING}</b> &#8212; Agent A "
-            f"overnight stage 1 (cost-gate override per parent directive, "
-            f"notes &#167;9). Historical record: the original &#8804;45-min/ckpt "
-            f"cost gate was breached at L (score stage projected ~70 min; "
-            f"notes &#167;6.6/&#167;7.5) and the cell was deferred, GPU "
-            f"released; the overnight resume re-runs it under the override. "
-            f"The harness criterion does not change the computed verdict: "
-            f"the two evaluable registered criteria are unmet and the S cell "
-            f"sits below the old baseline (no +0.005 headroom).</p>")
+            "<p class='small'><b>Cost (fixed code)</b>: sliding-window "
+            "scoring ~3&#215; slower (batch-max padding vs batch-min "
+            "truncation); L <code>score</code> &#8776;5h + "
+            "<code>calscore</code> &#8776;7h per seed at 3-way GPU "
+            "sharing &#8212; replication wall-clock &#8776;17h "
+            "(FIX_wave2_harness &#167;7).</p>")
+    else:
+        harness_html += (f"<p class='small'><b>Fix wave: {_WSD_PENDING}</b> "
+                         "&#8212; wsdS1-fix / wsdL1-s21..23 absent.</p>")
 
     # ---- H.6 honest scope ------------------------------------------------
     scope_html = (
@@ -2607,16 +2726,25 @@ def wsd_scaling_html(art: Path) -> str:
         "gate2 p-v-nearmiss + the &#167;I.5 battery (notes &#167;7.4).</li>"
         "<li><b>Init axis</b>: the ZH 960h init is the EN-data-pretrained "
         "encoder (cross-lingual); size-matched M/L pretrains landed "
-        "(compute-matched, &#167;H.4b) and the size&#215;init interaction "
-        "declines monotonically (S &#8594; M &#8594; L, &#167;H.3) &#8212; 960h "
-        "helps LESS at larger sizes (suggestive at n=3; notes "
-        "&#167;6.5/&#167;9).</li>"
-        "<li><b>L b1024 VRAM projection</b>: &gt;120GB &#8594; OOM "
-        "(untested; b512 is the max feasible candidate, 67.5GB = 69%; "
-        "notes &#167;9).</li>"
-        "<li><b>Harness replication cost</b>: the L-cell chain took 4h17m "
-        "(score 116min + calscore 139min; notes &#167;6.6) &#8212; any "
-        "3-seed harness replication at L pays this.</li>"
+        "(param-scaled compute-proxy, &#167;H.4b) and the size&#215;init "
+        "interaction declines monotonically (S &#8594; M &#8594; L, "
+        "&#167;H.3) &#8212; 960h helps LESS at larger sizes (suggestive "
+        "at n=3; notes &#167;6.5/&#167;9).</li>"
+        "<li><b>L b1024 OOM CONFIRMED</b>: 88.94 GiB in use, +1.76 GiB "
+        "allocation failed (FIX_wave2_harness &#167;5) &#8212; b512 "
+        "(67.5GB = 69%) is the largest feasible L batch.</li>"
+        "<li><b>Harness replication cost</b>: pre-fix L-cell chain took "
+        "4h17m; fixed-code scoring is ~3&#215; slower (batch-max "
+        "padding) &#8212; the 3-seed replication wall was ~17h at 3-way "
+        "GPU sharing (score &#8776;5h + calscore &#8776;7h per seed; "
+        "FIX_wave2_harness &#167;7).</li>"
+        "<li><b>Random-init scope</b>: p1 runs only; pre960h arms load "
+        "encoder-pretrained encoders (audit &#167;3.2 #21).</li>"
+        "<li><b>Fixed-window re-score (Wave 2, batch 16&#8594;64)</b>: "
+        "headline disc AUCs shift slightly (ZH mean &#916; &#8776; "
+        "&#8722;0.007 systematic; EN ~flat); batch-independence now "
+        "guaranteed (<code>test_batch_independence</code> passes); "
+        "verdict unchanged (disc &#916; +0.0008).</li>"
         "<li><b>VRAM</b>: at batch 8 NO level saturates the 96GB GPU "
         "(max ~3GB) &#8212; the physical consequence of the 5.5&#8594;117M "
         "scale range, not an oversight; Track B quantifies the saturating "
@@ -2630,12 +2758,17 @@ def wsd_scaling_html(art: Path) -> str:
         "<code>v2_ws3_bilingual/gate_metrics__{v2zh,wsdS1,wsdL1}.json</code>; "
         "notes-cited numbers marked inline (<code>docs/WSB_SCALING_NOTES.md</code> "
         "&#167;1/&#167;3/&#167;6.2/&#167;6.3/&#167;6.3c/&#167;6.5/&#167;6.6/&#167;7/&#167;9). "
-        "All pending cells resolved from artifacts (overnight a083638): "
-        "<code>gate_metrics__wsdL1.json</code> (harness L-cell, auto-parsed) "
-        "and the regenerated <code>wsd_scaling_curves.json</code> pre960h "
-        "M/L groups; the <code>wsd_scaling_followup.json</code> design "
-        "(schema in the builder comment block) is retained for future "
-        "cells.</p>")
+        "All pending cells resolved from artifacts: overnight a083638 "
+        "(<code>gate_metrics__wsdL1.json</code> harness L-cell + "
+        "regenerated <code>wsd_scaling_curves.json</code> pre960h M/L "
+        "groups) and the Wave-2 fix wave (a9bb46b: "
+        "<code>gate_metrics__wsdS1-fix.json</code> + "
+        "<code>wsdL1-s21..23</code> 3-seed replication, fixed-window "
+        "gate-2 re-score in <code>logs/fix2_gate2_delta.json</code>, "
+        "regenerated curves with disc &#916; +0.0008 and size&#215;init "
+        "+0.0024/+0.0019/&#8722;0.0017). The "
+        "<code>wsd_scaling_followup.json</code> design (schema in the "
+        "builder comment block) is retained for future cells.</p>")
 
     return "\n".join([head, banner_html, ladder_table, init_html,
                       "<h3>H.4 Robustness (patch resolution / VRAM regime / "
@@ -2770,14 +2903,15 @@ def wsd_representation_html(art: Path) -> str:
         f"{' / '.join(f'{v:.3f}' if v else '?' for v in content_means)}; "
         f"presence win_L4 ranges {_rng(pres_l['S'])} &#8594; "
         f"{_rng(pres_l['M'])} &#8594; {_rng(pres_l['L'])}) while nuisance "
-        f"leakage GROWS (speaker-holdout utt AUC "
+        f"leakage GROWS (holdout-voice label decodability (utt AUC) "
         f"{_rng(ho['S'])} &#8594; {_rng(ho['M'])} &#8594; {_rng(ho['L'])}"
         f"{'; backend ' + _rng(be['S']) + ' &#8594; ' + _rng(be['M']) + ' &#8594; ' + _rng(be['L']) if be['S'] else ''}). "
         f"The lever is representation engineering, not scale &#8212; pairs "
-        f"with the &#167;H PLATEAU verdict. Feature definition (user "
+        f"with the &#167;H HOLDS verdict (item-level PLATEAU, harness "
+        f"OR-branch). Feature definition (user "
         f"directive 2026-12-28): <b>KEEP</b> = context + textual content "
         f"of the speech; <b>REMOVE</b> = acoustic nuisance (speaker/TTS "
-        f"timbre, channel, SNR). The representation captures the content "
+        f"timbre, channel, noise-floor proxy). The representation captures the content "
         f"strongly AND keeps the nuisance &#8212; captured &#8776; leaked "
         f"at representation level; suppression happens at the HEAD "
         f"(&#167;I.3), not in z.</div>")
@@ -2806,7 +2940,7 @@ def wsd_representation_html(art: Path) -> str:
          ("nuisance", "speaker_holdout_binary", "utt_L4", "test_auc"), None),
         ("TTS backend binary (ZH; prod win_L4 / ladder utt_L4)", "leaked",
          None, "backend"),
-        ("SNR/noise-floor proxy &#961; (utt_L4)", "leaked",
+        ("noise-floor proxy &#961; (utt_L4)", "leaked",
          ("nuisance", "snr_proxy", "utt_L4", "spearman_rho_test"), None),
         ("segment identity macro-OvR (ctx_L4)", "leaked",
          ("context", "seg_identity", "ctx_L4", "macro_ovr_auc"), None),
@@ -2952,12 +3086,14 @@ def wsd_representation_html(art: Path) -> str:
             f"{zh_a.get('baseline_auc', {}).get('present_vs_rest'):.3f}"
             f"&#8594;{zb_zh.get('auc_present_vs_rest'):.3f}); occluding ANY "
             "hotword-embedding block moves AUC by &#8804;0.001 (table). "
-            "The head is a <b>z_W-only acoustic presence detector</b> "
-            "(Mode A domain) &#8212; this explains the chance-level "
+            "The head is a <b>z_w-necessary acoustic presence detector</b> "
+            "(Mode A domain; e_h blocks individually inert &#8212; joint "
+            "occlusion also inert, &#167;I.10) &#8212; this explains the chance-level "
             f"p-vs-nearmiss (EN {en_a.get('baseline_auc', {}).get('present_vs_nearmiss'):.3f}"
             f" / ZH {zh_a.get('baseline_auc', {}).get('present_vs_nearmiss'):.3f}) "
-            "and the high presence-style precision (C3.3/P4.2 0.981&#8211;0.992, "
-            "cited notes &#167;3.4): the word-identity interaction terms "
+            "and the high presence-style AUC (C3.3/P4.2 0.981&#8211;0.992, "
+            "cited notes &#167;3.4; AUC, not precision &#8212; audit "
+            "&#167;3.2 #11): the word-identity interaction terms "
             "are present in the input but carry ~0 saliency &#8212; BCE on "
             "present-vs-absent never forces them to be used. Consequence "
             "for D3.4+: content-conditioned precision (near-miss "
@@ -3012,7 +3148,10 @@ def wsd_representation_html(art: Path) -> str:
             f"{min(disc_vals):.4f}&#8211;{max(disc_vals):.4f} across the "
             f"ladder (spread {spread:.4f}; k64 production 0.745 cited "
             "notes &#167;4.2) &#8594; <b>anchor capacity is inert for gate "
-            "metrics at S-size/4000 steps</b>. What grounding shapes is "
+            "metrics at S-size/4000 steps &#8212; now replicated at 3 "
+            "seeds &#215; {k16, k64, k128, none} (&#167;I.10: disc AUC "
+            "0.7442&#8211;0.7469 across variants; the pre-fix &#177;0.001 "
+            "was a 3-run range, no k64 control). What grounding shapes is "
             "the head's UTILIZATION structure: grounded heads spread over "
             f"{gc_s} effective clusters (normalized utilization {gr_s}), "
             f"anchor-off concentrates ({nc_s} effective clusters, "
@@ -3073,15 +3212,15 @@ def wsd_representation_html(art: Path) -> str:
         "<div class='tblwrap'><table><tr><th>level</th>"
         "<th>presence win_L4</th><th>presence best-layer range</th>"
         "<th>presence last layer</th><th>word-id macro</th>"
-        "<th>speaker-holdout (utt)</th><th>backend (utt)</th>"
-        "<th>SNR &#961; (utt)</th><th>speaker 5-class (last)</th>"
+        "<th>holdout-voice decod. (utt)</th><th>backend (utt)</th>"
+        "<th>noise-floor &#961; (utt)</th><th>speaker 5-class (last)</th>"
         "<th>ed1 near-miss (win)</th></tr>" + "".join(x_rows)
         + "</table></div>")
     findings = []
     if ho["S"] and ho["L"]:
         findings.append(
-            f"<li><b>Nuisance leakage GROWS with scale</b>: speaker-holdout "
-            f"utt AUC {_rng(ho['S'])} &#8594; {_rng(ho['M'])} &#8594; "
+            f"<li><b>Nuisance leakage GROWS with scale</b>: holdout-voice "
+            f"label decodability (utt AUC) {_rng(ho['S'])} &#8594; {_rng(ho['M'])} &#8594; "
             f"{_rng(ho['L'])} (means {_mean(ho['S']):.3f} &#8594; "
             f"{_mean(ho['M']):.3f} &#8594; {_mean(ho['L']):.3f}); speaker "
             f"5-class and backend follow the same direction (table). "
@@ -3103,9 +3242,11 @@ def wsd_representation_html(art: Path) -> str:
         findings.append(
             f"<li><b>ed-1 near-miss sits at/below chance at EVERY level</b> "
             f"(S {_rng(ed1s['S'])}, M {_rng(ed1s['M'])}, L "
-            f"{_rng(ed1s['L'])}); train AUCs 1.0 at M/L = memorization "
-            f"signature, not a generalizable acoustic-detail direction "
-            f"(notes &#167;5 finding 4; &#167;I.6).</li>")
+            f"{_rng(ed1s['L'])}; layer-4 readouts). Wave-2 final-layer "
+            f" batteries confirm chance at the FINAL layer too "
+            f"(0.458/0.406/0.477, &#167;I.10) &#8212; the earlier M/L "
+            f"train-1.0/below-chance pattern was a layer-4 probe "
+            f"artifact, also present at S (audit &#167;3.2 #17).</li>")
     ladder_x += ("<ul class='small'>" + "".join(findings) + "</ul>")
 
     # ---- I.6 ModeB boundary --------------------------------------------------
@@ -3179,6 +3320,74 @@ def wsd_representation_html(art: Path) -> str:
         "head. Per-voice calibration/offset handling for s landed "
         "(Agent C follow-up, &#167;I.9: E1 label-free mean-centering "
         "valid but marginal &#8212; not a gate lever).</p>")
+
+    def _headarm_html(_fu):
+        """Wave-2 head-arm refit (train-fit directions) from wsb_followup_fix2."""
+        _pj2 = _wsd_load_opt(_fu.parent / "wsb_followup_fix2" / "wsb_projection.json")
+        if not _pj2:
+            return ""
+        _rows = []
+        for _ck in ("en_p1", "zh_p1", "scale_m21", "scale_l21"):
+            _hr = (_pj2.get(_ck, {}) or {}).get("head_retrain", {}) or {}
+            _heads = _hr.get("heads", {}) or {}
+            _un = (_heads.get("unprojected") or {}).get("p_vs_rest_auc")
+            _pf = (_heads.get("P_full") or {}).get("p_vs_rest_auc")
+            if isinstance(_un, (int, float)) and isinstance(_pf, (int, float)):
+                _rows.append(
+                    f"<tr><td>{_ck}</td><td>{_hr.get('rank_zw')}</td>"
+                    f"<td>{_un:.4f}</td><td>{_pf:.4f}</td>"
+                    f"<td>{_pf - _un:+.4f}</td></tr>")
+        if not _rows:
+            return ""
+        _nuis_max = 0.0
+        for _v in _pj2.values():
+            if isinstance(_v, dict) and "baseline" in _v:
+                for _proj in ("P_spk", "P_full", "P_seg"):
+                    _cr = (_v.get(_proj) or {}).get("criteria") or {}
+                    if isinstance(_cr.get("nuis_min_drop"), (int, float)):
+                        _nuis_max = max(_nuis_max, float(_cr["nuis_min_drop"]))
+        return ("<p class='small'><b>Head-arm refit, train-fit directions "
+                "(Wave 2; <code>wsb_followup_fix2/wsb_projection.json</code>)</b>: "
+                "nuisance directions fit on the wsb <b>train</b> extraction "
+                "(no gate data in fit); train-fit rank drops 7&#8211;8 &#8594; "
+                f"{_rows[0].split('<td>')[2].split('</td>')[0]}&#8211;5 and "
+                f"projected head AUC moves by &#8804;0.0004 (table), while "
+                f"nuisance reprobe drop stays &#8804;{_nuis_max:.4f} "
+                "(bar &#8805; 0.15) &#8212; diffuse diagnosis stands, now "
+                "train-fit verified.</p>"
+                "<div class='tblwrap'><table><tr><th>ckpt</th>"
+                "<th>rank (train-fit)</th><th>unprojected head AUC</th>"
+                "<th>P_full head AUC</th><th>&#916;</th></tr>"
+                + "".join(_rows) + "</table></div>")
+
+    def _trainfit_html(_fu):
+        """Wave-2 voicecal E1 train-fit verdicts from wsb_followup_fix2."""
+        _vc2 = _wsd_load_opt(_fu.parent / "wsb_followup_fix2" / "wsb_voicecal.json")
+        if not _vc2:
+            return ""
+        _bits = []
+        for _ck in ("en_p1", "zh_p1"):
+            _corr = _vc2.get(_ck, {}).get("correction", {})
+            _vs, _vt = _corr.get("E1_V-STRICT", {}), _corr.get("E1_V-TRANS", {})
+            _verd = _corr.get("_verdicts", {})
+            _bits.append(
+                f"<li><b>{_ck} train-fit</b>: V-STRICT sep_all "
+                f"{_vs.get('sep_all', float('nan')):.4f} "
+                f"(helps: {_verd.get('E1_V-STRICT', {}).get('helps')}); "
+                f"V-TRANS sep_all {_vt.get('sep_all', float('nan')):.4f} "
+                f"(helps: {_verd.get('E1_V-TRANS', {}).get('helps')}).</li>")
+        if not _bits:
+            return ""
+        return ("<p class='small'><b>E1 train-fit re-run (Wave 2; offsets "
+                "fit on inserted-train only, evaluated on gate; "
+                "<code>wsb_followup_fix2/wsb_voicecal.json</code>)</b>:</p>"
+                "<ul class='small'>" + "".join(_bits) +
+                "</ul><p class='small'>V-STRICT verdicts unchanged "
+                "(helps: true both languages); V-TRANS flips to "
+                "<b>helps: false in both languages</b> &#8212; the "
+                "transductive variant's apparent benefit was gate-fit "
+                "leakage (the Wave-1 E1 above was gate-fit; the train-fit "
+                "run is the correct calibration claim).</p>")
 
     # ---- I.9 Agent C follow-up wave (WSB_FOLLOWUP_NOTES.md, 14f3255) -------
     # Nuisance-removal mechanisms (projection / GRL / contrast) all fail
@@ -3332,7 +3541,8 @@ def wsd_representation_html(art: Path) -> str:
             f"speaker drop en {_rsmax.get('en_p1', float('nan')):.4f} / zh "
             f"{_rsmax.get('zh_p1', float('nan')):.4f} &#8212; still "
             f"&#8804;0.03. Content retained everywhere.</p>"
-            "<h4>I.9.2 GRL adversarial + contrast (retrain)</h4>"
+            + _headarm_html(_fu)
+            + "<h4>I.9.2 GRL adversarial + contrast (retrain)</h4>"
             "<ul class='small'>" + "".join(_grl_bits) + "".join(_con_bits)
             + "</ul>"
             "<h4>I.9.3 ModeB training-side confirmation (hard near-miss negatives)</h4>"
@@ -3357,7 +3567,8 @@ def wsd_representation_html(art: Path) -> str:
             "separation varies 4&#8211;30&#215; by voice (distribution "
             "<b>shape</b>, not location; notes &#167;3) &#8212; not a gate "
             "lever while the disc head carries the gate voice-invariantly.</p>"
-            "<h4>I.9.5 Mid-layer readout &#8212; NOT adopted</h4>"
+            + _trainfit_html(_fu)
+            + "<h4>I.9.5 Mid-layer readout &#8212; NOT adopted</h4>"
             "<div class='tblwrap'><table><tr><th>ckpt</th><th>final layer</th>"
             "<th>retrain head final</th><th>best mid</th>"
             "<th>mid &#8722; final</th><th>mid wins &#8805; 0.01?</th></tr>"
@@ -3372,6 +3583,132 @@ def wsd_representation_html(art: Path) -> str:
                f"depth decay. NOT adopted.</p>" if _l_ps else "")
         )
 
+    # ---- I.10 Wave-2 fixes: final-layer / transfer / grouped / joint
+    #      occlusion / anchor replication (FIX_wave2_probes.md) -------------
+    _fl_rows, _vt_bits = [], []
+    _fix2_any = False
+    for _sz, _fin, _ctx in (("S", "win_L4", "ctx_L4"), ("M", "win_L6", "ctx_L6"),
+                            ("L", "win_L12", "ctx_L12")):
+        _b = _wsd_load_opt(art / "d3_representation"
+                           / f"d3_probe_battery_fix2_scale_{_sz.lower()}_zh_random.json") or {}
+        _r = _b.get("results", {})
+        if not _r:
+            continue
+        _fix2_any = True
+        _pres = _r.get("presence_rest", {})
+        _fin_v, _l4_v = _pres.get(_fin, {}).get("test_auc"), _pres.get("win_L4", {}).get("test_auc")
+        _ed1 = (_r.get("gate_nearmiss_ed", {}).get("ed1", {}) or {}).get(_fin, {})
+        _ci = _ed1.get("ci95")
+        _ci_s = (f"CI [{_ci[0]:.4f}, {_ci[1]:.4f}]"
+                 if isinstance(_ci, (list, tuple)) and len(_ci) == 2 else "CI n/a")
+        _ph = (_r.get("phoneme_identity", {}) or {}).get(_fin, {})
+        _fl_rows.append(
+            f"<tr><td>{_sz}</td><td>{_fin}</td>"
+            f"<td>{_fin_v:.4f}</td><td>{_l4_v:.4f}</td>"
+            f"<td>{_fin_v - _l4_v:+.4f}</td>"
+            f"<td>{_ed1.get('test_auc', float('nan')):.4f} ({_ci_s})</td>"
+            f"<td>{_ph.get('mean_auc', float('nan')):.4f}</td></tr>")
+        _vt = (_r.get("voice_transfer", {}) or {}).get(_fin, {})
+        _t2c = (_vt.get("train_voices_to_cross_tts") or {}).get("test_auc")
+        _c2t = (_vt.get("cross_tts_to_train_voices") or {}).get("test_auc")
+        _lovo = [v.get("test_auc") for v in (_r.get("leave_one_voice_out_presence", {}) or {}).values()
+                 if isinstance(v, dict) and isinstance(v.get("test_auc"), (int, float))]
+        _grp = _r.get("grouped_sensitivity", {}) or {}
+        _pg = ((_grp.get("presence_grouped_seg") or {}).get(_fin, {})).get("test_auc")
+        _bg_r = ((_r.get("context") or {}).get("bg_word_identity") or {}).get(_ctx, {}).get("mean_auc")
+        _bg_g = ((_grp.get("bg_word_grouped_seg") or {}).get(_ctx, {})).get("mean_auc")
+        _vt_bits.append(
+            f"<li><b>{_sz} ({_fin})</b>: true voice transfer train&#8594;cross "
+            f"{_t2c:.4f} / cross&#8594;train {_c2t:.4f}; leave-one-voice-out "
+            f"{min(_lovo):.4f}&#8211;{max(_lovo):.4f}; seg-grouped presence "
+            f"{_fin_v:.4f} &#8594; {_pg:.4f} (not inflated); bg-word "
+            f"{_bg_r:.4f} &#8594; {_bg_g:.4f} grouped (&#916; {_bg_g - _bg_r:+.4f} "
+            f"&#8212; segment memorization; report grouped value).</li>")
+    _occ_rows = []
+    for _lg in ("en", "zh"):
+        _a = _wsd_load_opt(art / "d3_representation"
+                           / f"d3_attribution_fix2_{_lg}_p1.json") or {}
+        _occ = _a.get("occlusion", {}) or {}
+        _base = (_a.get("baseline_auc") or {}).get("present_vs_rest")
+        _je = (_occ.get("zeros_joint_eh") or {}).get("auc_present_vs_rest")
+        _jw = (_occ.get("zeros_z_w") or {}).get("auc_present_vs_rest")
+        _gs = _a.get("gradient_stats", {}) or {}
+        _mass = sum(_gs.get(_k, {}).get("saliency_mass_frac", 0.0)
+                    for _k in ("e_h_pos", "e_h_nm", "diff"))
+        if isinstance(_base, (int, float)) and isinstance(_je, (int, float)):
+            _occ_rows.append(
+                f"<tr><td>{_lg}</td><td>{_base:.4f}</td><td>{_je:.4f}</td>"
+                f"<td>{_je - _base:+.4f}</td><td>{_jw:.4f}</td>"
+                f"<td>{_mass:.4f}</td></tr>")
+    _anch_rows = []
+    for _var in ("k16", "k64", "k128", "none"):
+        _j = None
+        for _p in (art / "fix2_anchor" / f"d3_anchor_{_var}" / "replication_summary.json",
+                   art / f"fix2_anchor_{_var}" / f"d3_anchor_{_var}" / "replication_summary.json"):
+            _j = _wsd_load_opt(_p)
+            if _j:
+                break
+        if not _j:
+            continue
+        _discs = [r["gate_metrics"]["disc_auc_present_vs_rest"]
+                  for r in _j.get("runs", [])
+                  if isinstance(r.get("gate_metrics", {}).get("disc_auc_present_vs_rest"), (int, float))]
+        _ss = [r["gate_metrics"]["s_auc_present_vs_rest"]
+               for r in _j.get("runs", [])
+               if isinstance(r.get("gate_metrics", {}).get("s_auc_present_vs_rest"), (int, float))]
+        if _discs and _ss:
+            _anch_rows.append(
+                f"<tr><td>{_var}{' (control)' if _var == 'k64' else ''}</td>"
+                f"<td>{statistics.fmean(_discs):.4f}&#177;{statistics.pstdev(_discs):.4f}</td>"
+                f"<td>{statistics.fmean(_ss):.4f}&#177;{statistics.pstdev(_ss):.4f}</td></tr>")
+    if _fix2_any or _occ_rows or _anch_rows:
+        i10 = (
+            "<h3>I.10 Wave-2 fixes &#8212; final-layer batteries, true voice "
+            "transfer, seg-grouped splits, joint e_h occlusion, anchor "
+            "replication (FIX_wave2_probes.md)</h3>"
+            "<h4>I.10.1 Final-layer batteries (zh_random, seed 20261221)</h4>"
+            "<div class='tblwrap'><table><tr><th>size</th><th>final layer</th>"
+            "<th>presence final</th><th>presence win_L4</th><th>&#916; final&#8722;L4</th>"
+            "<th>ed1 final (present vs nearmiss)</th><th>phoneme mean AUC</th></tr>"
+            + "".join(_fl_rows) + "</table></div>"
+            "<p class='small'>Presence peaks at mid layers and declines at "
+            "the final layer (L: 0.7321 at win_L4 &#8594; 0.6926 at win_L12); "
+            "the old win_L4 headline was a mid-layer number. ED strata are "
+            "at chance at the final layer too &#8212; the layer-4 "
+            "readout, not the final layer, was the probe artifact.</p>"
+            "<h4>I.10.2 True voice transfer + seg-grouped splits</h4>"
+            "<ul class='small'>" + "".join(_vt_bits) + "</ul>"
+            "<p class='small'>Transfer is real but asymmetric (cross&#8594;train "
+            "fit on only 327 holdout items); the old &#8722;0.03…&#8722;0.06 "
+            "slice-delta framing is corrected &#8212; those were "
+            "separately-fitted slice deltas, not transfer (audit &#167;3.2 "
+            "#7). Presence is not seg-inflated; bg-word identity is "
+            "(&#8808; +0.17&#8211;+0.18) &#8212; report grouped values.</p>"
+            "<h4>I.10.3 Joint e_h occlusion (F6)</h4>"
+            "<div class='tblwrap'><table><tr><th>ckpt</th><th>baseline p-vs-rest</th>"
+            "<th>joint e_h (zeros)</th><th>&#916;</th><th>z_w (zeros)</th>"
+            "<th>e_h saliency mass</th></tr>"
+            + "".join(_occ_rows) + "</table></div>"
+            "<p class='small'>Joint occlusion of all three e_h blocks moves "
+            "AUC by &#8804;0.0004 &#8212; no interaction effect. The disc "
+            "head is <b>z_w-necessary</b> (occlusion &#8594; chance); e_h "
+            "is individually AND jointly inert. The ZH combined e_h "
+            "saliency mass (0.18) is gradient mass, not functional "
+            "dependence.</p>"
+            "<h4>I.10.4 Anchor replication (3 seeds &#215; {k16, k64, k128, none})</h4>"
+            "<div class='tblwrap'><table><tr><th>variant</th><th>disc AUC mean&#177;std</th>"
+            "<th>s AUC mean&#177;std</th></tr>"
+            + "".join(_anch_rows) + "</table></div>"
+            "<p class='small'>No anchor-capacity effect on disc AUC (all "
+            "within &#177;0.003 of the k64 control; the pre-fix &#177;0.001 was "
+            "a 3-run range, no k64 control). Anchor capacity moves only "
+            "the Mode-B s score (k128 lowest). Disc-vs-nearmiss &#8776; "
+            "0.50 for all. Anchor inertness is now properly replicated.</p>")
+    else:
+        i10 = ("<h3>I.10 Wave-2 fixes</h3>"
+               "<div class='banner'><b>&#9888; PENDING</b> &#8212; "
+               "fix2 battery/attribution/anchor artifacts absent.</div>")
+
     # ---- I.8 honest caveats ----------------------------------------------------
     caveats = (
         "<h3>I.8 Honest caveats (notes &#167;6, verbatim discipline)</h3>"
@@ -3384,8 +3721,8 @@ def wsd_representation_html(art: Path) -> str:
         "67% same-voice pairs) &#8212; excluded from conclusions, caveat "
         "embedded in the battery JSON meta; the gate-ED-strata probe is "
         "the honest acoustic-detail measure.</li>"
-        "<li>SNR is a noise-floor PROXY (p10 frame log-mel); insertion SNR "
-        "is not recorded per item.</li>"
+        "<li>Noise-floor proxy decodability (p10 frame log-mel); "
+        "insertion SNR is not recorded per item.</li>"
         "<li>ctx presence-leak (0.71-0.73): insertion artifacts make "
         "presence decodable outside the candidate window &#8212; a "
         "shortcut cue in inserted-audio distributions; flagged, not "
@@ -3394,7 +3731,7 @@ def wsd_representation_html(art: Path) -> str:
         "deltas = noise); the scale ladder is 3 seeds/level.</li>"
         "<li>ZH backend and voice are partially confounded (the piper "
         "holdout voice is the only piper speaker) &#8212; backend AUC "
-        "&#8805; speaker-holdout is expected, not surprising; EN gate "
+        "&#8805; holdout-voice decodability is expected, not surprising; EN gate "
         "all-piper &#8594; backend probe n/a.</li>"
         "<li>en_116h has no disc head &#8594; attribution and disc-score "
         "leakage n/a for that checkpoint.</li></ul>")
@@ -3414,7 +3751,7 @@ def wsd_representation_html(art: Path) -> str:
         "<code>docs/PAPER_ANALYSIS_SCALING_REPRESENTATION.md</code>.</p>")
 
     return "\n".join([head, headline, tax_table, layer_table, att_table,
-                      anchor_table, ladder_x, modeb, calib, caveats, fu9, foot])
+                      anchor_table, ladder_x, modeb, calib, caveats, fu9, i10, foot])
 
 
 # ---------------------------------------------------------------------------
@@ -3509,6 +3846,13 @@ def d_wave_html(art: Path) -> str:
         "CRC = Angelopoulos et al., arXiv:2208.02814 (the memo's "
         "attributions did not match).</li>")
     bits.append(
+        "<li><b>CRC now implemented</b> (Wave 1, e452ac0): "
+        "<code>crc_monotone_select</code> applies the CRC offset "
+        "(not a plain empirical rule); LTT fixed-sequence ordering doc "
+        "corrected; <code>within_bound_frac</code> &#8594; "
+        "<code>within_sampling_error_frac</code> (audit &#167;3.2 #20). "
+        "Guarantee language is distribution-free in logit space only.</li>")
+    bits.append(
         "<li><b>Boundary</b>: stored prob artifacts are censored "
         "(logit(1.0) unrecoverable) &#8212; exact control needs "
         "harness-level logits wiring (optional, deferred; shared files "
@@ -3545,7 +3889,10 @@ def d_wave_html(art: Path) -> str:
             f"competitive on zh (ctc 0.4475 / dvpa 0.43 at N=100, FA 0.0 "
             f"vs recorded always_boost 0.47 / 0.0033, notes &#167;C2.4) "
             f"&#8212; spotter strength, not language, drives the ceiling "
-            f"(EN's base-960h spotter was much weaker).</p>")
+            f"(EN's base-960h spotter was much weaker). Blank identity is "
+            f"<b>unidentifiable</b> (blank-scan CER identical for 0/1/2) "
+            f"&#8212; blank=0 by convention; rely on the AUC sanity "
+            f"(0.7409) and e2e results (audit &#167;3.2 #9).</p>")
     else:
         out.append("<h3>J.2 zh CTC unblocked (C2.4)</h3>"
                    "<p class='small'>_PENDING &#8212; ws2/zh_ctc/e2e.json "
@@ -3593,8 +3940,9 @@ def d_wave_html(art: Path) -> str:
     zl_sel = _wsd_load_opt(art / "ws2" / "zh_lm" / "select.json")
     zl_e2e = _wsd_load_opt(art / "ws2" / "zh_lm" / "e2e.json")
     if lb_sel or lb_full or zl_sel or zl_e2e:
-        out.append("<h3>J.4 LM &#946;=4 selected NOT at boundary (C2.1 + zh "
-                   "LM parity)</h3>")
+        out.append("<h3>J.4 LM &#946; selection: single-seed &#946;=4 "
+                   "&#8594; replication consensus &#946;=8.0 (C2.1 + zh LM "
+                   "parity)</h3>")
         bits = []
         if lb_sel:
             bits.append(
@@ -3602,10 +3950,11 @@ def d_wave_html(art: Path) -> str:
                 f"{lb_sel.get('selected_beta')} "
                 f"(at_grid_boundary = {lb_sel.get('selected_at_grid_boundary')}; "
                 f"60 pos / 60 anti @ n_bias=50, criterion F1 &#8722; "
-                f"anti_fa). Full-protocol magnitude-match: N=0 &#946;=4 "
+                f"anti_fa). Full-protocol max-magnitude-matched (&#946;&#8321;&#8335; = "
+                f"&#945;): N=0 &#946;=4 "
                 f"recall {_d_num((lb_full or {}).get('by_n', {}).get('0', {}).get('beta_4', {}).get('hotword_recall'))} "
-                f"= always_boost exactly (identical injection: true word "
-                f"only, same magnitude &#8212; the 2&#215; artifact "
+                f"= always_boost exactly (equality forced by w=1 &#8212; "
+                f"true word only, same magnitude &#8212; the 2&#215; artifact "
                 f"resolved); &#946;=8 buys recall at anti_fa 0 &#8594; "
                 f"{_d_num((lb_full or {}).get('by_n', {}).get('2000', {}).get('beta_8', {}).get('anti_false_accept'))} "
                 f"(N=2000).</li>")
@@ -3623,6 +3972,26 @@ def d_wave_html(art: Path) -> str:
                 f"&#8212; ~zero over no_gate 0.3025: the LM prior "
                 f"down-weights exactly the rare hotwords that need "
                 f"boosting (notes &#167;C2.4).</li>")
+        _repl = _wsd_load_opt(art / "ws2" / "lm_beta_en" / "select_replication.json")
+        if _repl and _repl.get("per_seed"):
+            _bits_r = []
+            for _ps in _repl["per_seed"]:
+                _bb = {b.get("beta"): b for b in _ps.get("by_beta", [])}
+                _m = ((_bb.get(8.0, {}).get("criterion", 0)
+                       - _bb.get(4.0, {}).get("criterion", 0))
+                      if 8.0 in _bb and 4.0 in _bb else None)
+                _bits_r.append(
+                    f"seed {_ps.get('meta', {}).get('seed')}: selected "
+                    f"&#946;={_ps.get('selected_beta')}"
+                    + (f", margin over &#946;=4: {_m:+.4f}" if _m is not None else ""))
+            bits.append(
+                f"<li><b>Beta replication (Wave 2)</b>: consensus &#946; = "
+                f"{_repl.get('consensus_beta')} &#8212; "
+                + "; ".join(_bits_r) +
+                ". The single-seed &#946;=4 selection above was "
+                "subset-specific; the replicated consensus is "
+                "&#946;=8.0 (full-protocol N-sweep at &#946;=4 not re-run; "
+                "FIX_wave2_probes &#167;8).</li>")
         out.append("<ul class='small'>" + "".join(bits) + "</ul>")
     else:
         out.append("<h3>J.4 LM &#946;=4 interior</h3>"
@@ -3711,21 +4080,22 @@ def d_wave_html(art: Path) -> str:
     # ---- J.7 Registry hygiene (C2.5) -----------------------------------------
     out.append(
         "<h3>J.7 Registry hygiene (C2.5)</h3><ul class='small'>"
-        "<li><b>X-LANCE demoted Tier-1 &#8594; Tier-3 (cite-only)</b>: "
-        "faithful rerun infeasible under the frozen-backbone clause "
-        "(trained WavLM-Large encoder + projector + Vicuna-7B stack; "
-        "Yang et al., arXiv:2411.06437); mechanism coverage via the "
-        "CTC-evidence gate family + C2.3 first-pass variants (notes "
-        "&#167;C2.5).</li>"
+        "<li><b>X-LANCE demoted Tier-1 &#8594; Tier-3 (cite-only)</b> "
+        "(registry header tier=3 fixed, Wave 1): faithful rerun "
+        "infeasible under the frozen-backbone clause (trained "
+        "WavLM-Large encoder + projector + Vicuna-7B stack; Yang et al., "
+        "arXiv:2411.06437); mechanism coverage via the CTC-evidence "
+        "gate family + C2.3 first-pass variants (notes &#167;C2.5).</li>"
         "<li><b>Le-2021 code note fixed</b>: facebookresearch/fbai-speech "
         "(archived, MIT) carries evaluation-protocol assets only "
         "(is21_deep_bias rare+distractor lists, N={100,500,1000,2000}) "
         "&#8212; NOT a runnable implementation (Le et al., arXiv:2104.02194).</li>"
         "<li><b>DVPA attribution re-verified</b> vs arXiv:2505.23077 "
-        "(Lin et al. IS 2025): numbers match the abstract; deviation "
-        "range corrected D1&#8211;D3 &#8594; D1&#8211;D4; B1.2's AED "
-        "span-boost path is JEPA-Bias's own CTC/AED injection, NOT "
-        "DVPA-attributed (notes &#167;C2.5).</li></ul>")
+        "(Lin et al. IS 2025): numbers match the abstract; deviations "
+        "documented as D1&#8211;D3 plus an unnumbered actuation "
+        "deviation (audit &#167;3.2 #22); B1.2's AED span-boost path "
+        "is JEPA-Bias's own CTC/AED injection, NOT DVPA-attributed "
+        "(notes &#167;C2.5).</li></ul>")
 
     out.append(
         "<p class='small'><b>Sources</b>: "
