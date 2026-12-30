@@ -170,6 +170,18 @@ Next: expanded-pool retrain (disc_rank_expanded_driver,
 topk=3 superset 200, 20k items) + all-windows (topk>=16)
 follow-up if top-1 stays ~0.
 
+## Window-bias check (probe_window_bias.py, 30 held-out pos items)
+
+HYPOTHESIS (1) REFUTED: true candidate's top-1 disc_logit window
+overlaps ground-truth pos_span_s in 100% of items (top-3 also
+100%; span windows are 20.1% of all windows). Window selection
+by disc_logit does NOT exclude the aligned window -- the head
+localizes the true word correctly. Selection failure is in the
+features/head discrimination itself (in-list AUC 0.51-0.63),
+not window coverage. All-windows experiment (deleg_cb900878)
+is now a confirmation run (expected negative); next real lever
+is ced_proj contrastive features or encoder unfreezing.
+
 ## Rules
 
 - One experiment at a time on GPU1; never dispatch while another
